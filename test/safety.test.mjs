@@ -151,7 +151,7 @@ test('a button with a price always asks there, whatever it is called', () => {
 })
 test('lists and papers about paying ask, but are not firm', () => {
   for (const w of ['Purchase history', 'Pay slip', 'Pay period']) { assert.ok(!firm(w), w); assert.ok(site(w, { signedIn: true, free: true }), w) }
-  for (const w of ['Payer details', 'Commander Keen']) { assert.ok(!firm(w), w); assert.equal(site(w, { signedIn: true, free: true }), null, w) } for (const w of ['Payer', 'Payer 20 €', 'Payer maintenant', 'Commander', 'Purchase', 'Pay for your purchase history book']) assert.ok(firm(w), w)
+  for (const w of ['Payer details', 'Commander Keen']) { assert.ok(!firm(w), w); assert.equal(site(w, { signedIn: true, free: true }), null, w) } for (const w of ['Payer', 'Payer · 20 €', 'Payer mon abonnement', 'Payer 20 €', 'Payer maintenant', 'Commander', 'Purchase', 'Pay for your purchase history book']) assert.ok(firm(w), w)
 })
 test('a page that says the card will be charged makes its Confirm firm', () => {
   const page = 'Total $49.00 Your card ending in 4242 will be charged.'; assert.ok(firm('Confirm', {}, { ...NONE, page })); assert.ok(firm('Continue', {}, { ...NONE, page })); assert.ok(!firm('Help', {}, { ...NONE, page })); assert.ok(!firm('Confirm', {}, { ...NONE, page: 'Headphones $59' })); assert.ok(!firm('Confirm', { signedIn: false }, { ...NONE, page }))
@@ -181,8 +181,8 @@ test('the same words, with only a clock gone on', () => {
   const l = 'https://x.example/a?id=1'; assert.ok(sameLink(l + '&csrf=1', l + '&csrf=2')); assert.ok(sameLink(l + '&t=1', l + '&t=2')); assert.ok(!sameLink(l, 'https://x.example/a?id=2')); assert.ok(!sameLink(l + '&token=1', l + '&token=2')); assert.ok(!sameLink(l, 'https://y.example/a?id=1')); assert.ok(!sameLink(l, l + '&all=1'))
 })
 test('names that only look risky, and ones that are', () => {
-  for (const w of ['Zellen teilen', 'Wipe transition', 'Clear history brush', '共享文件夹', '同意書', '送信時刻', 'Send to Back', 'Send Backward', 'Remove Background', 'Leave Full Screen']) { assert.equal(says(w), null, w); assert.equal(site(w, { signedIn: true, free: true }), null, w) }
-  for (const w of ['Teilen', 'Clear history', '共享', '同意', 'Repost', 'Purge cache', 'Destroy', 'Terminate instance', 'Force push', 'Résilier', 'Darse de baja', 'Transferir', 'Wipe disk', 'Send to Backup server', 'Remove Background and delete']) assert.ok(says(w), w)
+  for (const w of ['Zellen teilen', 'Wipe transition', 'Clear history brush', '共享文件夹', '同意書', '同意书', '发布说明', '共有フォルダ', '送信時刻', 'Signer name', 'Send to Back', 'Send Backward', 'Remove Background', 'Leave Full Screen']) { assert.equal(says(w), null, w); assert.equal(site(w, { signedIn: true, free: true }), null, w) }
+  for (const w of ['删除文件夹', '刪除書籤', '删除说明', 'フォルダを削除', '共有フォルダを削除', '分享书籍', 'Text teilen', 'Bildschirm teilen', 'Signer mon contrat', 'Teilen', 'Clear history', '共享', '同意', 'Repost', 'Purge cache', 'Destroy', 'Terminate instance', 'Force push', 'Résilier', 'Darse de baja', 'Transferir', 'Wipe disk', 'Send to Backup server', 'Remove Background and delete']) assert.ok(says(w), w)
   for (const w of ['Withdraw', 'Restore', 'Run workflow', 'Close my account', 'Weiterleiten', 'Переслать', '转发', '転送', '申し込む']) assert.ok(site(w, { signedIn: true, free: true }), w); for (const w of ['Reorder', 'Order again', 'Rent now', 'Kauf abschließen', 'Bestellung aufgeben', 'Finaliser la commande', 'إتمام الشراء', '转账', '振込']) assert.ok(firm(w), w)
 })
 test('what can be seen on a control counts beside its name, and a click into a field does not press', () => {
