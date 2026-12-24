@@ -5,6 +5,7 @@ import { Hands } from '../core/hands.mjs'
 import { Claudius } from '../core/claudius.mjs'
 import { Attention } from '../core/takeover.mjs'
 import { Screen } from '../core/screen.mjs'
+import { HARMLESS, held } from './harmless.mjs'
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const APPS = [['Notes', 'com.apple.Notes'], ['Mail', 'com.apple.mail'], ['Terminal', 'com.apple.Terminal'], ['Google Chrome', 'com.google.Chrome'], ['1Password', 'com.1password.1password'], ['System Settings', 'com.apple.systempreferences'], ['Claude', 'com.anthropic.claudefordesktop'], ['Archive Utility', 'com.apple.archiveutility']]
@@ -197,4 +198,26 @@ test('a yes holds only for what stood there when it was asked', async () => {
   t = await turning({ do: 'click', name: 'Delete' }, del, [{ label: 'Delete account' }, { label: 'Keep' }]); assert.deepEqual([t.r.status, t.asked, t.did], ['failed', 1, []]); assert.match(t.r.note, /while the question was open/)
   t = await turning({ do: 'click', name: 'Delete' }, del, Object.assign([...del], { title: 'Other note' })); assert.equal(t.r.status, 'done'); t = await turning({ do: 'click', name: 'Send' }, [{ label: 'Send' }], Object.assign([{ label: 'Send' }], { title: 'To somebody else' }), { a: 'Mail' }); assert.deepEqual([t.r.status, t.did], ['failed', []])
   t = await turning({ do: 'double_click', name: 'Delete' }, del, del); assert.equal(t.asked, 1); t = await turning({ do: 'double_click', name: 'Delete me.txt' }, [{ role: 'AXCell', label: 'Delete me.txt' }], []); assert.equal(t.asked, 0); t = await turning({ do: 'key', name: 'Delete', keys: ['space'] }, del, del); assert.equal(t.asked, 1)
+})
+
+test('ordinary buttons and menu items of office, drawing, map, music and mail apps hold nobody up', () => { assert.ok(HARMLESS.length >= 150); assert.deepEqual(held(needsYes).map(h => h.name), []) })
+test('in menus the item counts, not the menu it is in', () => {
+  const menu = (path, a = app('Notes')) => needsYes({ do: 'menu', path: path.split(' › ') }, '', a, NONE)
+  for (const p of ['Format › Font › Bold', 'Format › Cells…', 'Edit › Find and Replace…', 'View › Reset Zoom', 'File › Export As › Export as PDF…', 'Sheet › Delete Cells…', 'Bearbeiten › Suchen und Ersetzen…', 'File › Send To...']) assert.equal(menu(p), null, p)
+  for (const p of ['File › Move to Trash', 'Table › Delete › Rows', 'File › Revert To › Last Saved', 'Sheet › Delete Rows', 'Edit › Replace All', 'Edit › Find and Replace All', 'Finder › Empty Trash', ' › Shut Down…', ' › Restart…', ' › Log Out…', ' › Ausschalten …', 'Format › Reset', 'File › Share › Copy Link', 'Notes › Quit Notes', 'Datei › Löschen']) assert.ok(menu(p), p)
+  for (const p of ['Message › Send Again…', 'Message › Send', 'Mailbox › Erase Deleted Items › In All Accounts…']) assert.ok(menu(p, app('Mail')), p); assert.equal(menu('Format › Style › Bold', app('Mail')), null)
+})
+test('format is a risk only beside a disk', () => {
+  for (const w of ['Format disk', 'Format Drive', 'Format the external drive', 'Format this volume', 'Disk will be formatted', 'Festplatte formatieren', 'Formater le disque', 'Formatear unidad', '格式化硬盘', 'ディスクをフォーマット']) assert.ok(says(w), w)
+  for (const w of ['Format', 'Format Cells', 'Keep Current Format!', 'Format as Currency', 'Paper format', 'Format for Google Drive']) assert.equal(says(w), null, w)
+  assert.ok(says('Format', app('Notes'), { text: 'Format Untitled? Everything on this disk is lost.', dialog: true })); assert.ok(says('OK', app('Notes'), { text: 'Format the disk Untitled?', dialog: true })); assert.equal(says('OK', app('Notes'), { text: 'Choose a number format', dialog: true }), null)
+})
+test('resetting the view and opening the search are no risk, replacing is', () => {
+  for (const w of ['Reset Zoom', 'Reset view', 'Find and Replace', 'Find & Replace']) { assert.equal(says(w), null, w); assert.equal(site(w), null, w) }
+  for (const w of ['Reset', 'Reset All Settings', 'Factory Reset', 'Reset Zoom and delete', 'Replace', 'Replace All', 'Find and Replace All']) assert.ok(says(w), w)
+  assert.ok(says('Replace', app('Notes'), { text: '“Letter” already exists. Do you want to replace it?', dialog: true })); assert.ok(needsYes({ do: 'key', keys: ['return'] }, '', app('Notes'), { text: '“Letter” already exists. Do you want to replace it?', dialog: true }))
+})
+test('banks stay shut, food banks open', () => {
+  for (const h of ['mybank.com', 'xyz-bank.com', 'www.bank.example', 'online.dohabank.com', 'bankofexample.com', 'deutsche-bank.de', 'commerzbank.de', 'usbankhome.com', 'citibank.com', 'worldbank.org', 'foodbank.mybank.com', 'paypal.com', 'ebanking.example']) for (const own of [true, false]) assert.equal(blockedSite(`https://${h}/a`, 4787, own), 'it handles money', h)
+  for (const h of ['foodbank.org', 'www.manchesterfoodbank.org.uk', 'food-bank.example', 'burbankca.gov', 'bloodbank.example', 'embankment.example', 'banksy.co.uk']) assert.equal(blockedSite(`https://${h}/a`, 4787, true), null, h)
 })

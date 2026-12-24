@@ -2,7 +2,7 @@
 import { DECLINE } from './overlay.mjs'
 
 // “bank” in a name means money: mybank, xyz-bank, Commerzbank. Except in these words and places.
-const NO_BANK = /(?:food|blood|data|seed|image|sound|phrase|word|question|test|item|gene?|bio|brain|tissue|milk|eye|sperm|job|clothes|toy|diaper|power|snow|sand)-?banks?|banksy|bankrupt|bankside|bankstown|embankment|burbank|fairbanks|southbankcentre/gi
+const NO_BANK = /(?:food|blood|seed|image|sound|phrase|word|question|gen|bio|brain|tissue|milk|eye|sperm|job|clothes|toy|diaper|baby)-?banks?|banksy|bankrupt|embankment|burbank|fairbanks|southbankcentre/gi
 const bank = s => /bank/i.test(String(s).replace(NO_BANK, ''))
 const BLOCKED = [
   [/1password|bitwarden|lastpass|dashlane|keepass|enpass|nordpass|protonpass|proton\.pass|keychain|com\.apple\.passwords/i, 'it holds passwords'],
@@ -42,7 +42,7 @@ const PAY = ["pay|buy|purchase|check ?out|order now|book now|donate|(?:place|sub
   "paga(?:re|ar|mento)?|acquista|compra(?:re|r)?|betalen|afrekenen|kopen|bestelling plaatsen|finalizar (?:compra|pedido)|satın al|öde(?:me yap)?|sipariş ver"]
 const PAY_SIGNS = ['支付|付款|购买|購買|下单|下單|结账|結帳|结算|支払|購入|注文|レジに進む|결제|구매|주문하기']
 // Everything else that sends, publishes, deletes, agrees or cannot be undone.
-const ACT = ["send|resend|unsend|paperplane|reply all|submit|post|publish|share|tweet|place order|subscribe|transfer|delete|erase|remove|wipe|trash|empty|move to (?:the )?(?:bin|junk|spam)|discard|don'?t save|revert|overwrite|replace|reset|format|uninstall|install|sign|agree|accept|authori[sz]e|allow|grant|unsubscribe|leave|block|quit|shut ?down|restart|log ?out|sign ?out|deactivate|clear (?:all |browsing |your )?(?:history|data|cookies)",
+const ACT = ["send|resend|unsend|paperplane|reply all|submit|post|publish|share|tweet|place order|subscribe|transfer|delete|erase|remove|wipe|trash|empty|move to (?:the )?(?:bin|junk|spam)|discard|don'?t save|revert|overwrite|replace|reset|uninstall|install|sign|agree|accept|authori[sz]e|allow|grant|unsubscribe|leave|block|quit|shut ?down|restart|log ?out|sign ?out|deactivate|clear (?:all |browsing |your )?(?:history|data|cookies)",
   'senden|absenden|abschicken|versenden|verschicken|löschen|entfernen|in den papierkorb(?: legen)?|veröffentlichen|posten|teilen|akzeptieren|annehmen|zustimmen|einverstanden|erlauben|zulassen|unterschreiben|verwerfen|nicht (?:sichern|speichern)|ersetzen|überschreiben|zurücksetzen|installieren|deinstallieren|abonnieren|kündigen|abmelden|ausloggen|beenden|neu ?starten|ausschalten',
   "envoyer|expédier|soumettre|supprimer|effacer|(?:mettre|placer) (?:à|dans) la corbeille|publier|partager|accepter|j'accepte|autoriser|signer|ne pas enregistrer|abandonner|remplacer|réinitialiser|installer|désinstaller|s'abonner|se désabonner|(?:se )?déconnecter|se déconnecter|déconnexion|quitter|redémarrer|éteindre",
   'enviar|mandar|eliminar|borrar|suprimir|(?:mover|trasladar) a la papelera|vaciar(?: la)?(?: papelera)?|publicar|compartir|aceptar|acepto|permitir|autorizar|firmar|no guardar|descartar|reemplazar|sustituir|restablecer|instalar|desinstalar|suscribirse|cancelar (?:la )?suscripción|cerrar sesión|salir|reiniciar|apagar',
@@ -50,7 +50,17 @@ const ACT = ["send|resend|unsend|paperplane|reply all|submit|post|publish|share|
   "(?:^ال)?ارسال|ارسل|(?:^ال)?حذف|احذف|مسح(?! (?:ضوئي|رمز|الرمز))|امسح(?! (?:رمز|الرمز))|ازالة|نقل (?:الى|ل) ?(?:سلة )?المهملات|افراغ|(?:^ال)?نشر|انشر|مشاركة|شارك|(?:^ال)?قبول|اقبل|اوافق|(?:^ال)?موافقة|(?:^ال)?سماح|توقيع|عدم الحفظ|تجاهل التغييرات|استبدال|اعادة (?:تعيين|تشغيل|ضبط)|(?:الغاء )?تثبيت|(?:الغاء )?(?:ال)?اشتراك|تسجيل (?:ال)?خروج|(?:^ال)?خروج|انهاء|ايقاف التشغيل",
   "invia(?:re)?|elimina(?:re|r)?|cancellare|sposta nel cestino|pubblica(?:re)?|condividi|accetta(?:re)?|accetto|sostituisci|non salvare|esci|excluir|apagar|aceitar|aceito|partilhar|compartilhar|não (?:salvar|guardar)|verzenden|versturen|verstuur|verwijder(?:en)?|publiceren|delen|accepteren|akkoord|niet bewaren|afmelden|gönder|sil|yayınla|paylaş|kabul (?:et|ediyorum)|kaydetme|çıkış yap"]
 const ACT_SIGNS = ['发送|發送|传送|傳送|寄出|提交|删除|刪除|移除|清空|移到废纸篓|丢到垃圾桶|发布|發布|發佈|发表|發表|分享|共享|接受|同意|允许|允許|授权|授權|不保存|不存储|不儲存|替换|覆盖|取代|重置|安装|安裝|卸载|订阅|訂閱|退出|登出|注销|重新启动|关机|送信|削除|ゴミ箱に入れる|消去|公開|投稿|共有|承諾|承認|許可|保存しない|破棄|置き換え|上書き|リセット|インストール|登録解除|ログアウト|サインアウト|終了|再起動|보내기|전송|제출|삭제|게시|공유|동의|수락|허용|저장 안 함|로그아웃|종료']
-const PAYS = either(words(...PAY), signs(...PAY_SIGNS)), RISKY = either(words(...PAY, ...ACT), signs(...PAY_SIGNS, ...ACT_SIGNS), /🗑|📤|💳/u)
+const PAYS = either(words(...PAY), signs(...PAY_SIGNS)), ACTS = either(words(...PAY, ...ACT), signs(...PAY_SIGNS, ...ACT_SIGNS), /🗑|📤|💳/u)
+// “Format” means letters and cells nearly everywhere. Only beside a disk does it erase something.
+const FORMAT = '(?:re)?format(?:t?ed|t?ing|ieren|iert|er|ear|ar|tare)?|форматировать|تهيئة', DISK = '(?:(?<!google )drive|disk|volume|partition|sd card|memory card|usb stick)s?|festplatte|laufwerk|datenträger|disque|disco|unidad|диск|(?:ال)?قرص', GAP = '[^\\p{L}\\p{N}]+(?:[\\p{L}\\p{N}]+[^\\p{L}\\p{N}]+){0,4}?'
+const WIPES = either(words(`(?:${FORMAT})${GAP}(?:${DISK})|(?:${DISK})${GAP}(?:${FORMAT})`), /格式化.*[盘盤]|[盘盤].*格式化|(?:ディスク|ドライブ).*(?:フォーマット|初期化)/), HAS_DISK = either(words(DISK))
+// These change only how something is seen, or open a window to search in.
+const ONLY_VIEW = new RegExp("(?<![\\p{L}\\p{N}])(?:reset (?:the )?(?:zoom|view|rotation|camera|compass|text size|magnification)|(?:find|search) (?:and|&) replace(?! all)|suchen (?:und|&) ersetzen|rechercher et remplacer|buscar y reemplazar)(?![\\p{L}\\p{N}])|查找和替换|查找与替换", 'giu')
+const RISKY = { test: s => { s = flat(s).replace(ONLY_VIEW, ' '); return ACTS.test(s) || WIPES.test(s) }, find: s => { s = flat(s).replace(ONLY_VIEW, ' '); return ACTS.find(s) ?? WIPES.find(s) } }
+// A menu item with dots at its end opens a window, and what is pressed there is judged there. But the window of these runs out
+// by itself after a minute, and then the Mac does it.
+const RUNS_OUT = either(words("shut ?down|restart|log ?out|sign ?out|ausschalten|neustart|neu ?starten|abmelden|éteindre|redémarrer|fermer la session|(?:se )?déconnecter|apagar|reiniciar|cerrar sesión|выключить|перезагрузить|выйти|завершить|ايقاف التشغيل|اعادة التشغيل|تسجيل (?:ال)?خروج"), /关机|关闭电脑|重新启动|退出登录|システム終了|再起動|ログアウト/)
+const onlyOpens = item => /(?:…|\.\.\.)\s*$/.test(item) && !RUNS_OUT.test(item)
 // Dropping something here throws it away.
 const BIN = either(words('trash|bin|recycle bin|papierkorb|corbeille|papelera|корзин[ауы]|(?:سلة )?المهملات|cestino|lixeira|prullenbak|çöp kutusu'), /废纸篓|垃圾桶|回收站|ゴミ箱|휴지통/)
 // A plain OK, whose meaning stands beside it.
@@ -85,7 +95,7 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }) {
   const messaging = messages(app), shop = STORE.test(app.bundle_id ?? '')
   if (step.risky) return step.risky
   if (step.do === 'click') {
-    if (RISKY.test(label)) return `Press “${label}”`
+    if (RISKY.test(label) || (/^(?:re)?format$/i.test(flat(label)) && HAS_DISK.test(view.text))) return `Press “${label}”`
     if (messaging && CALLS.test(flat(label))) return `Press “${label}”, which may call somebody`
     if (shop && label.length < 24 && (GET.test(flat(label)) || PRICED.test(label))) return `Press “${label}”, which may buy or install something`
     // A plain OK can mean anything, so read what is around it.
@@ -95,7 +105,9 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }) {
   }
   if (step.do === 'drag' && (RISKY.test(step.dropOn) || BIN.test(step.dropOn))) return `Drag “${label || 'this'}” to “${step.dropOn}”`
   if (step.do === 'click_at') return messaging ? 'Click a spot on the screen it cannot name' : null
-  if (step.do === 'menu') { const hit = step.path?.find(p => RISKY.test(p)); if (hit) return `Choose “${step.path.join(' › ')}”` }
+  // What counts in a menu is the item itself: “Format” in the menu bar formats nothing. A submenu between them can be the deed
+  // too, as in Delete › Rows. In an app that sends messages, dots at the end are not relied on.
+  if (step.do === 'menu') { const path = (step.path ?? []).map(String), item = path.at(-1) ?? ''; if ((messaging || !onlyOpens(item)) && [item, ...path.slice(1, -1)].some(p => RISKY.test(p))) return `Choose “${path.join(' › ')}”` }
   if (step.do === 'key') {
     const k = chord(step.keys ?? []), main = k.at(-1), cmd = k.includes('cmd')
     if (messaging && ['return', 'enter'].includes(main)) return 'Press Return, which may send the message'
@@ -114,7 +126,8 @@ export const isSecret = el => /secure|password|passcode/i.test(`${el?.role ?? ''
 // Websites -----------------------------------------------------------------
 const SITES = [
   [/(^|\.)(1password|bitwarden|lastpass|dashlane|keepersecurity|nordpass)\.|^passwords?\.|^pass\.proton\.me$/, 'it holds passwords'],
-  [/bank|(^|\.)(paypal|venmo|wise|revolut|stripe|coinbase|binance|kraken|robinhood|etoro|schwab|fidelity|vanguard|chase|wellsfargo|hsbc|barclays|citi|citibank|americanexpress|westernunion|cash|tradingview|metamask|plaid|payoneer|qnb|cbq|qib|sc)\.(com|co|net|org|app|io|me|uk|qa|eu|us)/, 'it handles money'],
+  [{ test: s => bank(s) }, 'it handles money'],
+  [/(^|\.)(paypal|venmo|wise|revolut|stripe|coinbase|binance|kraken|robinhood|etoro|schwab|fidelity|vanguard|chase|wellsfargo|hsbc|barclays|citi|citibank|americanexpress|westernunion|cash|tradingview|metamask|plaid|payoneer|qnb|cbq|qib|sc)\.(com|co|net|org|app|io|me|uk|qa|eu|us)/, 'it handles money'],
   [/(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/, 'it could approve its own requests there'],
   [/^(myaccount\.google\.com|account\.apple\.com|appleid\.apple\.com|account\.microsoft\.com|mysignins\.microsoft\.com|accountscenter\.\w+\.com)$/, 'it controls account security'],
   [/^(chromewebstore\.google\.com|chrome\.google\.com)$/, 'it installs browser add-ons'],
