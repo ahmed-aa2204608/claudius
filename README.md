@@ -31,7 +31,7 @@ Claudius controls your computer, so read this first.
 - Before risky buttons such as Send, Pay or Delete it asks. With full access it counts down instead, and you can stop it.
 - With Full access, Claudius reads the window in front and the one it used last while you hold the key to talk, and later the apps you name. That is only to wake them up, so that the first look is quick. What it reads then is thrown away at once and is not sent to Claude. Apps that are off limits are never read.
 - Text on pages and in files can try to give it orders. It is told to ignore them, but no protection against that is complete. Do not leave it alone with important accounts.
-- Pictures of windows and the text you say go to Claude, through your own account. Settings and a diary with your requests stay on your Mac, in `~/Library/Application Support/Claudius`.
+- Pictures of windows and the text you say go to Claude, through your own account. Settings and a diary with your requests stay on your Mac, in `~/Library/Application Support/Claudius`. Claude Code keeps no copy of these conversations on it.
 
 ## Install
 

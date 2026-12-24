@@ -33,7 +33,7 @@ const pic = async n => { if (pictures) { await wait(250); await say(`shot ${path
 const desk = async () => { const c = new AbortController(), r = await fetch(`http://127.0.0.1:${run().port}/events`, { headers: { 'x-claudius-key': run().key }, signal: c.signal }), d = r.body.getReader(); let s = ''; while (!s.includes('"live"')) s += new TextDecoder().decode((await d.read()).value); c.abort(); return s.split('\n').filter(l => l.includes('"desk"')).map(l => JSON.parse(l)).at(-1).cards.map(c => c.tray).join() }
 const ready = () => until(`${el('short')}.textContent==='Ready'`), idle = () => until(`${el('short')}.textContent==='Ready'&&!document.querySelector('#stop').offsetParent`, 45000)
 try {
-  mkdirSync(home, { recursive: true })
+  mkdirSync(home, { recursive: true }); if (part === 'voice') writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ listen: true }))
   if (part !== 'life') launch('start', '--no-open', ...(['ask', 'show', 'free'].includes(part) ? [] : ['--practice'])); else writeFileSync(path.join(home, 'app.json'), JSON.stringify({ node: process.execPath, launcher: path.join(src, 'launch.mjs'), path: process.env.PATH }))
   open(); const t0 = Date.now(); ok('opens and is ready', await ready() !== null, `${Date.now() - t0} ms`); if (part === 'keys') await say('reopen')
   if (part === 'hold') {        // ⌃⌘ held down to talk, with computer-made speech
@@ -110,7 +110,8 @@ try {
   }
   if (part === 'listen') {       // the words are supplied here in place of the microphone, so no permission is asked
     const cut = await js(`(()=>{const p=Object.getPrototypeOf(webkit.messageHandlers.claudius),f=p.postMessage;p.postMessage=function(m){if(m.do==='listen'){window.listens=(window.listens||[]).concat(m);return}return f.call(this,m)};return 1})()`); if (cut !== 1) throw new Error(cut)
-    ok('the microphone is open from the start', /Just talk/.test(await text('doing')) && await js(`${el('mic')}.classList.contains('on')`) && await js(`${el('open')}.checked`), await text('doing')); await pic('listening')
+    ok('the microphone is off until it is switched on', !(await js(`${el('mic')}.classList.contains('on')`)) && !(await js(`${el('open')}.checked`)) && !(await js('(window.listens||[]).some(l=>l.on)'))); await js(`(${el('open')}.checked=true,${el('open')}.onchange(),1)`); await until(`/Just talk/.test(${el('doing')}.textContent)`, 2000)
+    ok('then it is open', /Just talk/.test(await text('doing')) && await js(`${el('mic')}.classList.contains('on')`) && await js(`${el('open')}.checked`), await text('doing')); await pic('listening')
     await say('hear Move the cards one at a time in single steps to the left tray'); ok('starts on the first phrase', await until(`document.body.dataset.state==='working'`, 3000) !== null); await until(`${el('said')}.textContent.length>5`); await wait(700); const mid = await desk(); await say('hear And put the stars in the right tray instead'); await until(`${el('you')}.textContent.startsWith('And put')`); ok('the next phrase changes it while it works', await js(`${el('mic')}.classList.contains('on')`), mid)
     await wait(600); await say('hear Claudius, stop.'); ok('saying stop stops it', await until(`document.body.dataset.state==='stopped'`, 1500) !== null)
     await js(`(native.heard({loud:true}),1)`); ok('asks for its name while something else plays sound', /Say “Claudius” first/.test(await text('doing')) && await js(`${el('mic')}.classList.contains('deaf')`)); await say('hear buy one get one free'); await wait(700); ok('takes nothing from a video', !/buy one/.test(await text('you')) && await js('document.body.dataset.state') === 'stopped')
