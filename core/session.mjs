@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -22,7 +22,9 @@ export class LiveSession extends EventEmitter {
   // Every program on this computer can read a command line. So what is private, the key to the hands and what the person
   // asked to be remembered, goes into a folder that only this user can open, and is gone when the session is.
   #setup() {
-    this.dir = mkdtempSync(path.join(os.tmpdir(), 'qh-set-')); this.tidy = () => { process.off('exit', this.tidy); try { rmSync(this.dir, { recursive: true, force: true }) } catch {} }
+    // After a crash such a folder is left over. The next session takes it away, going by the process number in its name.
+    for (const f of readdirSync(os.tmpdir())) { const pid = Number(/^qh-set-(\d+)-/.exec(f)?.[1]); if (pid) try { process.kill(pid, 0) } catch (e) { if (e.code === 'ESRCH') try { rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true }) } catch {} } }
+    this.dir = mkdtempSync(path.join(os.tmpdir(), `qh-set-${process.pid}-`)); this.tidy = () => { process.off('exit', this.tidy); try { rmSync(this.dir, { recursive: true, force: true }) } catch {} }
     process.on('exit', this.tidy); const put = (name, text) => { const f = path.join(this.dir, name); writeFileSync(f, text, { mode: 0o600 }); return f }
     return { mcp: put('setup.json', JSON.stringify(this.mcpConfig ?? { mcpServers: {} })), prompt: put('prompt.txt', this.systemPrompt ?? '') }
   }

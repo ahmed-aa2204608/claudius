@@ -1,6 +1,18 @@
 // Starts Claudius and its control panel. The panel is served to this computer only.
+//
+// What the bar is told, one line of JSON each, is { type, ... }. Most types are plain where they are sent, with send(...).
+// These belong to several parts, so their form is fixed here. A bar that does not know a type leaves it out.
+//   ask      { id, kind, title, detail, ms?, firm?, job, name }   one question at a time, see core/questions.mjs. ms: it runs out into
+//            a yes. firm: only the button counts. job and name: the helper that asks; job is null for the main task.
+//   answered { id, reply: 'yes' | 'no' | 'interrupted' }
+//   jobs     { list: [{ id, name, state, step, done, all, result }] }   all helpers, whenever one of them changes. state: waiting,
+//            working, paused, asking, done, failed or stopped
+//   files    { list: [{ id, name, size }] }   what the person gave, and has not sent along yet
+//   lesson   { title, at, all, say }   the step of a lesson, from 1. at: 0 when the lesson is over
+//   past     { find, list: [{ at, who, text, job }], more }   earlier talk, newest first. more: there is still older talk
+//   lane     { lane: 'theirs' | 'fast' | 'separate', why }   where websites open now, and one line that says why, if there is a reason
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
 import { PracticeDesk } from './core/practice.mjs'
@@ -9,10 +21,12 @@ import { repeats } from './core/closing.mjs'
 import { apart, called, direct, kept, media, named, order, points, pressed, quick, spotted, urgent, small } from './core/words.mjs'
 import { Diary } from './core/diary.mjs'
 import { ScreenDriver } from './core/driver.mjs'
+import { Questions } from './core/questions.mjs'
 import { Reach } from './core/reach.mjs'
 import { Attention, TakeoverWatch } from './core/takeover.mjs'
-import { home, openLink, runFile } from './core/place.mjs'
-import { MODELS, PLAIN, Settings } from './core/settings.mjs'
+import { openLink, runFile } from './core/place.mjs'
+import { MODELS, PLAIN, Settings, connects } from './core/settings.mjs'
+import { save } from './core/store.mjs'
 
 const port = Number(process.env.CLAUDIUS_PORT ?? 4767)
 const key = randomBytes(24).toString('hex')
@@ -39,16 +53,16 @@ let queued = '', after = null
 const flush = () => { const all = queued; queued = ''; for (const v of viewers) v.write(all); clearTimeout(after); after = setTimeout(() => { for (const v of viewers) v.write('\n') }, 40) }
 const setState = s => { if (s !== state) { state = s; send('state', { state }) } }
 
-let question = null, using = null, allowed_ = practice ? { control: true, see: true } : await screenDriver.permissions()
-const look = () => ({ ...settings.now, wait: settings.wait, plain: PLAIN }); let marks = [], usage = null, warned = 0
+const questions = new Questions(q => send('ask', q)); let using = null, allowed_ = practice ? { control: true, see: true } : await screenDriver.permissions()
+const look = () => ({ ...settings.now, own: connects(settings.now), wait: settings.wait, plain: PLAIN }); let marks = [], usage = null, warned = 0
 settings.on('change', (now, old) => {
   send('settings', look())
   if (now.model !== old.model && !process.env.CLAUDIUS_MODEL) app.session.setModel(MODELS[now.model])
   if (now.instructions !== old.instructions) app.instruct(now.instructions)
   if (now.suggest !== old.suggest) app.suggestions(now.suggest)
-  if (now.access === 'full' && question?.kind === 'app') app.answer(question.id, 'yes')
+  if (now.access === 'full') questions.allowApps()
   if (old.access === 'full' && now.access !== 'full') app.driver.forget?.()
-  if (now.own !== old.own) { useOwn(now.own); app.tellLater(now.own ? 'The user switched on “Use my own Chrome”. The web tools now work in a window of their own Chrome, and chrome_tabs shows their open tabs.' : 'The user switched off “Use my own Chrome”. The web tools use the separate Claudius browser again.') }
+  if (connects(now) !== connects(old)) { useOwn(connects(now)); app.tellLater(connects(now) ? 'The user switched on “Use my own Chrome”. The web tools now work in a window of their own Chrome, and chrome_tabs shows their open tabs.' : 'The user switched off “Use my own Chrome”. The web tools use the separate Claudius browser again.') }
 })
 // The person's own Chrome. Switching it on connects at once, while they are there to press Allow in Chrome.
 let chrome = 'off', looking = null
@@ -58,7 +72,7 @@ const useOwn = async on => {
   looking = setInterval(() => { if (Date.now() > until || chrome !== 'setup') clearInterval(looking); else app.driver.chrome.connect() }, 1500); looking.unref()
 }
 app.driver.on('chrome', s => { chrome = s; send('chrome', { state: s }) })
-if (settings.now.own) { app.driver.useOwn?.(true); app.tellLater('The user has “Use my own Chrome” switched on.') }
+if (connects(settings.now)) { app.driver.useOwn?.(true); app.tellLater('The user has “Use my own Chrome” switched on.') }
 app.driver.on('doing', text => send('doing', { text }))
 app.driver.on('point', p => send('point', p)); app.driver.on('raised', () => send('raised'))
 app.on('goingOn', () => { send('step', { text: 'Not finished yet, going on' }); if (state === 'ready') setState('working') })
@@ -70,12 +84,11 @@ app.driver.on('using', n => n && diary.note('using', n))
 // What took long, without what it was about, so that a slow moment can be explained afterwards.
 app.on('took', ({ name, ms, waited, ahead }) => { if (ahead > 300) diary.note('ahead', `${name} began ${(ahead / 1000).toFixed(1)} s before Claude had written all of it`); if (ms > 4000) diary.note('slow', `${name} took ${(ms / 1000).toFixed(1)} s${waited ? `, of which ${waited.toFixed(1)} s of waiting that Claude asked for` : ''}`) })
 app.hands.on('action', a => { if (!practice) send('step', { text: a.message }) })
-app.on('ask', q => { question = q; send('ask', q) })
-app.on('answered', ({ id, reply }) => { question = null; send('answered', { id, reply }) })
+const answered = a => send('answered', a); questions.of(app, answered)        // helpers join with the same line
 
 // If the person starts using the app Claudius is working in, it holds still.
 const attention = new Attention()
-const watch = new TakeoverWatch(async (id, pid) => [id, pid].includes(app.driver.active ?? 0) && !await app.driver.busyElsewhere?.() && attention.used(() => [id, pid].includes(app.driver.active ?? 0) && !app.hands.paused && !question, () => {
+const watch = new TakeoverWatch(async (id, pid) => [id, pid].includes(app.driver.active ?? 0) && !await app.driver.busyElsewhere?.() && attention.used(() => [id, pid].includes(app.driver.active ?? 0) && !app.hands.paused && !questions.mine, () => {
   app.pause(); send('note', { text: `You started using ${using}, so I paused. Press Resume when you want me to carry on.` })
 }))
 if (!practice) watch.start()
@@ -188,7 +201,7 @@ async function straight(d, text) {
     if (d.loose && working()) return false; const r = await app.driver.volume?.(d); if (!r) return false
     if (working()) { app.letGo(); send('step', { text: r.did }) } else { send('user', { text }); send('said', { text: r.did }) } return report(r)
   }
-  if (working() || question || !free() || !app.driver.launch) return false        // while it works, “open ...” changes the task
+  if (working() || questions.mine || !free() || !app.driver.launch) return false        // while it works, “open ...” changes the task
   let began = false; const r = await app.driver.launch(d.what, app.hands, () => { began = true; send('user', { text }); setState('working'); send('doing', { text: `Opening ${d.what}` }) }).catch(() => null)
   if (app.hands.epoch !== epoch) return true        // stopped meanwhile
   if (began && !app.session.busy) setState('ready'); if (!r) return began ? 'shown' : false
@@ -208,7 +221,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/events') {
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
     if (queued) flush(); for (const h of history) res.write(h)
-    res.write([{ type: 'mode', practice }, { type: 'state', state }, { type: 'permissions', ...allowed_ }, { type: 'using', name: using }, { type: 'parts', ...app.goals.view }, { type: 'settings', ...look() }, { type: 'chrome', state: chrome }, usage && { type: 'usage', ...usage }, { type: 'marks', marks }, desk && { type: 'desk', ...desk.observe() }, question && { type: 'ask', ...question }, { type: 'live' }].filter(Boolean).map(m => JSON.stringify(m) + '\n').join(''))
+    res.write([{ type: 'mode', practice }, { type: 'state', state }, { type: 'permissions', ...allowed_ }, { type: 'using', name: using }, { type: 'parts', ...app.goals.view }, { type: 'settings', ...look() }, { type: 'chrome', state: chrome }, usage && { type: 'usage', ...usage }, { type: 'marks', marks }, desk && { type: 'desk', ...desk.observe() }, questions.first && { type: 'ask', ...questions.first }, { type: 'live' }].filter(Boolean).map(m => JSON.stringify(m) + '\n').join(''))
     if (url.searchParams.has('draws')) canDraw.add(res)
     viewers.add(res); return req.on('close', () => { viewers.delete(res); canDraw.delete(res); if (!viewers.size) attention.bar(false) })
   }
@@ -234,7 +247,8 @@ const server = http.createServer(async (req, res) => {
     if (held) { clearTimeout(holding); if (Number.isFinite(after)) diary.note('by key', `${Math.round(after)} ms after letting go`) }
     if (state === 'closed') return res.writeHead(409).end()
     const yes = /^(yes|yeah|yep|ok|okay|sure|go ahead|do it|allow|allow it)[.!]?$/i.test(text)
-    if (question && yes && heard && !question.ms) { app.letGo(); send('note', { text: `To say yes, press the button.${held ? '' : ' While I keep listening, a voice from somewhere else could be mistaken for yours.'}` }); return res.writeHead(204).end() }
+    const question = questions.mine
+    if (question && yes && (question.firm || heard && !question.ms)) { app.letGo(); send('note', { text: `To say yes, press the button.${held || !heard ? '' : ' While I keep listening, a voice from somewhere else could be mistaken for yours.'}` }); return res.writeHead(204).end() }
     if (question && yes) { send('user', { text }); app.answer(question.id, 'yes'); return res.writeHead(204).end() }
     if (question && /^(no|nope|don['’]?t|do not|no thanks|don['’]?t allow( it)?)[.!]?$/i.test(text)) { send('user', { text }); app.letGo(); app.answer(question.id, 'no'); return res.writeHead(204).end() }
     const sure = !heard || held || byName        // surely meant for it
@@ -246,7 +260,7 @@ const server = http.createServer(async (req, res) => {
     // There was no advert. The words may have come from the video itself, so they do not start anything.
     if (alone) { diary.note('ignored', '“skip the ad” while other sound plays, and no advert was found'); app.letGo(); return res.writeHead(204).end() }
     if (now && quick(now)) text = PLAIN_WORDS[now]              // without what else was heard around it
-    const button = question ? null : pressed(text); if (held && button) app.letGo(); if (button && await press('press', button, text)) return res.writeHead(204).end()
+    const button = questions.mine ? null : pressed(text); if (held && button) app.letGo(); if (button && await press('press', button, text)) return res.writeHead(204).end()
     if (heard && !working() && ['stop', 'pause', 'resume'].includes(command)) return res.writeHead(204).end()           // there is nothing to stop
     if (stilled.at && !command && Date.now() - stilled.at < 15000 && !stilled.r?.watched) app.driver.media?.('play')        // “stop” was only the beginning of something else
     stilled.at = acted.at = 0; diary.note(working() ? 'steered' : 'told', text); let shown = done === 'shown', seen = null
@@ -266,6 +280,7 @@ const server = http.createServer(async (req, res) => {
     if (!text) { app.letGo(); clearTimeout(soon); soon = soonFor = null }
     else {
       const name = loud ? called(text) : named(text), mine = loud && !!await app.driver.sounding?.()
+      const question = questions.mine
       if (state === 'working' && !question && (!loud || name !== null || b.clean) && urgent(name ?? text)) app.hold()
       if (app.held) holding = setTimeout(() => app.letGo(), 12000)
       // An order is carried out as soon as it is clear that nothing more follows, not when the microphone thinks the sentence is over.
@@ -281,7 +296,7 @@ const server = http.createServer(async (req, res) => {
   } else if (url.pathname === '/mic') { let m = {}; try { m = JSON.parse(body) } catch {} diary.note('microphone', String(m.mic ?? '').slice(0, 80)) }
   else if (url.pathname === '/attending') { let a = {}; try { a = JSON.parse(body) } catch {} attention.bar(a.on === true) }
   else if (url.pathname === '/settings') { let a = {}; try { a = JSON.parse(body) } catch {} if (settings.change(a)) return res.writeHead(400).end() }
-  else if (url.pathname === '/chrome') { if (settings.now.own) useOwn(true) }          // try again
+  else if (url.pathname === '/chrome') { if (connects(settings.now)) useOwn(true) }          // try again
   else if (url.pathname === '/parts') { let p = {}; try { p = JSON.parse(body) ?? {} } catch {} if (!app.change(p)) return res.writeHead(409).end(); diary.note('did', p.add ? 'added a step, by hand' : p.back ? 'put a step back, by hand' : 'crossed out a step, by hand') }
   else if (url.pathname === '/wipe') app.driver.marks?.clear()
   else if (url.pathname === '/pause') app.pause()
@@ -290,7 +305,7 @@ const server = http.createServer(async (req, res) => {
   else if (url.pathname === '/quit') { res.writeHead(204).end(); return quit('Claudius is closed. Type /claudius in Claude Code to start it again.') }
   else if (url.pathname === '/answer') {
     let a = {}; try { a = JSON.parse(body) } catch {}
-    if (!['yes', 'no'].includes(a.reply) || !app.answer(String(a.id), a.reply)) return res.writeHead(409).end()
+    if (!['yes', 'no'].includes(a.reply) || questions.answer(String(a.id), a.reply) === false) return res.writeHead(409).end()
   } else if (url.pathname === '/permit' && !practice) { askedMac = true; await screenDriver.askMac(); checkPermissions() }
   else if (url.pathname === '/reset') { if (!desk) return res.writeHead(404).end(); if (app.session.busy) return res.writeHead(409).end(); desk.reset() }
   else return res.writeHead(404).end()
@@ -298,8 +313,7 @@ const server = http.createServer(async (req, res) => {
 })
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Claudius may already be running.` : e.message); app.close(); process.exit(1) })
 server.listen(port, '127.0.0.1', () => {
-  mkdirSync(home, { recursive: true, mode: 0o700 }); rmSync(runFile, { force: true })
-  writeFileSync(runFile, JSON.stringify({ pid: process.pid, port, key }), { mode: 0o600 })     // lets /claudius find it again
+  save(runFile, { pid: process.pid, port, key })     // lets /claudius find it again
   console.log(process.argv.includes('--quiet') ? 'Claudius is ready.' : `Claudius is ready: http://localhost:${port}/#${key}`)
   if (!process.argv.includes('--no-open')) openLink({ port, key })
 })
@@ -332,6 +346,6 @@ process.on('SIGINT', () => quit('')); process.on('SIGTERM', () => quit(''))
 // With the panel closed nobody can see or answer it, so it does not stay on for long.
 const patience = Number(process.env.CLAUDIUS_IDLE_MS ?? 600000); let alone = Date.now()
 setInterval(() => {
-  if (viewers.size || (app.session.busy && !app.hands.paused && !question)) alone = Date.now()
+  if (viewers.size || (app.session.busy && !app.hands.paused && !questions.mine)) alone = Date.now()
   else if (Date.now() - alone > patience) quit('')
 }, Math.min(5000, patience / 4)).unref()

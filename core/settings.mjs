@@ -1,8 +1,8 @@
 // The person's own choices, kept in one small private file on this computer.
 import { EventEmitter } from 'node:events'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { home } from './place.mjs'
+import { load, save as store } from './store.mjs'
 import { SECRET, plainName } from './words.mjs'
 
 const ROOM = 2000        // letters of standing instructions
@@ -10,18 +10,21 @@ const EMPTY = new Set('i im ive my me we our you your that the a an to is am are
 const content = s => { const all = String(s).toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w => w.length > 3 ? w.replace(/s$/, '') : w), some = all.filter(w => !EMPTY.has(w)); return some.length ? some : all }
 
 export const PLAIN = { text: '#f4f7f5', back: '#0d1512', size: 'normal' }, EARLIER = { text: '#f0f7f5', back: '#10201f' }        // the normal colours before the new look
-const START = { speed: 'fast', model: 'balanced', instructions: '', access: null, own: false, listen: true, show: true, suggest: true, patience: 'normal', ...PLAIN }        // access: null until the person has chosen, then ask or full
+// access: null until the person has chosen, then ask or full. browser: where websites open, in theirs or in a separate one.
+// fast: works in theirs through Chrome's own connection, for which Chrome asks. It was called own before.
+const START = { speed: 'fast', model: 'quick', instructions: '', access: null, browser: 'theirs', fast: false, listen: false, show: true, suggest: true, patience: 'normal', ...PLAIN }
+export const connects = s => s.browser === 'theirs' && s.fast
 export const MODELS = { quick: 'haiku', balanced: 'sonnet', careful: 'opus' }
 export const GAPS = { calm: 1100, medium: 350, fast: 0 }        // milliseconds of rest between steps
 export const WAITS = { short: 1.1, normal: 2.2, long: 3.5 }        // seconds of silence before what was said is sent
-const ONE_OF = { patience: Object.keys(WAITS), speed: Object.keys(GAPS), model: Object.keys(MODELS), size: ['small', 'normal', 'large'], access: ['ask', 'full'] }
+const ONE_OF = { patience: Object.keys(WAITS), speed: Object.keys(GAPS), model: Object.keys(MODELS), size: ['small', 'normal', 'large'], access: ['ask', 'full'], browser: ['theirs', 'separate'] }
 
 const light = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
 export const contrast = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
 
 export class Settings extends EventEmitter {
   #file = path.join(home, 'settings.json')
-  constructor() { super(); this.now = { ...START }; try { const kept = JSON.parse(readFileSync(this.#file, 'utf8')); if (kept.text === EARLIER.text && kept.back === EARLIER.back) Object.assign(kept, { text: PLAIN.text, back: PLAIN.back }); this.change(kept, false) } catch {} }
+  constructor() { super(); this.now = { ...START }; const kept = load(this.#file); if (kept) try { if (kept.text === EARLIER.text && kept.back === EARLIER.back) Object.assign(kept, { text: PLAIN.text, back: PLAIN.back }); this.change(kept, false) } catch {} }
 
   get gap() { return GAPS[this.now.speed] }
   get wait() { return WAITS[this.now.patience] }
@@ -30,13 +33,14 @@ export class Settings extends EventEmitter {
   change(wish, save = true) {
     const next = { ...this.now }
     if (wish.plain === true) Object.assign(next, PLAIN)
+    if (typeof wish.own === 'boolean') Object.assign(next, { browser: 'theirs', fast: wish.own })        // from an earlier version, and from the bar's switch
     for (const [k, list] of Object.entries(ONE_OF)) if (wish[k] !== undefined && wish[k] !== null) { if (!list.includes(wish[k])) return `${k} must be one of: ${list.join(', ')}.`; next[k] = wish[k] }
     for (const k of ['text', 'back']) if (wish[k] !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(wish[k])) return 'Give colours like #1a2b3c.'; next[k] = wish[k].toLowerCase() }
     if (contrast(next.text, next.back) < 4) return 'Those two colours are too close to read. Pick a lighter or darker one.'
-    for (const k of ['own', 'listen', 'show', 'suggest']) if (typeof wish[k] === 'boolean') next[k] = wish[k]
+    for (const k of ['fast', 'listen', 'show', 'suggest']) if (typeof wish[k] === 'boolean') next[k] = wish[k]
     if (wish.instructions !== undefined) next.instructions = String(wish.instructions).trim().slice(0, ROOM)
     const old = this.now; this.now = next
-    if (save) { mkdirSync(home, { recursive: true, mode: 0o700 }); writeFileSync(this.#file, JSON.stringify(next, null, 1), { mode: 0o600 }) }
+    if (save) store(this.#file, next)
     this.emit('change', next, old)
     return null
   }

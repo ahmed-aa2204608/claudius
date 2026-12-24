@@ -1,9 +1,9 @@
 // What a small program can use on a web page: how it looks at a grid of
 // squares, what it is told, and where programs that worked are kept.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { home } from './place.mjs'
+import { load, save } from './store.mjs'
 
 export const PROGRAM = { name: 'web_program', description: `Play or work on the open page by yourself at full speed: write a small JavaScript program once, and Claudius runs it, with ten or more steps a second. Use it for every game and puzzle, and for anything that repeats more than about ten times. Never play a game with single web_act calls. The user can stop, pause or steer it at any moment. It runs in a closed room: no page objects, no network, only these.
 await key('left') presses a key, as in web_act. Options: key('space', { hold: 200, times: 3 }).
@@ -76,8 +76,8 @@ export const READ = `(sel,max)=>{const out=[];for(const e of document.querySelec
 // Programs that worked are kept, so that the next time starts at once.
 const FILE = path.join(home, 'programs.json')
 export class Shelf {
-  constructor(file = FILE) { this.file = file; try { this.all = JSON.parse(readFileSync(file, 'utf8')) } catch { this.all = [] } }
+  constructor(file = FILE) { this.file = file; const all = load(file); this.all = Array.isArray(all) ? all : [] }
   of(site) { return this.all.filter(p => p.site === site) }
   find(site, name) { return this.of(site).find(p => p.name.toLowerCase() === String(name).trim().toLowerCase()) }
-  keep(p) { this.all = [...this.all.filter(o => !(o.site === p.site && o.name.toLowerCase() === p.name.toLowerCase())), p].slice(-60); try { mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 }); writeFileSync(this.file, JSON.stringify(this.all), { mode: 0o600 }) } catch {} }
+  keep(p) { this.all = [...this.all.filter(o => !(o.site === p.site && o.name.toLowerCase() === p.name.toLowerCase())), p].slice(-60); try { save(this.file, this.all) } catch {} }
 }

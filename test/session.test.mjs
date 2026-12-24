@@ -51,6 +51,9 @@ test('a question that is taken back gets no late answer', async () => {
 test('a program that does not exist leaves no files behind', async () => {
   const s = new LiveSession({ command: path.join(dir, 'nothing'), systemPrompt: '', mcpConfig: {} }), told = new Promise(r => s.once('problem', r)); s.start(); await told; assert.ok(!existsSync(s.dir))
 })
+test('what a crash left over is taken away, and what others still use is not', async () => {
+  const old = mkdtempSync(path.join(os.tmpdir(), 'qh-set-999999-')), used = mkdtempSync(path.join(os.tmpdir(), `qh-set-${process.pid}-`)); const { s } = await open(); assert.ok(!existsSync(old)); assert.ok(existsSync(used)); rmSync(used, { recursive: true }); await over(s)
+})
 test('small files are replaced in one move and are private', () => {
   const f = path.join(dir, 'new', 'x.json'); assert.equal(load(f, 7), 7); save(f, { a: 1 }); save(f, { a: 2 }); assert.deepEqual(load(f), { a: 2 }); assert.equal(statSync(f).mode & 0o777, 0o600); assert.deepEqual(readdirSync(path.dirname(f)), ['x.json'])
   save(f, 'half {'); assert.deepEqual(load(f, {}), {}); const loop = {}; loop.loop = loop; assert.throws(() => save(f, loop)); assert.equal(readFileSync(f, 'utf8'), 'half {'); assert.equal(readdirSync(path.dirname(f)).length, 1)

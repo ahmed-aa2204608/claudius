@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { home, macApp } from './core/place.mjs'
+import { save } from './core/store.mjs'
 
 const from = path.dirname(fileURLToPath(import.meta.url))
 const to = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'skills', 'claudius')
@@ -41,11 +42,11 @@ const makeRoom = () => {
 }
 if (!mac) { makeRoom(); console.log('Installed. Type /claudius in Claude Code.'); process.exit(0) }
 
-// The bar: built here, on this Mac, so nothing has to be downloaded.
+// The bar: built here, on this Mac, so nothing has to be downloaded. One that was made from the same source stays (see mac/build.mjs).
 const node = which('node') ?? process.execPath, claude = which('claude'); if (!claude) fail('Claude Code was not found, so the app could not be set up.')
 mkdirSync(home, { recursive: true, mode: 0o700 })
 const search = [...new Set([path.dirname(claude), path.dirname(node), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':')
-writeFileSync(path.join(home, 'app.json'), JSON.stringify({ node, launcher: path.join(app, 'launch.mjs'), path: search }), { mode: 0o600 })
+save(path.join(home, 'app.json'), { node, launcher: path.join(app, 'launch.mjs'), path: search })
 try {
   mkdirSync(path.dirname(macApp), { recursive: true })
   execFileSync(process.execPath, [path.join(from, 'mac', 'build.mjs'), path.dirname(macApp)], { stdio: ['ignore', 'ignore', 'pipe'] })
