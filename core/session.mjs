@@ -3,25 +3,41 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import readline from 'node:readline'
 
+// tools: built-in tools of Claude Code that it may have, none by default. allow: what it may use without asking.
+// onAsk({ tool, input, signal }): decides about everything else; true, or { input } to change it, allows, anything else is a
+// no, and { message } says why. keep: Claude Code keeps a copy of the conversation, so that it can be taken up again.
 export class LiveSession extends EventEmitter {
-  constructor({ command = 'claude', model = 'sonnet', effort = 'low', systemPrompt, mcpConfig, cwd }) {
+  constructor({ command = 'claude', model = 'sonnet', effort = 'low', systemPrompt, mcpConfig, cwd, tools = [], allow = ['mcp__hands'], keep = false, onAsk = null }) {
     super()
-    Object.assign(this, { command, model, effort, systemPrompt, mcpConfig, cwd })
+    Object.assign(this, { command, model, effort, systemPrompt, mcpConfig, cwd, tools, allow, keep, onAsk }); this.asked = new Map()
     this.busy = false; this.size = 0        // how long the conversation is, in tokens
     this.controls = new Map(); this.waiting = new Set()        // messages that Claude has not begun with yet
   }
 
+  // Every program on this computer can read a command line. So what is private, the key to the hands and what the person
+  // asked to be remembered, goes into a folder that only this user can open, and is gone when the session is.
+  #setup() {
+    this.dir = mkdtempSync(path.join(os.tmpdir(), 'qh-set-')); this.tidy = () => { process.off('exit', this.tidy); try { rmSync(this.dir, { recursive: true, force: true }) } catch {} }
+    process.on('exit', this.tidy); const put = (name, text) => { const f = path.join(this.dir, name); writeFileSync(f, text, { mode: 0o600 }); return f }
+    return { mcp: put('setup.json', JSON.stringify(this.mcpConfig ?? { mcpServers: {} })), prompt: put('prompt.txt', this.systemPrompt ?? '') }
+  }
+
   start() {
+    const files = this.#setup()
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-      '--include-partial-messages', '--replay-user-messages', '--restricted', '--strict-mcp-config',
-      '--mcp-config', JSON.stringify(this.mcpConfig), '--tools', '', '--allowedTools', 'mcp__hands',
-      '--model', this.model, '--effort', this.effort, '--system-prompt', this.systemPrompt]
+      '--include-partial-messages', '--replay-user-messages', '--restricted', '--strict-mcp-config', ...(this.keep ? [] : ['--no-session-persistence']),
+      '--mcp-config', files.mcp, '--tools', this.tools.join(','), ...(this.allow.length ? ['--allowedTools', this.allow.join(',')] : []),
+      ...(this.onAsk ? ['--permission-mode', 'manual', '--permission-prompt-tool', 'stdio'] : []),
+      '--model', this.model, '--effort', this.effort, '--system-prompt-file', files.prompt]
     this.child = spawn(this.command, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, MCP_TOOL_TIMEOUT: '86400000' } })   // a paused task may wait a long time
-    this.child.on('error', e => this.emit('problem', e.message))
-    this.child.on('exit', code => { this.busy = false; this.emit('closed', code) })
+    this.child.on('error', e => { this.tidy(); this.emit('problem', e.message) })
+    this.child.on('exit', code => { this.tidy(); this.busy = false; for (const a of this.asked.values()) a.abort(); this.emit('closed', code) })
     this.child.stderr.on('data', d => this.emit('log', String(d)))
     readline.createInterface({ input: this.child.stdout }).on('line', l => {
       let m; try { m = JSON.parse(l) } catch { return }
@@ -61,6 +77,15 @@ export class LiveSession extends EventEmitter {
 
   close() { this.child?.stdin.end() }
 
+  // Claude Code asks whether a tool may be used. Without an answer the session would stand still for good, so there always is one.
+  async #permit(id, { tool_name: tool, input = {} }) {
+    const stop = new AbortController(); this.asked.set(id, stop); let r
+    try { r = await this.onAsk?.({ tool, input, signal: stop.signal }) } catch (e) { r = { message: e.message } }
+    if (!this.asked.delete(id) || stop.signal.aborted) return        // taken back meanwhile
+    const yes = r === true || !!r?.input
+    this.#write({ type: 'control_response', response: { subtype: 'success', request_id: id, response: yes ? { behavior: 'allow', updatedInput: r.input ?? input } : { behavior: 'deny', message: r?.message ?? 'The user did not allow this.' } } })
+  }
+
   #handle(m) {
     this.emit('raw', m)
     if (m.type === 'system' && m.subtype === 'compact_boundary') { const c = m.compact_metadata ?? m.compactMetadata ?? {}; this.size = c.post_tokens ?? c.postTokens ?? 0; this.emit('tidied', { ms: c.duration_ms ?? c.durationMs ?? 0, before: c.pre_tokens ?? c.preTokens ?? 0 }) }
@@ -70,6 +95,10 @@ export class LiveSession extends EventEmitter {
     else if (m.type === 'user' && m.isReplay) { this.waiting.delete(m.uuid); this.emit('delivered', m.uuid) }
     else if (m.type === 'control_response') {
       const id = m.response?.request_id; this.controls.get(id)?.(m.response); this.controls.delete(id)
+    } else if (m.type === 'control_request') {
+      if (m.request?.subtype === 'can_use_tool') this.#permit(m.request_id, m.request)
+      else this.#write({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'Not supported' } })
+    } else if (m.type === 'control_cancel_request') { this.asked.get(m.request_id)?.abort(); this.asked.delete(m.request_id)
     } else if (m.type === 'stream_event' && !this.tidying) {
       const e = m.event
       if (e.type === 'message_start') { this.emit('thinking'); if (!m.parent_tool_use_id) this.emit('message') }
