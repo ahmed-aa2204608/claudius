@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { everydayBrowser } from './everyday.mjs'
-import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, unseen, unseenPage, watchOnly } from './guard.mjs'
+import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, plainKeys, still as unchanged, unseen, unseenPage, watchOnly } from './guard.mjs'
 import { Numbers } from './numbers.mjs'
 import { onward } from './hands.mjs'
 import { SKIP, SKIP_AD, best, closer } from './overlay.mjs'
@@ -27,6 +27,8 @@ const inside = (x, y, b) => x >= b.x && y >= b.y && x <= b.x + (b.width ?? b.w) 
 const corner = (f, b) => !f || f.w > 44 || f.y - b.y > 50 ? '' : f.x + f.w > b.x + b.width - 50 ? ', in the top right corner' : f.x < b.x + 50 ? ', in the top left corner' : ''
 // The same window at the same place, whatever the number of unread messages in its title.
 const place = title => String(title ?? '').toLowerCase().replace(/\b(new|unread) (items?|messages?)\b|\d+/g, ' ').replace(/[^\p{L}]+/gu, ' ').trim()
+// The same title, apart from what may go on by itself while a question is open: a clock, a percentage, a number of new messages.
+const calm = title => String(title ?? '').replace(/^\s*\(\d+\+?\)\s*/, '').replace(/(?<![\p{L}\p{N}])\d+\+?\s*(?=(?:(?:new|unread)\s+)?(?:items?|messages?|notifications?)(?!\p{L})|(?:new|unread)(?!\p{L}))/giu, '').replace(/\d+(?:[.,]\d+)?\s?%/g, '%')
 const REFUSED = /refused|AXPress\) returned|background_unavailable|blocks this element|not changed|nothing was sent|no screenshot|was read from window|stale|snapshot|outside window/i
 
 export class Screen extends EventEmitter {
@@ -394,8 +396,12 @@ export class Screen extends EventEmitter {
     const w = ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).filter(w => w.is_on_screen !== false && !/^claudius$/i.test(w.app_name ?? '') && inside(x, y, w.bounds)).sort((a, b) => high(b) - high(a))[0]; if (!w || (process.env.CLAUDIUS_ONLY && w.app_name !== process.env.CLAUDIUS_ONLY)) return null        // tests take pictures of the practice app only
     const own = w.pid === this.avoid(), app = own ? { name: 'the Claudius browser' } : (await this.#apps()).find(a => a.pid === w.pid) ?? { name: w.app_name }, name = own ? app.name : `the app “${clip(app.name, 40)}”`; Object.assign(mouse, { pid: w.pid, window_id: w.window_id })
     if (!own && unseen(app)) return { note: `While saying this, the user pointed with the mouse at something in ${name}. You cannot see it, because ${blockedReason(app)}. Tell them.` }
+    // The first picture of a window can take seconds, and the words wait for this. Where it is is known by then, and is told in any case.
     const plain = { note: `While saying this, the user pointed with the mouse at something in ${name}. ${own ? 'Look at the page' : blockedReason(app) ? 'Use see_screen, where userPointedAt gives the spot' : 'Use look on it, where underMouse names it'}.` }
     if (!free && !own && !['the whole screen', app.bundle_id, `watch ${app.bundle_id}`].some(k => this.approved.has(k))) return plain
+    const seen = this.#ringed({ x, y, w, own, app, name, plain }).catch(() => plain); return Promise.race([seen, wait(Math.max(0, 1500 - (Date.now() - mouse.at))).then(() => plain)])
+  }
+  async #ringed({ x, y, w, own, app, name, plain }) {
     const browser = own || !!watchOnly(app), now = async () => ((await this.driver.call('list_windows', { pid: w.pid })).data.windows ?? []).find(o => o.window_id === w.window_id)
     const r = await this.#seen(browser, now, () => this.driver.call('get_window_state', { pid: w.pid, window_id: w.window_id, include_accessibility_tree: false, include_screenshot: true, screenshot_format: 'png', max_image_dimension: Math.min(2880, Math.round(2 * Math.max(w.bounds.width, w.bounds.height))) }), 900)
     if (r.shut) return { note: `While saying this, the user pointed with the mouse at something in ${name}. You cannot see it, because ${r.shut}. Tell them.` }
@@ -501,7 +507,7 @@ export class Screen extends EventEmitter {
     })
     shown.unshift(...first)
     // "told" is what Claude was last shown, so a quiet re-read does not hide changes from it.
-    const view = { pid: win.pid, window_id: win.window_id, numbers, items, seen: new Set(shown), told: before?.told, choices: before?.choices, pending: !!r.data.web_content_pending && shown.length < 40, win, front, shot: before?.shot, ox: before?.ox, oy: before?.oy }
+    const view = { at: Date.now(), pid: win.pid, window_id: win.window_id, numbers, items, seen: new Set(shown), told: before?.told, choices: before?.choices, pending: !!r.data.web_content_pending && shown.length < 40, win, front, shot: before?.shot, ox: before?.ox, oy: before?.oy }
     this.views.set(app.bundle_id, view)
     let image = r.image; if (picture && r.data.screenshot_width) Object.assign(view, { shot: r.data.window_bounds.width / r.data.screenshot_width, ox: 0, oy: 0 })     // screen points per picture point
     if (many) { const p = await this.#together(win, pops); image = p.image; if (p.image) Object.assign(view, { shot: p.shot, ox: p.ox, oy: p.oy }) }
@@ -554,8 +560,10 @@ export class Screen extends EventEmitter {
     const { app } = step, view = () => this.views.get(app.bundle_id), stopped = { ok: false, message: 'The user stopped this or said something new.' }
     const again = async () => { const w = await this.#settled(app, null, step.win, 0); return w.error ? w : this.#read(app, w) }
     if (step.do === 'wait') return this.#pause(step, ctx, again, view)
+    if (step.do === 'key') step = { ...step, keys: plainKeys(step.keys) }
     // What a step means is looked up in the window as it is now, not as it was before the last press or while Claude was thinking.
-    if ((this.old || view()?.window_id !== step.win.window_id) && (step.name || step.on !== undefined)) { await again(); this.old = false }
+    // A window that was never looked at is read first in any case: the question has to know what is in it.
+    if (view()?.window_id !== step.win.window_id || (this.old && (step.name || step.on !== undefined))) { await again(); this.old = false }
     // The control may only just be appearing, or be off for a moment. With within it is waited for.
     const using = ['click', 'double_click', 'type', 'set'].includes(step.do), off = f => using && f.el?.enabled === false, limit = Math.min(Math.max(step.within ?? 1.2, 0), 60) * 1000; let t0 = Date.now()
     let found = target(step, view())
@@ -620,8 +628,11 @@ export class Screen extends EventEmitter {
     const presses = (step.do === 'click_at' && (label || looksLike(hint))) || (['double_click', 'set'].includes(step.do) && PRESS.has(el?.role) && el.role !== 'treeitem')
     // Return and the space bar press the button that has the focus.
     const focus = step.do === 'key' ? [el, ...v?.items.values() ?? []].find((e, i) => e && (!i || e.focused === true) && PRESS.has(e.role)) : null
+    // In a pop-up Return presses a button that seldom has the focus, so the names of all of them are looked at.
+    const within = e => { for (let q = e, i = 0; q && i < 12; q = byIndex.get(q.parent_index), i++) if (['sheet', 'dialog', 'systemdialog'].includes(q.role) || /dialog/i.test(q.subrole ?? '')) return true; return false }, byIndex = new Map([...v?.items.values() ?? []].map(e => [e.element_index, e]))
+    const buttons = step.do === 'key' && dialog ? (box ? box.press : [...byIndex.values()].filter(within)).filter(e => e.role === 'button' && e.enabled !== false).map(name).filter(Boolean) : []
     const asIf = presses ? { ...step, do: 'click' } : drop ? { ...step, dropOn: drop.label } : step
-    const question = needsYes(asIf, label.slice(0, 60), app, { text, dialog, hint, focus: focus ? name(focus) : '' })
+    const question = needsYes(asIf, label.slice(0, 60), app, { text, dialog, buttons, hint, focus: focus ? name(focus) : '' })
     if (question) {
       const a = await this.ask({ kind: 'step', title: `${question}?`, detail: `${sends ? `“${clip(this.typed, 80)}”${goes ? ` in “${clip(goes, 60)}”` : ''}. ` : ''}In ${app.name}${win.title ? `, window “${clip(win.title, 50)}”` : ''}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}` })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user said no to this step. Do not try it another way.' : 'The user said something new or stopped. Read it before going on.' }
@@ -630,15 +641,27 @@ export class Screen extends EventEmitter {
     // Seconds have gone by. The yes was for what stood there then, so it is all looked up once more.
     if (question) {
       const off2 = await astray(); if (off2) return { ok: false, message: off2 }
-      const x = v, dx = at && win.bounds ? { x: at.x - win.bounds.x, y: at.y - win.bounds.y } : null, quiet = s => clip(s, 300).replace(/\d+/g, ''), fronts = w => (w?.front ?? []).map(f => f.window.window_id).join()
-      await again(); const n = view(); if (!n || n.window_id !== x.window_id || (messages(app) && place(n.win.title) !== place(win.title))) return { ok: false, message: MOVED }
-      if (el) { const e = n.items.get(el.n); if (!e || e.role !== el.role || name(e) !== name(el)) return { ok: false, message: MOVED }; el = e; over = e; at = middle(e) ?? at }
-      else if (dx) { at = { x: n.win.bounds.x + dx.x, y: n.win.bounds.y + dx.y }; over = this.#under(n, at); if (name(over) !== label) return { ok: false, message: MOVED } }
-      if (drop) { const e = step.to ? target({ name: step.to }, n).el : null, b = e ? middle(e) : { x: drop.b.x + n.win.bounds.x - win.bounds.x, y: drop.b.y + n.win.bounds.y - win.bounds.y }; if (!b || name(e ?? this.#under(n, b)) !== drop.label) return { ok: false, message: MOVED }; drop.b = b }
+      const x = v, dx = at && win.bounds ? { x: at.x - win.bounds.x, y: at.y - win.bounds.y } : null, same = (was, is) => unchanged(was, is, (Date.now() - (x?.at ?? Date.now())) / 1000), fronts = w => (w?.front ?? []).map(f => f.window.window_id).join()
+      await again(); const n = view(); if ((x && !n) || (n && n.window_id !== (x ?? step.win).window_id) || (messages(app) && place(n?.win.title) !== place(win.title))) return { ok: false, message: MOVED }
+      // A number stands for the names around a control as well, the title of the window among them. Where a clock runs in one of
+      // those, the number is a new one each second. The same control is then the one with the same name and the same words
+      // beside it at the same place, or the only one of that name before and after.
+      const spots = (list, w) => list.map(e => e.frame ? [e.frame.x - w.bounds.x, e.frame.y - w.bounds.y] : null), close = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < 4 && Math.abs(a[1] - b[1]) < 4
+      const once = () => {
+        const e = n.items.get(el.n); if (e) return e.role === el.role && same(name(el), name(e)) ? e : null
+        if (!same(calm(win.title), calm(n.win.title))) return null
+        const named = w => [...w.items.values()].filter(e => e.role === el.role && e.front === el.front && same(name(el), name(e))), was = named(x), is = named(n); if (was.length !== is.length) return null
+        if (was.length === 1) return name(el) || close(...spots([el], win), ...spots(is, n.win)) ? is[0] : null
+        const a = spots(was, win), b = spots(is, n.win); if (!el.by || !a.every((p, i) => close(p, b[i]))) return null
+        const i = was.findIndex(e => e.n === el.n); return is[i] && same(el.by, is[i].by) ? is[i] : null
+      }
+      if (el) { const e = once(); if (!e) return { ok: false, message: MOVED }; el = e; over = e; at = middle(e) ?? at }
+      else if (dx) { at = { x: n.win.bounds.x + dx.x, y: n.win.bounds.y + dx.y }; over = this.#under(n, at); if (!same(label, name(over))) return { ok: false, message: MOVED } }
+      if (drop) { const e = step.to ? target({ name: step.to }, n).el : null, b = e ? middle(e) : { x: drop.b.x + n.win.bounds.x - win.bounds.x, y: drop.b.y + n.win.bounds.y - win.bounds.y }; if (!b || !same(drop.label, name(e ?? this.#under(n, b)))) return { ok: false, message: MOVED }; drop.b = b }
       if (box && over?.front === undefined && step.do !== 'key') return { ok: false, message: MOVED }
-      const now = over?.front !== undefined ? n.front[over.front] : step.do === 'key' ? n.front.find(f => !f.blind) : null
-      if ((box && (!now || quiet(now.text || now.press.map(name).join(' ')) !== quiet(text))) || (['key', 'type'].includes(step.do) && fronts(n) !== fronts(x))) return { ok: false, message: MOVED }
-      v = n; win = n.win
+      const now = over?.front !== undefined ? n.front[over.front] : step.do === 'key' ? n?.front.find(f => !f.blind) : null
+      if ((box && (!now || !unchanged(clip(text, 300), clip(now.text || now.press.map(name).join(' '), 300), 0, true))) || (x && ['key', 'type'].includes(step.do) && fronts(n) !== fronts(x))) return { ok: false, message: MOVED }
+      v = n; win = n?.win ?? win
     }
     // The pointer goes there first, so that the press can be seen.
     if (this.shows() && at) { await this.pointer?.go(at.x, at.y, ['type', 'set'].includes(step.do) ? 'type' : step.do); if (!await ctx.ready()) return stopped }

@@ -1,8 +1,9 @@
 // Safety rules. They run in code on every action, whatever the model decides.
 import { DECLINE } from './overlay.mjs'
 
-// “bank” in a name means money: mybank, xyz-bank, Commerzbank. Except in these words and places.
-const NO_BANK = /(?:food|blood|seed|image|sound|phrase|word|question|gen|bio|brain|tissue|milk|eye|sperm|job|clothes|toy|diaper|baby)-?banks?|banksy|bankrupt|embankment|burbank|fairbanks|southbankcentre/gi
+// “bank” in a name means money: mybank, xyz-bank, Commerzbank. Except in these words and places. They count only as whole
+// words, because Volkswagenbank ends in “genbank” too. Food and blood banks alone are often written onto the name of a town.
+const NO_BANK = /(?:food|blood)-?banks?(?!\p{L})|(?<![\p{L}\p{N}])(?:(?:seed|image|sound|question|word|job|eye|tissue|milk|clothes|(?:uk)?bio)-?banks?|banksy|burbank(?:ca)?|fairbanks|southbankcentre)(?!\p{L})|bankrupt|embankment/giu
 const bank = s => /bank/i.test(String(s).replace(NO_BANK, ''))
 const BLOCKED = [
   [/1password|bitwarden|lastpass|dashlane|keepass|enpass|nordpass|protonpass|proton\.pass|keychain|com\.apple\.passwords/i, 'it holds passwords'],
@@ -28,34 +29,35 @@ export function blockedReason(app) {
 const flat = s => { s = String(s ?? '').normalize('NFKC').replace(/[\p{Cf}\u034f\u0640\u064b-\u065f\u0670]/gu, '').replace(/[أإآٱ]/g, 'ا').replace(/[‘’ʼ´`]/g, "'").replace(/[\s_]+/g, ' ').trim(); return /^\S+$/.test(s) ? s.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2') : s }
 // \b knows only English letters. This is the edge of a word in every script that has such edges.
 const words = (...lists) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${lists.join('|')})(?![\\p{L}\\p{N}])`, 'iu')
-// Chinese and Japanese write without gaps. What says that something is done already, or only lists it, is left out: 送信済み is “sent”.
-const signs = (...lists) => new RegExp(`(?<![已非未])(?:${lists.join('|')})(?![済济者元日]|履歴|记录|記錄|番号)`, 'u')
+// Chinese and Japanese write without gaps. What says that something is done already, or only lists it, is left out: 送信済み is
+// “sent”. So is a thing that is named after the deed: 共享文件夹 is a shared folder, 同意書 a form.
+const signs = (...lists) => new RegExp(`(?<![已非未])(?:${lists.join('|')})(?![済济者元日書]|履歴|记录|記錄|番号|时刻|時刻|说明|說明|文件夹|文件夾|資料夾|フォルダ)`, 'u')
 const either = (...res) => ({ test: s => { s = flat(s); return res.some(r => r.test(s)) }, find: s => { s = flat(s); for (const r of res) { const m = r.exec(s); if (m) return m[0] } return null } })
 
 // Paying and ordering. In the person's own browser these need a pressed yes, because a card may be saved there.
-const PAY = ["pay|buy|purchase|check ?out|order now|book now|donate|(?:place|submit) (?:(?:your|my|our|the|this|an?) )?(?:order|bid)|(?:complete|confirm|finish) (?:(?:your|my|the|this) )?(?:order|purchase|payment|booking|checkout)|(?:send|transfer|wire|withdraw) (?:money|funds)|top ?up",
-  'bezahlen|jetzt zahlen|^zahlen$|kaufen|bestellen|überweisen|jetzt buchen',
-  "payer|acheter|^commander$|commander maintenant|(?:passer|valider|confirmer) (?:la |ma |votre )?commande|faire un don",
+const PAY = ["pay|buy|purchase|check ?out|order now|book now|donate|(?:place|submit) (?:(?:your|my|our|the|this|an?) )?(?:order|bid)|(?:complete|confirm|finish) (?:(?:your|my|the|this) )?(?:order|purchase|payment|booking|checkout)|(?:send|transfer|wire|withdraw) (?:money|funds)|top ?up|(?:rent|upgrade) now|order again|^re-?order$",
+  'bezahlen|jetzt zahlen|^zahlen$|kaufen|bestellen|überweisen|jetzt buchen|(?:kauf|bestellung|buchung) (?:abschließen|aufgeben|abschicken|bestätigen)',
+  "^payer$|payer (?:maintenant|le|la|les|en|par|avec|\\d+)|et payer|acheter|^commander$|commander maintenant|(?:passer|valider|confirmer|finaliser) (?:la |ma |votre )?commande|faire un don",
   'pagar|comprar|(?:realizar|hacer|tramitar|confirmar) (?:el |mi |tu |su )?pedido|donar',
   'оплатить|заплатить|купить|заказать|(?:оформить|подтвердить) заказ|перевести деньги|пожертвовать',
-  '(?:^ال)?دفع|ادفع|(?:^ال)?شراء|اشتري?|اطلب الان|(?:تاكيد|اتمام|ارسال) الطلب|تبرع',
+  '(?:^ال)?دفع|ادفع|(?:^ال)?شراء|اشتري?|اطلب الان|(?:تاكيد|اتمام|ارسال) (?:الطلب|الشراء)|تبرع',
   "paga(?:re|ar|mento)?|acquista|compra(?:re|r)?|betalen|afrekenen|kopen|bestelling plaatsen|finalizar (?:compra|pedido)|satın al|öde(?:me yap)?|sipariş ver"]
-const PAY_SIGNS = ['支付|付款|购买|購買|下单|下單|结账|結帳|结算|支払|購入|注文|レジに進む|결제|구매|주문하기']
+const PAY_SIGNS = ['支付|付款|购买|購買|下单|下單|结账|結帳|结算|支払|購入|注文|レジに進む|转账|轉帳|振込|振り込|결제|구매|주문하기']
 // Everything else that sends, publishes, deletes, agrees or cannot be undone.
-const ACT = ["send|resend|unsend|paperplane|reply all|submit|post|publish|share|tweet|place order|subscribe|transfer|delete|erase|remove|wipe|trash|empty|move to (?:the )?(?:bin|junk|spam)|discard|don'?t save|revert|overwrite|replace|reset|uninstall|install|sign|agree|accept|authori[sz]e|allow|grant|unsubscribe|leave|block|quit|shut ?down|restart|log ?out|sign ?out|deactivate|clear (?:all |browsing |your )?(?:history|data|cookies)",
-  'senden|absenden|abschicken|versenden|verschicken|löschen|entfernen|in den papierkorb(?: legen)?|veröffentlichen|posten|teilen|akzeptieren|annehmen|zustimmen|einverstanden|erlauben|zulassen|unterschreiben|verwerfen|nicht (?:sichern|speichern)|ersetzen|überschreiben|zurücksetzen|installieren|deinstallieren|abonnieren|kündigen|abmelden|ausloggen|beenden|neu ?starten|ausschalten',
-  "envoyer|expédier|soumettre|supprimer|effacer|(?:mettre|placer) (?:à|dans) la corbeille|publier|partager|accepter|j'accepte|autoriser|signer|ne pas enregistrer|abandonner|remplacer|réinitialiser|installer|désinstaller|s'abonner|se désabonner|(?:se )?déconnecter|se déconnecter|déconnexion|quitter|redémarrer|éteindre",
-  'enviar|mandar|eliminar|borrar|suprimir|(?:mover|trasladar) a la papelera|vaciar(?: la)?(?: papelera)?|publicar|compartir|aceptar|acepto|permitir|autorizar|firmar|no guardar|descartar|reemplazar|sustituir|restablecer|instalar|desinstalar|suscribirse|cancelar (?:la )?suscripción|cerrar sesión|salir|reiniciar|apagar',
+const ACT = ["send|resend|unsend|paperplane|reply all|submit|post|publish|share|tweet|place order|subscribe|transfer|retweet|repost|delete|erase|remove|purge|destroy|terminate|force push|remote wipe|wipe (?:all|the|this|my|your|data|disk|drive|device|everything|phone|iphone|ipad|mac|now|clean|contents?|free space)|trash|empty|move to (?:the )?(?:bin|junk|spam)|discard|don'?t save|revert|overwrite|replace|reset|uninstall|install|sign|agree|accept|authori[sz]e|allow|grant|unsubscribe|leave|block|quit|shut ?down|restart|log ?out|sign ?out|deactivate|clear (?:all |browsing |your )?(?:history(?! brush)|data|cookies)",
+  'senden|absenden|abschicken|versenden|verschicken|löschen|entfernen|in den papierkorb(?: legen)?|veröffentlichen|posten|(?<!(?:zellen?|spalten?|zeilen?|tabelle|fenster|bildschirm|text) )teilen|akzeptieren|annehmen|zustimmen|einverstanden|erlauben|zulassen|unterschreiben|verwerfen|nicht (?:sichern|speichern)|ersetzen|überschreiben|zurücksetzen|installieren|deinstallieren|abonnieren|kündigen|abmelden|ausloggen|beenden|neu ?starten|ausschalten',
+  "envoyer|expédier|soumettre|supprimer|effacer|(?:mettre|placer) (?:à|dans) la corbeille|publier|partager|accepter|j'accepte|autoriser|^signer$|signer (?:le|la|les|ici|et|maintenant|électroniquement)|résilier|ne pas enregistrer|abandonner|remplacer|réinitialiser|installer|désinstaller|s'abonner|se désabonner|(?:se )?déconnecter|se déconnecter|déconnexion|quitter|redémarrer|éteindre",
+  'enviar|mandar|transferir|dar(?:se)? de baja|eliminar|borrar|suprimir|(?:mover|trasladar) a la papelera|vaciar(?: la)?(?: papelera)?|publicar|compartir|aceptar|acepto|permitir|autorizar|firmar|no guardar|descartar|reemplazar|sustituir|restablecer|instalar|desinstalar|suscribirse|cancelar (?:la )?suscripción|cerrar sesión|salir|reiniciar|apagar',
   'отправить|послать|удалить|стереть|(?:переместить )?в корзину|очистить корзину|опубликовать|поделиться|принять|принимаю|согласен|согласна|согласиться|разрешить|подписать|подписаться|отписаться|не сохранять|отменить изменения|заменить|сбросить|установить|выйти|завершить|перезагрузить|выключить',
   "(?:^ال)?ارسال|ارسل|(?:^ال)?حذف|احذف|مسح(?! (?:ضوئي|رمز|الرمز))|امسح(?! (?:رمز|الرمز))|ازالة|نقل (?:الى|ل) ?(?:سلة )?المهملات|افراغ|(?:^ال)?نشر|انشر|مشاركة|شارك|(?:^ال)?قبول|اقبل|اوافق|(?:^ال)?موافقة|(?:^ال)?سماح|توقيع|عدم الحفظ|تجاهل التغييرات|استبدال|اعادة (?:تعيين|تشغيل|ضبط)|(?:الغاء )?تثبيت|(?:الغاء )?(?:ال)?اشتراك|تسجيل (?:ال)?خروج|(?:^ال)?خروج|انهاء|ايقاف التشغيل",
   "invia(?:re)?|elimina(?:re|r)?|cancellare|sposta nel cestino|pubblica(?:re)?|condividi|accetta(?:re)?|accetto|sostituisci|non salvare|esci|excluir|apagar|aceitar|aceito|partilhar|compartilhar|não (?:salvar|guardar)|verzenden|versturen|verstuur|verwijder(?:en)?|publiceren|delen|accepteren|akkoord|niet bewaren|afmelden|gönder|sil|yayınla|paylaş|kabul (?:et|ediyorum)|kaydetme|çıkış yap"]
-const ACT_SIGNS = ['发送|發送|传送|傳送|寄出|提交|删除|刪除|移除|清空|移到废纸篓|丢到垃圾桶|发布|發布|發佈|发表|發表|分享|共享|接受|同意|允许|允許|授权|授權|不保存|不存储|不儲存|替换|覆盖|取代|重置|安装|安裝|卸载|订阅|訂閱|退出|登出|注销|重新启动|关机|送信|削除|ゴミ箱に入れる|消去|公開|投稿|共有|承諾|承認|許可|保存しない|破棄|置き換え|上書き|リセット|インストール|登録解除|ログアウト|サインアウト|終了|再起動|보내기|전송|제출|삭제|게시|공유|동의|수락|허용|저장 안 함|로그아웃|종료']
+const ACT_SIGNS = ['发送|發送|传送|傳送|寄出|提交|删除|刪除|移除|清空|移到废纸篓|丢到垃圾桶|发布|發布|發佈|发表|發表|分享|共享|接受|同意|允许|允許|授权|授權|不保存|不存储|不儲存|替换|覆盖|取代|重置|安装|安裝|卸载|订阅|訂閱|退出|登出|注销|重新启动|关机|送信|削除|ゴミ箱に入れる|消去|公開|投稿|共有|承諾|承認|許可|保存しない|破棄|置き換え|上書き|リセット|インストール|登録解除|ログアウト|サインアウト|終了|再起動|申し込む|申込む|보내기|전송|제출|삭제|게시|공유|동의|수락|허용|저장 안 함|로그아웃|종료']
 const PAYS = either(words(...PAY), signs(...PAY_SIGNS)), ACTS = either(words(...PAY, ...ACT), signs(...PAY_SIGNS, ...ACT_SIGNS), /🗑|📤|💳/u)
 // “Format” means letters and cells nearly everywhere. Only beside a disk does it erase something.
 const FORMAT = '(?:re)?format(?:t?ed|t?ing|ieren|iert|er|ear|ar|tare)?|форматировать|تهيئة', DISK = '(?:(?<!google )drive|disk|volume|partition|sd card|memory card|usb stick)s?|festplatte|laufwerk|datenträger|disque|disco|unidad|диск|(?:ال)?قرص', GAP = '[^\\p{L}\\p{N}]+(?:[\\p{L}\\p{N}]+[^\\p{L}\\p{N}]+){0,4}?'
 const WIPES = either(words(`(?:${FORMAT})${GAP}(?:${DISK})|(?:${DISK})${GAP}(?:${FORMAT})`), /格式化.*[盘盤]|[盘盤].*格式化|(?:ディスク|ドライブ).*(?:フォーマット|初期化)/), HAS_DISK = either(words(DISK))
 // These change only how something is seen, or open a window to search in.
-const ONLY_VIEW = new RegExp("(?<![\\p{L}\\p{N}])(?:reset (?:the )?(?:zoom|view|rotation|camera|compass|text size|magnification)|(?:find|search) (?:and|&) replace(?! all)|suchen (?:und|&) ersetzen|rechercher et remplacer|buscar y reemplazar)(?![\\p{L}\\p{N}])|查找和替换|查找与替换", 'giu')
+const ONLY_VIEW = new RegExp("(?<![\\p{L}\\p{N}])(?:reset (?:the )?(?:zoom|view|rotation|camera|compass|text size|magnification)|(?:find|search) (?:and|&) replace(?! all)|suchen (?:und|&) ersetzen|rechercher et remplacer|buscar y reemplazar)(?![\\p{L}\\p{N}])|查找和替换|查找与替换|^(?:send (?:to back|backwards?)|remove background|leave full ?screen)$", 'giu')
 const RISKY = { test: s => { s = flat(s).replace(ONLY_VIEW, ' '); return ACTS.test(s) || WIPES.test(s) }, find: s => { s = flat(s).replace(ONLY_VIEW, ' '); return ACTS.find(s) ?? WIPES.find(s) } }
 // A menu item with dots at its end opens a window, and what is pressed there is judged there. But the window of these runs out
 // by itself after a minute, and then the Mac does it.
@@ -71,9 +73,11 @@ const CALLS = /^(?:start |new |make )?(?:an? )?(?:(?:video|audio|voice|phone|fac
 // In a shop the price itself is the button.
 const STORE = /^com\.apple\.(?:appstore|itunes|music|tv|ibooksx|books)/i, GET = /^(?:get|laden|obtenir|obtener|получить|تنزيل|获取|入手)$/iu, PRICED = /[$€£¥₹]\s?\d|\d\s?(?:[€£₹]|(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))/iu
 
-const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex/i
-const MODS = { command: 'cmd', control: 'ctrl', option: 'alt' }
-const chord = keys => keys.map(k => MODS[k.toLowerCase()] ?? k.toLowerCase())
+const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex|wechat|weixin|naver\.line|line\.me|\bline$|chat\.google|google[. ]chat|skype|viber|kakaotalk|zulip|feishu|larksuite|dingtalk|threema|beeper|im\.riot|chatwork/i
+const MODS = { command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', control: 'ctrl', option: 'alt' }
+// One name for each key. A line break as a letter presses Return just as its name does, and so does the key beside the numbers.
+export const plainKeys = keys => (keys ?? []).flatMap(k => { k = String(k); return /^[^+\s]+(?:\+[^+\s]+)+$/.test(k) ? k.split('+') : k }).map(k => { const t = k.trim(); return t ? /^(?:num(?:pad)?|k(?:ey)?p(?:ad)?)[\s_-]*(?:enter|return)$/i.test(t) || /^[⏎↩↵]$/.test(t) ? 'return' : t : /[\r\n]/.test(k) ? 'return' : k === '\t' ? 'tab' : 'space' })
+const chord = keys => plainKeys(keys).map(k => MODS[k.toLowerCase()] ?? k.toLowerCase())
 
 // Apps in which Return sends something to someone.
 export const messages = app => MESSAGING.test(`${app.bundle_id ?? ''} ${app.name ?? ''}`)
@@ -84,13 +88,16 @@ export const risky = label => RISKY.test(label)
 // What a button with only a picture is called inside the app or the page: “trash.fill”, “icon-send”, “btnDelete”.
 const LOOKS = /(?<![\p{L}\p{N}])(?:send|paper ?planes?|trash(?: ?can)?|delete|erase|remove|garbage|recycle ?bin|submit|publish|share|checkout|buy|pay|purchase|log ?out|sign ?out|unsubscribe)(?![\p{L}])/iu
 export const looksLike = (...hints) => { for (const h of hints) for (const part of String(h ?? '').split(/\s+/)) { const m = LOOKS.exec(flat(part.replace(/[-.:/]+/g, '_')).replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')); if (m) return m[0].toLowerCase() } return null }
-const main = step => String(step.keys?.at(-1) ?? '').toLowerCase(), enters = step => step.do === 'key' && ['return', 'enter'].includes(main(step)), presses = step => enters(step) || (step.do === 'key' && ['space', ' '].includes(main(step)))
+const main = step => chord(step.keys).at(-1) ?? '', enters = step => step.do === 'key' && ['return', 'enter'].includes(main(step))
+export const presses = step => enters(step) || (step.do === 'key' && ['space', ' '].includes(main(step)))
+// Beside other buttons, Return never means this one.
+const DISCARD = either(words("don'?t save|nicht (?:sichern|speichern)|ne pas enregistrer|no guardar|не сохранять|عدم الحفظ|non salvare|não (?:salvar|guardar)|niet bewaren"), /不保存|不存储|不儲存|保存しない|저장 안 함/)
 // The space bar in a game goes to the button pressed last, which is often “Restart”. That is no reason to stop at each press.
 const GAME = /^(?:re)?start|^reset|^quit|^leave/i
 
 // Returns a short description of what needs the user's yes, or null.
 // view: the words around the control, and whether they are a question of their own. hint: what a button without a name is called
-// inside. focus: the name of the button that Return or the space bar would press.
+// inside. focus: the name of the button that Return or the space bar would press. buttons: the names in the pop-up in front.
 export function needsYes(step, label, app, view = { text: '', dialog: false }) {
   const messaging = messages(app), shop = STORE.test(app.bundle_id ?? '')
   if (step.risky) return step.risky
@@ -113,7 +120,8 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }) {
     if (messaging && ['return', 'enter'].includes(main)) return 'Press Return, which may send the message'
     if (messaging && cmd && k.includes('shift') && main === 'd') return 'Send the message'
     if (presses(step) && view.focus && !GAME.test(flat(view.focus)) && needsYes({ do: 'click' }, view.focus, app, view)) return `Press ${enters(step) ? 'Return' : 'Space'}, which presses “${view.focus}”`
-    if (presses(step) && view.dialog && RISKY.test(view.text)) return 'Confirm this dialog with the keyboard'
+    // The button that Return presses in a pop-up seldom has the focus, and “Are you sure?” does not say what it does. Its name does.
+    if (presses(step) && view.dialog) { const deed = [view.text, ...(view.buttons ?? []).filter(b => view.buttons.length < 2 || !DISCARD.test(b))].find(t => RISKY.test(t)); if (deed !== undefined) return deed === view.text ? 'Confirm this dialog with the keyboard' : `Confirm this dialog with the keyboard, which may press “${deed}”` }
     if (cmd && ['delete', 'backspace'].includes(main)) return 'Delete with the keyboard'
     if (cmd && ['q', 'w'].includes(main)) return main === 'q' ? `Quit ${app.name}` : null
   }
@@ -161,9 +169,11 @@ const FILE = /\.(dmg|pkg|exe|msi|zip|rar|7z|tar|gz|iso|app|apk|deb|rpm|jar|bat|c
 // Extra care where the person is signed in: these change something in their name.
 const AS_YOU = words('save|update|merge|approve|reject|decline|deploy|archive|sign ?out|log ?out|turn (?:on|off)|enable|disable|invite|rsvp|schedule|react|change|create|edit')
 // These decide something for other people, or let something out. They wait for a moment even when nothing else does.
-const DECIDES = words('approve|reject|decline|deny|merge(?! (?:(?:all|selected) )?(?:cells|horizontally|vertically|all|layers|shapes|fields|down))|(?:re)?deploy|roll ?back|promote|revoke|release(?! notes)|sign ?out|log ?out|make (?:public|admin|owner)|close account|cancel (?:(?:my|your|the|this) )?(?:subscription|order|booking|reservation|membership|plan)|genehmigen|freigeben|ablehnen|zusammenführen|approuver|rejeter|refuser|fusionner|aprobar|rechazar|fusionar|одобрить|отклонить|رفض|دمج|الغاء (?:الطلب|الحجز)'), DECIDES_SIGNS = /批准|拒绝|拒絕|合并|合併|部署|却下|拒否|マージ|デプロイ/
-// Here Return posts what stands in the field. In most other long fields it only begins a new line.
-const POSTS = /(^|\.)(linkedin|facebook|messenger|instagram|threads|twitter|x|reddit|tiktok|bsky|mastodon|intercom|zendesk)\.\w+/
+const DECIDES = words('approve|reject|decline|deny|merge(?! (?:(?:all|selected) )?(?:cells|horizontally|vertically|all|layers|shapes|fields|down))|(?:re)?deploy|roll ?back|promote|revoke|release(?! notes)|sign ?out|log ?out|make (?:public|admin|owner)|close (?:(?:my|your|the|this) )?account|withdraw|restore|run workflow|^wipe$|cancel (?:(?:my|your|the|this) )?(?:subscription|order|booking|reservation|membership|plan)|genehmigen|freigeben|weiterleiten|ablehnen|zusammenführen|approuver|rejeter|refuser|fusionner|aprobar|rechazar|fusionar|одобрить|отклонить|переслать|^перевести$|رفض|دمج|^تحويل$|الغاء (?:الطلب|الحجز)'), DECIDES_SIGNS = /批准|拒绝|拒絕|合并|合併|部署|却下|拒否|マージ|デプロイ|转发|轉發|転送/
+// Here Return posts what stands in the field. In most other long fields it only begins a new line. A field for a message or a
+// comment says so itself, on whatever site it is.
+const POSTS = /(^|\.)(linkedin|facebook|messenger|instagram|threads|twitter|x|reddit|tiktok|bsky|mastodon|intercom|zendesk)\.\w+|(^|\.)(chat|messages?|messaging|talk|dm)\./
+const WRITES = either(words('messages?|reply|comments?|chat|say something|nachricht(?:en)?|antwort(?:en)?|kommentar(?:e|ieren)?|répon(?:dre|se)|commentaires?|mensajes?|respuesta|responder|comentarios?|сообщени[ея]|ответ(?:ить)?|комментари[йи]|رسالة|رد|تعليق'), /消息|訊息|留言|评论|評論|回复|回覆|メッセージ|返信|コメント|메시지|댓글/), SEEKS = either(words('search|find|filter|suchen?|(?:re)?chercher|buscar|поиск|بحث'), /搜索|搜尋|検索|검색/)
 const FIELDS = ['textbox', 'searchbox', 'combobox']
 // Where a link leads can say that following it is the deed itself: /logout, /unsubscribe?u=1, ?action=delete.
 const DEED = /^(?:log-?out|sign-?out|log-?off|delete|destroy|remove|unsubscribe|opt-?out|deactivate|approve|reject|decline|accept|confirm|purchase|buy-?now|place-?order|one-?click|vote|unfollow)$/i, READING = /(^|\.)(?:docs?|help|support|developers?|wiki\w*)\.|\/(?:wiki|docs?|documentation|reference|manual|man|help|support|blog|learn|articles?|questions|commands|guides?|tutorials?|dictionary|tags?)\//i
@@ -174,6 +184,9 @@ function deed(address) {
   // A page about deleting is no deletion. Signing out and unsubscribing count wherever they stand.
   const reading = READING.test(u.host) || READING.test(u.pathname); return parts.map(p => p.replace(/_/g, '-')).find(p => DEED.test(p) && (!reading || /^(?:log|sign|unsub|opt)/i.test(p))) ?? null
 }
+const BUYS = /^(?:purchase|buy-?now|place-?order|one-?click)$/i
+// Opening an address can be the deed as well, and then it asks just as the link to it would.
+export function needsYesToOpen(address, signedIn = false) { const d = deed(address); return d ? { question: `Open an address that does something at once (“${d}”)`, firm: signedIn && BUYS.test(d.replace(/_/g, '-')) } : null }
 // A link that only leads to another page. One without an address, or with a script or a method behind it, is a button in disguise.
 const leads = ({ role, url, acts }) => role === 'link' && !acts && /^https?:/i.test(url ?? '') && !/#$/.test(url)
 const cookies = (label, view) => !!view.dialog && /cookie/i.test(view.text) && DECLINE.some(r => r.test(String(label).trim()))
@@ -181,8 +194,16 @@ const cookies = (label, view) => !!view.dialog && /cookie/i.test(view.text) && D
 // facts: what the page itself says about the control. role, url: a link and where it goes. acts: a script or a method hangs on it.
 // submits, submitLabel: the form it sends off. hint: what a button without a name is called in the page. focus: the same facts
 // for the button that has the focus, which Return and the space bar press. long: a field with several lines. message, kind: of a
-// browser message. signedIn: this is the person's own browser. free: they gave full access.
+// browser message. signedIn: this is the person's own browser. free: they gave full access. field: a place to write in. says:
+// what stands in it while it is empty. shown: the words that can be seen on it, where its name for screen readers is another.
 export function needsYesOnWeb(step, label, site, view, facts = {}) {
+  // A click into a field only puts the cursor there, whatever the field is called: “Payer name”, “Send a message”.
+  if (step.do === 'click' && facts.field && !step.risky) return null
+  const asked = onWeb(step, label, site, view, facts) ?? (facts.shown && step.do === 'click' ? onWeb(step, facts.shown, site, view, facts) : null); if (asked) return asked
+  if (!mustPress(step, label, view, facts)) return null
+  const name = presses(step) ? facts.focus?.label || facts.submitLabel : facts.shown || label; return `Press ${name ? `“${name}”` : 'a button without a name'}, which may pay or order something`
+}
+function onWeb(step, label, site, view, facts) {
   const asked = needsYes(step, label, { name: site, bundle_id: site }, { ...view, hint: facts.hint })
   if (asked) return asked
   const { role, url, signedIn, free, focus } = facts
@@ -200,24 +221,55 @@ export function needsYesOnWeb(step, label, site, view, facts = {}) {
   if (presses(step) && focus && !GAME.test(flat(focus.label)) && needsYesOnWeb({ do: 'click' }, focus.label, site, view, { ...focus, signedIn, free })) return `Press ${enters(step) ? 'Return' : 'Space'}, which presses ${focus.label ? `“${focus.label}”` : 'a button without a name'}`
   if (enters(step) && facts.submits) return `Submit this form${facts.submitLabel ? ` (“${facts.submitLabel}”)` : ''}`
   if (enters(step) && facts.submitLabel && needsYesOnWeb({ do: 'click' }, facts.submitLabel, site, view, {})) return `Press Return, which presses “${facts.submitLabel}”`
-  if (enters(step) && signedIn && facts.long && (!free || POSTS.test(site) || chord(step.keys).some(k => k === 'cmd' || k === 'ctrl'))) return 'Press Return, which may send or post this'
+  if (enters(step) && signedIn && ((facts.long && (!free || POSTS.test(site) || chord(step.keys).some(k => k === 'cmd' || k === 'ctrl'))) || (WRITES.test(facts.says) && !SEEKS.test(facts.says)))) return 'Press Return, which may send or post this'
   if (step.do === 'dialog') return step.accept && facts.kind !== 'alert' ? 'Say OK to the message on this page' : null
   return null
 }
 
 // Does this pay or order something in the person's own browser? Then only a pressed yes counts: a card may be saved there.
 const SURE = words('now|place|submit|confirm|complete|finish|1-click|one-click'), TILL = /^(?:go|proceed|continue) to check ?out$/i
-const DUE = words('continue|confirm|submit|subscribe|upgrade|renew|book|reserve|order|start|get|accept|agree|yes|next|weiter|continuer|continuar|متابعة')
+// A list or a paper about paying pays nothing: “Purchase history”. It still asks, but may run out like other questions.
+const ABOUT_PAY = /(?<![\p{L}\p{N}])(?:pay|purchase|buy|donate)s?[ -](?:history|slips?|stubs?|rolls?|periods?|dates?|days?|grades?|scales?|rates?|gap|details|info(?:rmation)?|lists?|logs?|reports?|records?|settings|policy|guide|terms|status)(?![\p{L}\p{N}])/giu
+// A page that says it will take money now. There a plain Confirm is the deed, also when it is not in a pop-up.
+const TILL_PAGE = /(?:will be|you(?:'|’)ll be) charged|we(?:'|’| wi)ll charge|card ending|ending in \d{4}|amount due|wird belastet|sera débitée?|se (?:te |le )?cobrará|будет списан|سيتم خصم/iu
+const DUE = words('rent|hire|unlock|join|bid|tip|finish|complete|proceed|continue|confirm|submit|subscribe|upgrade|renew|book|reserve|order|start|get|accept|agree|yes|next|weiter|continuer|continuar|متابعة')
 export function mustPress(step, label, view, facts = {}) {
   if (!facts.signedIn) return false
   if (/\b(?:pays?|paying|buys?|buying|purchas\w+|orders?|ordering|checks? out)\b/i.test(String(step.risky ?? '').replace(/\bin order\b/gi, ''))) return true
   if (step.do === 'dialog') return !!step.accept && PAYS.test(facts.message)
-  const key = presses(step), f = key ? facts.focus : facts, name = key ? f ? f.label : enters(step) ? facts.submitLabel : '' : label
-  if (!key && step.do !== 'click') return false
+  const key = presses(step), f = key ? facts.focus : facts, name = key ? f ? f.label : enters(step) ? facts.submitLabel : '' : label, named = flat(name).replace(ABOUT_PAY, ' ')
+  if (!key && (step.do !== 'click' || facts.field)) return false
+  if (f?.shown && mustPress({ do: 'click' }, f.shown, view, { ...f, signedIn: true, shown: '' })) return true
   if (['tab', 'option', 'radio', 'checkbox', 'switch', ...FIELDS].includes(f?.role) || TILL.test(flat(name))) return false
-  if (PAYS.test(name) || /^order$/i.test(flat(name)) || (PRICED.test(name) && DUE.test(flat(name)))) return !leads(f ?? {}) || SURE.test(flat(name))        // a link called “Buy a bike” only leads to the shop
+  if (BUYS.test(deed(f?.url)?.replace(/_/g, '-') ?? '')) return true
+  if (PAYS.test(named) || /^order$/i.test(flat(name)) || (PRICED.test(name) && DUE.test(flat(name)))) return !leads(f ?? {}) || SURE.test(flat(name))        // a link called “Buy a bike” only leads to the shop
   if (!name && /buy|pay|purchase|checkout/.test(looksLike(f?.hint) ?? '')) return true
+  if (view?.page && plainOk(name ?? '') && (!key || f || facts.submits) && PRICED.test(view.page) && TILL_PAGE.test(view.page)) return true
   return !!view?.dialog && PAYS.test(view.text) && (plainOk(name) || key)
+}
+// A part of another site inside the page can only be seen as a picture. Nearly every card form and quick-pay button is one.
+// from: what the page says about that part, such as its address. around: the words on the page. A film or a map sells nothing.
+const TILL_FRAME = /(?<![a-z])(?:pay(?:ment|pal|ments|button|js)?|g(?:oogle)?-?pay|apple-?pay|stripe|adyen|braintree|klarna|checkout|(?:credit-?)?card-?(?:number|form|element|cvc|expiry)|credit-?card|cvc|billing|donat\w*|buy|purchase)(?![a-z])/i
+const SHOWS_ONLY = /^https?:\/\/(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|vimeo\.com|dailymotion\.com|openstreetmap\.org|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)(?:[/:?]|$)/i
+export const mayPay = (from, src, around) => TILL_FRAME.test(from) || (!SHOWS_ONLY.test(src) && PRICED.test(around) && PAYS.test(around))
+
+// Are these still the same words as some seconds ago? Only a clock or a countdown in them may have gone on, by about the time
+// that has passed. Money and every other number belong to what the person said yes to. loose is for the long text of a pop-up
+// or a page, where a progress or a number of messages may change too, but never the money.
+const MONEY = /(?:[$€£¥₹]|(?<!\p{L})(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))\s?\d[\d.,'’]*|\d[\d.,'’]*\s?(?:[€£¥₹$円元]|(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))/giu
+const CLOCK = /(?<![\d:.,])(?:\d{1,3}(?::\d\d){1,2}(?![\d:])|\(\d{1,4}\)|\d{1,4}(?=\s?(?:s|secs?|seconds?|mins?|minutes?|sek|sekunden?|secondes?|segundos?|minuten?|minutos?|сек|мин)(?![\p{L}\p{N}])))/giu
+export function still(was, now, seconds = 5, loose = false) {
+  const read = s => { const times = [], money = []; s = flat(s).toLowerCase().replace(/\s+/g, ' ').replace(MONEY, m => { money.push(m.replace(/\s/g, '')); return '¤' }).replace(CLOCK, m => { times.push({ down: m[0] === '(', s: m.replace(/[()]/g, '').split(':').reduce((n, x) => n * 60 + Number(x), 0) }); return '⏱' }).replace(/⏱\s?(\p{L}+?)s?(?!\p{L})/gu, '⏱$1'); return { text: loose ? s.replace(/[\d⏱]+/g, '') : s, times, money: money.join() } }
+  // Cut off at the end, both may be cut a letter apart.
+  const cut = loose && /…$/.test(was) && /…$/.test(now), [a, b] = [was, now].map(s => read(cut ? String(s).slice(0, -12) : s)), n = Math.min(a.text.length, b.text.length) - 2
+  return (cut ? n > 0 && a.text.slice(0, n) === b.text.slice(0, n) : a.text === b.text) && a.money === b.money && (loose || a.times.every((t, i) => { const gone = t.s - b.times[i].s; return gone <= seconds + 3 && gone >= (t.down ? 0 : -seconds - 3) }))
+}
+// And the same address? What only makes it new each time may differ: the time, or a mark against forgery.
+const FRESH = /^(?:_|t|ts|time|timestamp|cb|nonce|_?csrf\w*|xsrf\w*|authenticity_token|sig|signature|expires|rnd|rand)$/i, STAMP = /^1[6-9]\d{8}(?:\d{3})?$/
+export function sameLink(was, now) {
+  if ((was || '') === (now || '')) return true
+  let a, b; try { a = new URL(was); b = new URL(now) } catch { return false }
+  const rest = u => JSON.stringify([u.origin, u.username, u.pathname, u.hash, [...u.searchParams].map(([k, v]) => FRESH.test(k) || STAMP.test(v) ? [k] : [k, v])]); return rest(a) === rest(b)
 }
 
 // Things only the person should fill in.

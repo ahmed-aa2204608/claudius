@@ -2,7 +2,7 @@
 // the person's own tabs and sign-ins are out of reach. With own set, in a window
 // of the person's own Chrome instead (see chrome.mjs), under stricter rules.
 import { EventEmitter } from 'node:events'
-import { blockedSite, mustPress, needsYesOnWeb, privateField, siteOf } from './guard.mjs'
+import { blockedSite, mayPay, mustPress, needsYesOnWeb, needsYesToOpen, plainKeys, presses, privateField, sameLink, siteOf, still } from './guard.mjs'
 import { onward } from './hands.mjs'
 import { ABOUT_COOKIES, CLOSE, DECLINE, OVERLAY, OVERLAYS, SKIP, SKIP_AD, best, closer } from './overlay.mjs'
 import { PRESS, check, clip, labelOf, report, target } from './pick.mjs'
@@ -20,12 +20,17 @@ const KEYS = { return: ['Enter', 13, '\r'], enter: ['Enter', 13, '\r'], tab: ['T
 const CONTROL = "a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[onclick]"
 const NAME = `(c=>{const by=(c.getAttribute('aria-labelledby')||'').split(/\\s+/).map(i=>i&&c.getRootNode().getElementById?.(i)?.innerText||'').join(' ').trim(),pic=c.querySelector('img[alt],[aria-label],svg title');return String(by||c.getAttribute('aria-label')||(/^(button|submit|reset|image)$/.test(c.type)&&(c.value||c.alt))||c.innerText||c.title||(pic&&(pic.getAttribute('alt')||pic.getAttribute('aria-label')||pic.textContent))||'').trim().slice(0,200)})`
 const HINT = `(c=>[c,...c.querySelectorAll('img,svg,use,i,span')].slice(0,8).flatMap(n=>['title','data-testid','data-test','data-icon','data-action','data-tooltip','name','id','class','href','src'].map(a=>(a==='href'||a==='src')&&(n===c||/^data:/.test(n.getAttribute(a)||''))?'':String(n.getAttribute(a)||'').split('/').pop())).filter(Boolean).join(' ').slice(0,600))`
-const FACTS = `function(){const e=this.nodeType===1?this:this.parentElement||document.activeElement||document.body,near=q=>e.closest&&e.closest(q),b=near('button,input'),f=near('form')||(b||e).form,s=f&&f.querySelector('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]'),d=near('a[download]'),c=near('${CONTROL}')||e,a=near('a')
+// shown: the words that can be seen on it, if its name for screen readers says something else. field: a place to write in, says:
+// what it asks for. frame: where a part of the page comes from that belongs to another site.
+const UP = "n=>n.assignedSlot||n.parentElement||(n.getRootNode()||{}).host"
+const FACTS = `function(){const e=this.nodeType===1?this:this.parentElement||document.activeElement||document.body,near=q=>e.closest&&e.closest(q),up=${UP},around=q=>{let n=e;while(n&&!(n.matches&&n.matches(q)))n=up(n);return n},b=near('button,input'),f=near('form')||(b||e).form,s=f&&f.querySelector('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]'),d=around('a[download]'),k=around('${CONTROL}'),c=k||e,a=around('a')
   const text=n=>(${NAME})(n),hint=(${HINT})(c),way=a=>/^post$/i.test(String(a||'')),post=!!f&&way(b&&b.getAttribute('formmethod')||f.getAttribute('method')),submitter=!!b&&!!b.form&&(b.type==='submit'||b.type==='image'),href=a&&typeof a.href==='string'?a.href:'',how=a&&(a.dataset.method||a.dataset.turboMethod),acts=!!a&&((!!how&&!/^get$/i.test(how))||['hx-post','hx-put','hx-patch','hx-delete'].some(k=>a.hasAttribute(k)))
+  const attr=(n,a)=>String(n.getAttribute&&n.getAttribute(a)||''),line=s=>String(s||'').replace(/\\s+/g,' ').trim(),field=!e.readOnly&&(e.tagName==='TEXTAREA'||(e.tagName==='INPUT'&&!/^(button|submit|reset|image|checkbox|radio|color|file|range)$/.test(e.type))||(e.isContentEditable&&!k)),inner=field||/^(INPUT|SELECT|TEXTAREA|IFRAME)$/.test(c.tagName)?'':line(c.innerText),shown=inner.length<=80&&inner.toLowerCase()!==line(text(c)).toLowerCase()?inner:''
+  const says=field?line([...['aria-label','placeholder','aria-placeholder','data-placeholder'].map(a=>attr(e,a)),attr(e.querySelector('[data-placeholder]')||e,'data-placeholder')].join(' ')).slice(0,200):'',frame=/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName)?{src:String(e.src||e.data||''),title:attr(e,'title'),name:attr(e,'name')+' '+e.id,allow:attr(e,'allow')}:null
   const role=c.getAttribute&&c.getAttribute('role')||(c.tagName==='A'?'link':/^(checkbox|radio)$/.test(c.type)?c.type:'button'),press=c===e&&(/^(A|BUTTON|SUMMARY)$/.test(c.tagName)||/^(submit|button|reset|image|checkbox)$/.test(c.type||'')||/^(button|link|menuitem|tab|option|checkbox|switch)$/.test(role)&&c.hasAttribute('role'))
-  return{type:e.type||'',long:!!(e.isContentEditable||e.tagName==='TEXTAREA'),autocomplete:(e.getAttribute&&e.getAttribute('autocomplete'))||'',name:(e.name||'')+' '+(e.id||''),post,submitter,submitLabel:s?text(s).slice(0,60):'',download:!!d,tag:e.tagName,hint,href,acts,focus:press?{label:text(c).replace(/\\s+/g,' ').slice(0,80),role,url:href,submits:post&&submitter,hint,acts,tick:/^(checkbox|switch)$/.test(role)}:null}}`
-// The control that has the focus, also inside the page's own components.
-const FOCUSED = '(()=>{let e=document.activeElement||document.body;while(e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;return e})()'
+  return{type:e.type||'',long:!!(e.isContentEditable||e.tagName==='TEXTAREA'),autocomplete:(e.getAttribute&&e.getAttribute('autocomplete'))||'',name:(e.name||'')+' '+(e.id||''),post,submitter,submitLabel:s?text(s).slice(0,60):'',download:!!d,tag:e.tagName,hint,href,acts,shown,field,says,frame,focus:press?{label:text(c).replace(/\\s+/g,' ').slice(0,80),shown,role,url:href,submits:post&&submitter,hint,acts,tick:/^(checkbox|switch)$/.test(role)}:null}}`
+// The control that has the focus, also inside the page's own components and in a part of the page that comes from the same site.
+const FOCUSED = '(()=>{let e=document.activeElement||document.body;for(;;){let n=e.shadowRoot&&e.shadowRoot.activeElement;try{n=n||(e.contentDocument&&(e.contentDocument.activeElement||e.contentDocument.body))}catch{}if(!n)return e;e=n}})()'
 
 // Drag and drop as web pages define it. Returns false for anything that just follows the mouse.
 const DROP = `function(x,y){const e=(this.nodeType===1?this:this.parentElement).closest('[draggable=true]');if(!e)return false;const d=new DataTransfer(),at=(n,t,x,y)=>n.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true,composed:true,dataTransfer:d,clientX:x,clientY:y}));const r=e.getBoundingClientRect(),to=document.elementFromPoint(x,y);if(!to)return false;at(e,'dragstart',r.x+r.width/2,r.y+r.height/2);at(to,'dragenter',x,y);at(to,'dragover',x,y);at(to,'drop',x,y);at(e,'dragend',x,y);return true}`
@@ -167,6 +172,8 @@ export class Web extends EventEmitter {
   async #open(url, hands) {
     if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`
     const epoch = hands.epoch, gate = await this.#admit(url); if (gate) return gate
+    const deed = needsYesToOpen(url, this.own)
+    if (deed) { const a = await this.ask({ kind: 'step', title: `${deed.question}?`, ...(deed.firm && { firm: true }), detail: `On ${this.site}. Address: ${clip(url, 160)}` }); if (a !== 'yes') return { error: a === 'no' ? 'The user said no to this address. Do not try it another way.' : CUT } }
     if (!await hands.ready(epoch)) return { error: 'The user stopped this or said something new.' }
     const problem = await this.#browser(); if (problem) return { error: problem }
     await this.#reveal(); if (!await hands.ready(epoch)) return { error: 'The user stopped this or said something new.' }
@@ -230,7 +237,7 @@ export class Web extends EventEmitter {
     const items = new Map(), shown = []; let shape = ''
     trees.forEach((t, i) => { if (t.nodes) this.#list(t.nodes, `${at.loader}:${frames[i].id}:${frames[i].loaderId}`, items, shown); if (!i) shape = `${shown.length}|${shown.at(-1)}` })
     const same = this.view?.loader === at.loader && this.view?.tab === this.tab
-    this.view = { epoch: at.epoch, loader: at.loader, tab: this.tab, url: at.url, items, seen: new Set(shown), told: same ? this.view.told : null }
+    this.view = { at: Date.now(), epoch: at.epoch, loader: at.loader, tab: this.tab, url: at.url, items, seen: new Set(shown), told: same ? this.view.told : null }
     return { ...at, shown, items, shape, title: trees[0]?.nodes?.[0]?.name?.value, unread: trees.filter(t => !t.nodes).length }
   }
 
@@ -461,7 +468,7 @@ export class Web extends EventEmitter {
 
   // One step. Called by the hands, which already handled pause, steer and stop.
   async perform(step, ctx) {
-    this.ctx = ctx
+    this.ctx = ctx; if (step.do === 'key') step = { ...step, keys: plainKeys(step.keys) }
     const late = () => ({ ok: false, message: ctx.still() ? 'The next page is taking long to load. Look again in a moment.' : 'The user stopped this or said something new.' })
     const arrived = async () => { while (!await this.#arrive(ctx.still)) if (ctx.still() || await onward(ctx) === null) return false; return true }
     if (!await arrived()) return late()
@@ -508,34 +515,39 @@ export class Web extends EventEmitter {
     // What the page says about this control, read just before using it.
     // Keys go to what has the focus, whichever control the step names.
     const learn = async () => step.do === 'key' ? await this.#page(`(${FACTS}).call(${FOCUSED})`) : under?.node ? this.#on(under, FACTS) : el ? this.#on(el, FACTS) : null
-    let facts = (step.do !== 'key' && el ? el.facts ??= await learn() : await learn()) ?? {}
+    let facts = await learn() ?? {}; const t0 = this.view?.at ?? Date.now()
     if (step.do === 'key' && !facts.tag) return { ok: false, message: 'It is not clear where this key would go. Look at the page again.' }
     if (['type', 'set', 'choose', 'key'].includes(step.do)) {
       const secret = privateField({ ...facts, label }), typing = step.do !== 'key' || step.keys?.at(-1)?.length === 1
       if (secret && typing) return { ok: false, message: `That is ${secret}. Ask the user to fill it in themselves in ${this.own ? 'their Chrome window' : 'the Claudius browser window'}.` }
     }
     const last = String(step.keys?.at(-1) ?? ''), enter = step.do === 'key' && /^(return|enter)$/i.test(last), submitLabel = clip(facts.submitLabel, 60)
-    const focus = facts.focus && (enter ? !facts.focus.tick : true) ? { ...facts.focus, label: clip(facts.focus.label, 80) } : null        // Return does not tick a box, the space bar does
+    const focus = facts.focus && (enter ? !facts.focus.tick : true) ? { ...facts.focus, label: clip(facts.focus.label, 80), shown: clip(facts.focus.shown, 80) } : null        // Return does not tick a box, the space bar does
     // A plain OK is about the pop-up it is in, not about everything else on the page.
     const box = el?.front !== undefined ? this.view?.over?.[el.front] : null
-    const seen = box?.text ? { text: box.text, dialog: true } : { text: [...this.view?.seen ?? []].filter(l => /dialog|alert|button/.test(l)).join(' ').slice(0, 4000), dialog: false }
-    const embedded = under?.frame || (step.do === 'key' && /^(IFRAME|FRAME|EMBED|OBJECT)$/.test(facts.tag ?? ''))
-    if (embedded && !this.embeds.has(this.site)) {
+    const lines = [...this.view?.seen ?? []], page = this.own ? lines.join(' ').slice(0, 20000) : '', seen = { page, ...(box?.text ? { text: box.text, dialog: true } : { text: lines.filter(l => /dialog|alert|button/.test(l)).join(' ').slice(0, 4000), dialog: false }) }
+    // A part of another site can only be seen as a picture, and may hold the button that pays. So in the person's own Chrome a
+    // press in it needs a pressed yes: once for as long as the page is open, and every time where it may be about paying.
+    const frame = facts.frame ?? (under?.frame ? { src: '' } : null), pays = !!frame && this.own && mayPay(Object.values(frame).join(' '), frame.src, page), from = frame && (siteOf(frame.src) ?? 'another site'), part = `${at.loader}|${from}`
+    const inside = frame && this.own && (pays || ['click_at', 'drag'].includes(step.do) || presses(step)); let blind = null
+    if (inside) { if (pays || !this.embeds.has(part)) blind = `${step.do === 'key' ? `Press ${step.keys.join(' + ')}` : step.do === 'drag' ? 'Drag something' : 'Press something'} inside the embedded part of ${this.site}` }
+    else if (frame && !this.embeds.has(this.site)) {
       const a = await this.ask({ kind: 'app', title: `Let Claudius use the embedded part of ${this.site}?`, detail: 'It comes from another site, such as a game or a map, so Claudius can only see it as a picture and cannot check what each button does.' })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user does not want you to use the embedded part.' : 'The user said something new or stopped. Read it before going on.' }
       this.embeds.add(this.site)
     }
     const asIf = ['click_at', 'double_click'].includes(step.do) ? { ...step, do: 'click' } : step.do === 'drag' ? { ...step, dropOn: drop.label } : step
-    const about = { kind: at.dialog?.kind, message: at.dialog?.message, role: el?.role ?? under?.role, url: facts.download ? 'x.zip' : el?.url || under?.url || facts.href, acts: facts.acts, hint: facts.hint, focus, submits: enter ? !!facts.post : !!(facts.post && facts.submitter), submitLabel, signedIn: this.own, free: !!this.free?.(), long: facts.long }
-    const question = needsYesOnWeb(asIf, label.slice(0, 80), this.site, seen, about)
+    const about = { kind: at.dialog?.kind, message: at.dialog?.message, role: el?.role ?? under?.role, url: facts.download ? 'x.zip' : el?.url || under?.url || facts.href, acts: facts.acts, hint: facts.hint, focus, submits: enter ? !!facts.post : !!(facts.post && facts.submitter), submitLabel, signedIn: this.own, free: !!this.free?.(), long: facts.long, field: facts.field, says: facts.says, shown: still(facts.shown, label, 0) ? '' : clip(facts.shown, 80) }
+    const question = blind ?? needsYesOnWeb(asIf, label.slice(0, 80), this.site, seen, about)
     if (question) {
-      const a = await this.ask({ kind: 'step', title: `${question}?`, ...(mustPress(asIf, label.slice(0, 80), seen, about) && { firm: true }), detail: `On ${this.site}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}${step.do === 'dialog' ? ` It says: “${clip(at.dialog?.message, 200)}”` : ''}` })
+      const other = about.shown && !question.includes(about.shown) && step.do !== 'key' ? ` On the page it says “${about.shown}”.` : ''
+      const a = await this.ask({ kind: 'step', title: `${question}?`, ...((blind || mustPress(asIf, label.slice(0, 80), seen, about)) && { firm: true }), detail: `On ${this.site}.${blind ? ` It comes from ${from}, so Claudius sees it only as a picture and cannot check what is pressed there.${pays ? ' It may pay for something.' : ''}` : other}${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}${step.do === 'dialog' ? ` It says: “${clip(at.dialog?.message, 200)}”` : ''}` })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user said no to this step. Do not try it another way.' : 'The user said something new or stopped. Read it before going on.' }
     }
     if (!await ctx.ready()) return { ok: false, message: 'The user stopped this or said something new.' }
     // Seconds have gone by. The yes was for what stood there then.
     if (question) {
-      const why = await this.#moved(step, { at, el, label, under, drop, facts, learn, box }); if (why) return { ok: false, message: why }
+      const why = await this.#moved(step, { at, el, label, under, drop, facts, learn, box, t0 }); if (why) return { ok: false, message: why }; if (blind) this.embeds.add(part)
       if (spot) { spot = await this.#point(step.x, step.y); if (!spot) return { ok: false, message: MOVED } }
     }
     this.acted = this.view ? [...this.view.seen].join('¦') : null
@@ -596,17 +608,19 @@ export class Web extends EventEmitter {
   }
 
   // Is what the person said yes to still what would be pressed? Gives the reason if not.
-  async #moved(step, { at, el, label, under, drop, facts, learn, box }) {
-    const now = await this.#where(), same = (a, b) => clip(a).toLowerCase() === clip(b).toLowerCase()
+  async #moved(step, { at, el, label, under, drop, facts, learn, box, t0 }) {
+    // A clock on the button may have gone on by the time that has passed, and a link may carry a new time or token.
+    const now = await this.#where(), same = (was, is) => still(clip(was), clip(is), (Date.now() - t0) / 1000)
     if (step.do === 'dialog') return now.dialog?.message === at.dialog?.message ? null : MOVED
     if (now.dialog || now.loader !== at.loader || siteOf(now.url) !== siteOf(at.url) || blockedSite(now.url, this.ownPort, this.own)) return MOVED
-    if (under) { const p = await this.#point(step.x, step.y), u = p && await this.#under(p); if (!u || !same(u.label, label) || (u.url || '') !== (under.url || '')) return MOVED; Object.assign(under, u) }
-    if (drop?.point) { const p = await this.#point(step.x2, step.y2); if (!p || !same((await this.#under(p)).label, drop.label)) return MOVED; drop.point = p }
-    if (el && step.do !== 'key') { const n = (await this.#cdp('Accessibility.getPartialAXTree', { backendNodeId: el.node, fetchRelatives: false })).nodes, name = n?.find(n => n.backendDOMNodeId === el.node)?.name?.value ?? n?.[0]?.name?.value; if (!n?.length || !same(name, label)) return MOVED }
+    if (under) { const p = await this.#point(step.x, step.y), u = p && await this.#under(p); if (!u || !same(label, u.label) || !sameLink(under.url, u.url)) return MOVED; Object.assign(under, u) }
+    if (drop?.point) { const p = await this.#point(step.x2, step.y2); if (!p || !same(drop.label, (await this.#under(p)).label)) return MOVED; drop.point = p }
+    if (el && step.do !== 'key') { const n = (await this.#cdp('Accessibility.getPartialAXTree', { backendNodeId: el.node, fetchRelatives: false })).nodes, name = n?.find(n => n.backendDOMNodeId === el.node)?.name?.value ?? n?.[0]?.name?.value; if (!n?.length || !same(label, name)) return MOVED }
     // What it does must be the same as well: where a link leads, which form it sends off, what has the focus.
-    const does = f => f ? JSON.stringify([f.tag, f.type, f.href, f.post, f.submitter, f.submitLabel, f.download, f.acts, step.do === 'key' && [f.name, f.focus?.label, f.focus?.url]]) : '', then = does(facts), f = await learn().catch(() => null); if (does(f ?? {}) !== then) return MOVED
+    const key = step.do === 'key', fixed = f => JSON.stringify([f.tag, f.type, f.post, f.submitter, f.download, f.acts, !!f.focus, key && f.name, f.frame && [siteOf(f.frame.src), f.frame.name]]), f = await learn().catch(() => null) ?? {}
+    if (fixed(f) !== fixed(facts) || !sameLink(facts.href, f.href) || !same(facts.submitLabel, f.submitLabel) || !same(facts.shown, f.shown) || (key && (!same(facts.focus?.label, f.focus?.label) || !same(facts.focus?.shown, f.focus?.shown) || !sameLink(facts.focus?.url, f.focus?.url)))) return MOVED
     // The question on the page may ask something else by now. Its clock may go on.
-    if (box?.text) { const t = ((await this.#page(OVERLAYS)) ?? [])[el.front]?.text, plain = s => clip(s, 200).replace(/\d+/g, ''); if (t && plain(t) !== plain(box.text)) return MOVED }
+    if (box?.text) { const t = ((await this.#page(OVERLAYS)) ?? [])[el.front]?.text; if (t && !still(box.text, t, 0, true)) return MOVED }
     return null
   }
 
@@ -688,7 +702,7 @@ export class Web extends EventEmitter {
     const name = probe?.ok ? probe : await this.#cdp('Accessibility.getPartialAXTree', { backendNodeId: el.node, fetchRelatives: false })
     if (!name.nodes?.length) return `“${label}” is no longer on the page. Look again.`
     const now = clip(name.nodes.find(n => n.backendDOMNodeId === el.node)?.name?.value ?? name.nodes[0].name?.value)
-    if (now.toLowerCase() !== label.toLowerCase()) return `That control now says “${now}” instead of “${label}”. Look again.`
+    if (!still(label, now, (Date.now() - (this.view?.at ?? Date.now())) / 1000)) return `That control now says “${now}” instead of “${label}”. Look again.`
     const small = how === 'click' && ['checkbox', 'radio', 'switch', 'option'].includes(el.role), forced = () => this.#on(el, 'function(){this.click();return true}').then(ok => ok ? null : `“${label}” could not be pressed.`)
     const mine = async id => {
       if (id === el.node || el.inside?.has(id)) return true
@@ -770,11 +784,15 @@ export class Web extends EventEmitter {
     return p.x < 0 || p.y < 0 || p.x > v.clientWidth || p.y > v.clientHeight ? null : p
   }
   async #middle(el) { let b = await this.#box(el.node); if (!b) return null; if (b.y < 0 || b.x < 0) { await this.#cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: el.node }); b = await this.#box(el.node) } return b && { x: b.x + b.w / 2, y: b.y + b.h / 2 } }
-  // The control at a point, so that pressing a point follows the same rules as pressing a name.
+  // The control at a point, so that pressing a point follows the same rules as pressing a name. Many pages make buttons out of
+  // plain boxes. There the words count that belong to the same hand pointer, or else the short text right at the point.
   async #under(p) {
     const v = (await this.#cdp('Page.getLayoutMetrics')).cssVisualViewport, hit = await this.#cdp('DOM.getNodeForLocation', { x: Math.round(p.x + v.pageX), y: Math.round(p.y + v.pageY) })
     if (!hit.backendNodeId) return {}
-    return { node: hit.backendNodeId, ...await this.#on({ node: hit.backendNodeId }, `function(){const e=this.nodeType===1?this:this.parentElement;if(!e)return{};const c=e.closest('${CONTROL}');return{frame:/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName),label:c?(${NAME})(c):'',role:c?c.tagName==='A'?'link':/^(TEXTAREA|SELECT)$/.test(c.tagName)||(c.tagName==='INPUT'&&!/^(button|submit|reset|image|checkbox|radio)$/.test(c.type))?'textbox':'button':'',url:c&&typeof c.href==='string'?c.href:''}}`) }
+    return { node: hit.backendNodeId, ...await this.#on({ node: hit.backendNodeId }, `function(){const e=this.nodeType===1?this:this.parentElement;if(!e)return{};const up=${UP};let c=e;while(c&&!(c.matches&&c.matches('${CONTROL}')))c=up(c)
+      const line=n=>String(n.innerText||'').replace(/\\s+/g,' ').trim(),frame=/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName)
+      if(!c&&!frame&&!e.isContentEditable){let words=line(e).length<=40&&!e.childElementCount?line(e):'',hand=false;for(let n=e;n&&n!==document.body&&n!==document.documentElement;n=up(n)){if(getComputedStyle(n).cursor!=='pointer')break;hand=true;const t=line(n);if(t.length>120)break;words=t||words}return{frame,label:words,role:words||hand?'button':'',url:''}}
+      return{frame:/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName),label:c?(${NAME})(c)||(line(e).length<=40?line(e):''):'',role:c?c.tagName==='A'?'link':/^(TEXTAREA|SELECT)$/.test(c.tagName)||(c.tagName==='INPUT'&&!/^(button|submit|reset|image|checkbox|radio)$/.test(c.type))?'textbox':'button':'',url:c&&typeof c.href==='string'?c.href:''}}`) }
   }
 
   close() { this.files.close(); return this.driver.call('end_session') }

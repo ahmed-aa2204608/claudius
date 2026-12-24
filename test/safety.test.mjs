@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockedReason, blockedSite, mustPress, needsYes, needsYesOnWeb, unseenPage } from '../core/guard.mjs'
+import { blockedReason, blockedSite, mayPay, mustPress, needsYes, needsYesOnWeb, needsYesToOpen, plainKeys, sameLink, still, unseenPage } from '../core/guard.mjs'
 import { Hands } from '../core/hands.mjs'
 import { Claudius } from '../core/claudius.mjs'
 import { Attention } from '../core/takeover.mjs'
@@ -144,6 +144,51 @@ test('paying and ordering there is firm, and nowhere else', () => {
   const ask = { text: 'Pay 20 € to Example Ltd?', dialog: true }; assert.ok(firm('Yes', {}, ask)); assert.ok(!firm('Yes', {}, { ...ask, dialog: false })); assert.ok(!firm('Cancel', {}, ask)); assert.ok(firm('', { message: 'Buy this now?' }, NONE, { do: 'dialog', accept: true })); assert.ok(!firm('', { message: 'Buy this now?' }, NONE, { do: 'dialog', accept: false }))
   assert.ok(firm('', { submitLabel: 'Place your order' }, NONE, { do: 'key', keys: ['return'] })); assert.ok(firm('Go', {}, NONE, { do: 'click', risky: 'Orders two books' })); assert.ok(!firm('Go', {}, NONE, { do: 'click', risky: 'Sends it in order to finish' }))
 })
+test('a button with a price always asks there, whatever it is called', () => {
+  for (const w of ['Continue · $20', 'Upgrade – $20/month', 'Get for $5', 'Start for $9.99/month', 'Rent HD $3.99', 'Unlock $2', 'Join for €9/month', 'Yes, $49.00', 'Next: $12.99']) { assert.match(site(w, { signedIn: true, free: true }) ?? '', /may pay|Press/, w); assert.ok(firm(w), w) }
+  assert.match(site('', { signedIn: true, free: true, focus: { label: 'Get for $5', role: 'button' } }, NONE, { do: 'key', keys: ['return'] }), /Get for \$5/); assert.match(site('Get it', { role: 'link', url: 'https://shop.example/buy-now/7', signedIn: true }), /at once/); assert.ok(firm('Get it', { role: 'link', url: 'https://shop.example/buy-now/7' }))
+  for (const w of ['Headphones $59', 'Sort by price', 'Orders over $50 ship free']) assert.equal(site(w, { signedIn: true, free: true }), null, w)
+})
+test('lists and papers about paying ask, but are not firm', () => {
+  for (const w of ['Purchase history', 'Pay slip', 'Pay period']) { assert.ok(!firm(w), w); assert.ok(site(w, { signedIn: true, free: true }), w) }
+  for (const w of ['Payer details', 'Commander Keen']) { assert.ok(!firm(w), w); assert.equal(site(w, { signedIn: true, free: true }), null, w) } for (const w of ['Payer', 'Payer 20 €', 'Payer maintenant', 'Commander', 'Purchase', 'Pay for your purchase history book']) assert.ok(firm(w), w)
+})
+test('a page that says the card will be charged makes its Confirm firm', () => {
+  const page = 'Total $49.00 Your card ending in 4242 will be charged.'; assert.ok(firm('Confirm', {}, { ...NONE, page })); assert.ok(firm('Continue', {}, { ...NONE, page })); assert.ok(!firm('Help', {}, { ...NONE, page })); assert.ok(!firm('Confirm', {}, { ...NONE, page: 'Headphones $59' })); assert.ok(!firm('Confirm', { signedIn: false }, { ...NONE, page }))
+  assert.ok(mayPay('https://js.stripe.com/v3', 'https://js.stripe.com/v3', '')); assert.ok(mayPay('https://x.example/ payment *', 'https://x.example/', '')); assert.ok(mayPay('https://x.example/', 'https://x.example/', 'Total $20 Pay now')); assert.ok(!mayPay('https://x.example/puzzle', 'https://x.example/puzzle', 'A game')); assert.ok(!mayPay('https://www.youtube.com/embed/x', 'https://www.youtube.com/embed/x', 'Only $20 Buy now'))
+})
+test('opening an address that acts at once asks', () => {
+  for (const u of ['https://x.example/logout', 'https://x.example/account/delete?confirm=1', 'https://x.example/unsubscribe?u=1']) assert.match(needsYesToOpen(u, true).question, /at once/, u); assert.equal(needsYesToOpen('https://x.example/buy-now', true).firm, true); assert.equal(needsYesToOpen('https://x.example/logout', true).firm, false)
+  for (const u of ['https://x.example/', 'https://x.example/orders', 'https://x.example/wiki/Delete', 'https://x.example/?q=delete']) assert.equal(needsYesToOpen(u, true), null, u)
+})
+test('a key counts whichever way it is written', () => {
+  assert.deepEqual([['\r'], ['\n'], ['Return '], [' '], ['cmd+return'], ['numpad_enter'], ['KP_Enter'], ['+'], ['cmd', '+'], ['a']].map(k => plainKeys(k).join()), ['return', 'return', 'Return', 'space', 'cmd,return', 'return', 'return', '+', 'cmd,+', 'a'])
+  for (const k of ['\r', '\n', 'Return ', 'numpad_enter', 'cmd+return']) assert.match(needsYes({ do: 'key', keys: [k] }, '', app('Mail'), NONE) ?? '', /may send/, JSON.stringify(k)); assert.ok(needsYes({ do: 'key', keys: ['meta', 'delete'] }, '', app('Notes'), NONE))
+})
+test('Return in a pop-up asks by the names of its buttons', () => {
+  const pop = (buttons, text = 'Are you sure? You can’t undo this.') => needsYes({ do: 'key', keys: ['return'] }, '', app('Notes'), { text, dialog: true, buttons })
+  assert.match(pop(['Cancel', 'Delete']), /may press “Delete”/); assert.equal(pop(['Cancel', 'Choose'], 'Pick a colour'), null); assert.equal(pop(['Save', 'Cancel', 'Don’t Save'], 'Keep the changes?'), null, 'Return never means that one'); assert.ok(pop(['Don’t Save'], 'Keep the changes?'))
+})
+test('more chats know that Return sends, and fields that say so', () => {
+  for (const [name, bundle_id] of [['WeChat', 'com.tencent.xinWeChat'], ['LINE', 'jp.naver.line.mac'], ['Google Chat', 'com.google.Chrome.app.chat'], ['Skype', 'com.skype.skype'], ['Viber', 'com.viber.osx'], ['Lark', 'com.larksuite.larkApp'], ['Threema', 'ch.threema.app']]) assert.ok(needsYes({ do: 'key', keys: ['return'] }, '', { name, bundle_id }, NONE), name)
+  for (const [name, bundle_id] of [['Online', 'com.example.online'], ['Outline', 'com.example.outline'], ['Pipeline', 'com.example.pipeline']]) assert.equal(needsYes({ do: 'key', keys: ['return'] }, '', { name, bundle_id }, NONE), null, name)
+  const enter = (says, where = 'forum.example') => needsYesOnWeb({ do: 'key', keys: ['return'] }, '', where, NONE, { signedIn: true, free: true, says }); for (const w of ['Reply to the group', 'Write a comment…', 'Nachricht', 'اكتب رسالة', '返信を入力']) assert.ok(enter(w), w); for (const w of ['Search messages', 'Name', 'Suchen in Kommentaren']) assert.equal(enter(w), null, w)
+})
+test('the same words, with only a clock gone on', () => {
+  for (const [a, b] of [['Pay now, 10:00 left', 'Pay now, 9:58 left'], ['Resend in 30s', 'Resend in 28 s'], ['Send (9)', 'Send (7)'], ['Recording 00:01', 'Recording 00:03'], ['in 2 minutes', 'in 1 minute']]) assert.ok(still(a, b, 3), `${a} → ${b}`)
+  for (const [a, b] of [['Delete 3', 'Delete 4'], ['Pay $5', 'Pay $50'], ['Pay 5 €', 'Pay 6 €'], ['Delete (3)', 'Delete (5)'], ['Meet at 10:00', 'Meet at 12:00'], ['Delete draft', 'Delete account'], ['Send', '']]) assert.ok(!still(a, b, 3), `${a} → ${b}`)
+  assert.ok(still('Sure? 40% done', 'Sure? 44% done', 0, true)); assert.ok(!still('Pay $5? 40% done', 'Pay $50? 44% done', 0, true))
+  const l = 'https://x.example/a?id=1'; assert.ok(sameLink(l + '&csrf=1', l + '&csrf=2')); assert.ok(sameLink(l + '&t=1', l + '&t=2')); assert.ok(!sameLink(l, 'https://x.example/a?id=2')); assert.ok(!sameLink(l + '&token=1', l + '&token=2')); assert.ok(!sameLink(l, 'https://y.example/a?id=1')); assert.ok(!sameLink(l, l + '&all=1'))
+})
+test('names that only look risky, and ones that are', () => {
+  for (const w of ['Zellen teilen', 'Wipe transition', 'Clear history brush', '共享文件夹', '同意書', '送信時刻', 'Send to Back', 'Send Backward', 'Remove Background', 'Leave Full Screen']) { assert.equal(says(w), null, w); assert.equal(site(w, { signedIn: true, free: true }), null, w) }
+  for (const w of ['Teilen', 'Clear history', '共享', '同意', 'Repost', 'Purge cache', 'Destroy', 'Terminate instance', 'Force push', 'Résilier', 'Darse de baja', 'Transferir', 'Wipe disk', 'Send to Backup server', 'Remove Background and delete']) assert.ok(says(w), w)
+  for (const w of ['Withdraw', 'Restore', 'Run workflow', 'Close my account', 'Weiterleiten', 'Переслать', '转发', '転送', '申し込む']) assert.ok(site(w, { signedIn: true, free: true }), w); for (const w of ['Reorder', 'Order again', 'Rent now', 'Kauf abschließen', 'Bestellung aufgeben', 'Finaliser la commande', 'إتمام الشراء', '转账', '振込']) assert.ok(firm(w), w)
+})
+test('what can be seen on a control counts beside its name, and a click into a field does not press', () => {
+  assert.match(site('Next', { shown: 'Delete my account' }), /Delete my account/); assert.ok(firm('Next', { shown: 'Pay now' })); assert.equal(site('Read more about boats', { shown: 'Read more' }), null)
+  for (const w of ['Payer name', 'Send a message', 'Delete reason']) assert.equal(site(w, { role: 'textbox', field: true, signedIn: true, free: true }), null, w)
+})
 test('no picture of pages with passwords, money or sign-ins', () => {
   for (const u of ['https://www.mybank.com/a', 'https://xyz-bank.com', 'https://paypal.com', 'https://accounts.google.com/x', 'https://team.okta.com', 'chrome://settings/passwords', 'chrome://password-manager/passwords', 'edge://wallet', 'about:logins', 'view-source:https://mybank.com', 'chrome-extension://abcdef/popup.html']) assert.ok(unseenPage(u, 4787), u)
   for (const u of ['https://github.com', 'https://claude.ai', 'http://192.168.0.1/', 'chrome://newtab/', 'about:blank', 'file:///tmp/a.pdf', 'http://127.0.0.1:9/x', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html']) assert.equal(unseenPage(u, 4787), null, u)
@@ -188,16 +233,32 @@ test('pointing at a protected page gives no picture', async () => {
 })
 
 // A window that turns into something else while the question about it is open.
-const turning = async (step, before, after, { a = 'Notes', title = 'Main' } = {}) => {
+const turning = async (step, before, after, { a = 'Notes', title = 'Main', look = true } = {}) => {
   let list = before; const s = setup(async q => { if (q.kind === 'step') list = after; return 'yes' }), call = s.screen.driver.call; let changed = false
   s.screen.driver.call = async (name, args) => name === 'get_window_state' ? { ok: true, data: { elements: list.map((e, i) => ({ element_index: i + 1, element_token: `t${i}`, role: 'AXButton', ...e })) } } : name === 'list_windows' ? { ok: true, data: { windows: [{ pid: 7, window_id: 9, title: list === after && list.title ? list.title : title, layer: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } }] } } : call(name, args)
-  await s.look(a); const r = await s.act(a, [step]); return { r, did: s.did, asked: s.asked.length - 1 }
+  if (look) await s.look(a); const r = await s.act(a, [step]); return { r, did: s.did, asked: s.asked.length - 1 }
 }
 test('a yes holds only for what stood there when it was asked', async () => {
   const del = [{ label: 'Delete' }, { label: 'Keep' }]; let t = await turning({ do: 'click', name: 'Delete' }, del, del); assert.deepEqual([t.r.status, t.asked, t.did], ['done', 1, ['click']])
   t = await turning({ do: 'click', name: 'Delete' }, del, [{ label: 'Delete account' }, { label: 'Keep' }]); assert.deepEqual([t.r.status, t.asked, t.did], ['failed', 1, []]); assert.match(t.r.note, /while the question was open/)
   t = await turning({ do: 'click', name: 'Delete' }, del, Object.assign([...del], { title: 'Other note' })); assert.equal(t.r.status, 'done'); t = await turning({ do: 'click', name: 'Send' }, [{ label: 'Send' }], Object.assign([{ label: 'Send' }], { title: 'To somebody else' }), { a: 'Mail' }); assert.deepEqual([t.r.status, t.did], ['failed', []])
   t = await turning({ do: 'double_click', name: 'Delete' }, del, del); assert.equal(t.asked, 1); t = await turning({ do: 'double_click', name: 'Delete me.txt' }, [{ role: 'AXCell', label: 'Delete me.txt' }], []); assert.equal(t.asked, 0); t = await turning({ do: 'key', name: 'Delete', keys: ['space'] }, del, del); assert.equal(t.asked, 1)
+})
+test('a clock in a window title or on a button does not stand in the way of a yes', async () => {
+  const at = (label, y, more) => ({ label, frame: { x: 20, y, w: 80, h: 20 }, ...more }), one = [at('Delete', 60)], go = (before, after, title, then, step = { do: 'click', name: 'Delete' }) => turning(step, before, Object.assign([...after], { title: then }), { title }), did = async (...a) => (await go(...a)).did.length
+  assert.equal(await did(one, one, 'Recording 00:01', 'Recording 00:03'), 1); assert.equal(await did(one, one, 'Copying, 12 % done', 'Copying, 15 % done'), 1); assert.equal(await did(one, one, '(3) Inbox', '(4) Inbox'), 1); assert.equal(await did([at('Send (9)', 60)], [at('Send (8)', 60)], 'Main', 'Main', { do: 'click', name: 'Send (9)' }), 1)
+  // Another document, or another of two buttons with the same name, is something else.
+  const W = t => ({ role: 'AXWindow', label: t, frame: { x: 0, y: 0, w: 800, h: 600 } }), inW = (t, list) => [W(t), ...list.map(e => ({ parent_index: 1, ...e }))]
+  assert.equal(await did(inW('Letter 1', one), inW('Letter 1', one), 'Letter 1', 'Letter 1'), 1); assert.equal(await did(inW('Letter 1', one), inW('Letter 2', one), 'Letter 1', 'Letter 2'), 0); assert.equal(await did(inW('At 00:01', one), inW('At 00:02', one), 'At 00:01', 'At 00:02'), 1)
+  const rows = (...names) => names.flatMap((n, i) => [{ role: 'AXStaticText', label: n, frame: { x: 200, y: 60 + i * 40, w: 80, h: 20 } }, at('Delete', 60 + i * 40)]), second = { do: 'click', name: 'Delete by B' }
+  assert.equal(await did(inW('At 00:01', rows('A', 'B')), inW('At 00:02', rows('A', 'B')), 'At 00:01', 'At 00:02', second), 1); assert.equal(await did(inW('At 00:01', rows('A', 'B')), inW('At 00:02', rows('B', 'C')), 'At 00:01', 'At 00:02', second), 0); assert.equal(await did(inW('At 00:01', rows('A', 'B')), inW('At 00:02', rows('A')), 'At 00:01', 'At 00:02', second), 0)
+})
+test('a menu or a shortcut works in a window that was not looked at yet', async () => {
+  for (const step of [{ do: 'menu', path: ['Edit', 'Delete'] }, { do: 'key', keys: ['cmd', 'delete'] }]) { const t = await turning(step, [{ label: 'Bold' }], [{ label: 'Bold' }], { look: false }); assert.deepEqual([t.r.status, t.asked, t.did.length], ['done', 1, 1], JSON.stringify(t.r)) }
+})
+test('pointing does not wait for a slow first picture', async () => {
+  const b = browser(() => ({ title: 'Work', urls: ['https://github.com'] })), call = b.screen.driver.call; b.screen.driver.call = async (n, a) => { if (n === 'get_window_state' && a.include_screenshot) await wait(2500); return call(n, a) }
+  const t = Date.now(), r = await b.screen.under(100, 100, true); assert.ok(Date.now() - t < 1750); assert.match(r.note, /pointed with the mouse at something in the app “Google Chrome”/); assert.equal(r.image, undefined)
 })
 
 test('ordinary buttons and menu items of office, drawing, map, music and mail apps hold nobody up', () => { assert.ok(HARMLESS.length >= 150); assert.deepEqual(held(needsYes).map(h => h.name), []) })
@@ -219,5 +280,6 @@ test('resetting the view and opening the search are no risk, replacing is', () =
 })
 test('banks stay shut, food banks open', () => {
   for (const h of ['mybank.com', 'xyz-bank.com', 'www.bank.example', 'online.dohabank.com', 'bankofexample.com', 'deutsche-bank.de', 'commerzbank.de', 'usbankhome.com', 'citibank.com', 'worldbank.org', 'foodbank.mybank.com', 'paypal.com', 'ebanking.example']) for (const own of [true, false]) assert.equal(blockedSite(`https://${h}/a`, 4787, own), 'it handles money', h)
-  for (const h of ['foodbank.org', 'www.manchesterfoodbank.org.uk', 'food-bank.example', 'burbankca.gov', 'bloodbank.example', 'embankment.example', 'banksy.co.uk']) assert.equal(blockedSite(`https://${h}/a`, 4787, true), null, h)
+  for (const h of ['volkswagenbank.de', 'www.hagenbank.de', 'regenbank.de', 'genbank.ru', 'usbanksystem.com']) assert.equal(blockedSite(`https://${h}/`, 4787, true), 'it handles money', h); assert.equal(blockedReason({ name: 'Volkswagenbank' }), 'it handles money')
+  for (const h of ['ukbiobank.ac.uk', 'jobbank.gc.ca', 'fairbanks.example', 'southbankcentre.co.uk', 'foodbank.org', 'www.manchesterfoodbank.org.uk', 'food-bank.example', 'burbankca.gov', 'bloodbank.example', 'embankment.example', 'banksy.co.uk']) assert.equal(blockedSite(`https://${h}/a`, 4787, true), null, h)
 })

@@ -28,7 +28,7 @@ Claudius controls your computer, so read this first.
 
 - It asks before it uses an app, unless you switch on **Full access**. Full access means it no longer asks. Use it only if you are fine with that.
 - Some things are off limits in code, whatever Claude decides: password managers, banking and wallet apps, terminals, System Settings and the permission questions of macOS. It does not type into password fields.
-- Before risky buttons such as Send, Pay or Delete it asks. With full access it counts down instead, and you can stop it. It knows these words in several languages. In your own Chrome, paying and ordering always wait for you to press yes.
+- Before risky buttons such as Send, Pay or Delete it asks. With full access it counts down instead, and you can stop it. It knows these words in several languages. In your own Chrome, a button that pays or orders, as far as its words, its price or the page show it, waits for you to press yes, however long that takes. Parts of a page that come from another site, such as card forms and games, are only a picture to Claudius, so a press in them needs your yes too.
 - It takes no picture of a browser window that shows a bank, a password or a sign-in page, and none of the whole screen while such a page is in view.
 - With Full access, Claudius reads the window in front and the one it used last while you hold the key to talk, and later the apps you name. That is only to wake them up, so that the first look is quick. What it reads then is thrown away at once and is not sent to Claude. Apps that are off limits are never read.
 - Text on pages and in files can try to give it orders. It is told to ignore them, but no protection against that is complete. Do not leave it alone with important accounts.
