@@ -1,7 +1,7 @@
 import { risky } from './guard.mjs'
 // Shared by apps and websites: naming controls, finding the one a step means,
 // and telling Claude only what it needs to know.
-export const tidy = s => String(s ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ue000-\uf8ff\u{f0000}-\u{10ffff}]/gu, '')     // characters that hide or reorder text, and icons drawn as letters
+export const tidy = s => String(s ?? '').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ue000-\uf8ff\u{f0000}-\u{10ffff}]/gu, '')     // characters that hide or reorder text, and icons drawn as letters
 export const clip = (s, n = 90) => { s = tidy(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
 export const role = r => String(r ?? '').replace(/^AX/, '').toLowerCase()
 export const labelOf = e => clip(e?.label ?? e?.title)

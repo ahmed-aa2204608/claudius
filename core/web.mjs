@@ -2,7 +2,7 @@
 // the person's own tabs and sign-ins are out of reach. With own set, in a window
 // of the person's own Chrome instead (see chrome.mjs), under stricter rules.
 import { EventEmitter } from 'node:events'
-import { blockedSite, needsYesOnWeb, privateField, siteOf } from './guard.mjs'
+import { blockedSite, mustPress, needsYesOnWeb, privateField, siteOf } from './guard.mjs'
 import { onward } from './hands.mjs'
 import { ABOUT_COOKIES, CLOSE, DECLINE, OVERLAY, OVERLAYS, SKIP, SKIP_AD, best, closer } from './overlay.mjs'
 import { PRESS, check, clip, labelOf, report, target } from './pick.mjs'
@@ -15,12 +15,25 @@ const USE = new Set(['link', 'button', 'textbox', 'searchbox', 'combobox', 'chec
 const STATES = ['checked', 'selected', 'expanded', 'pressed']
 const KEYS = { return: ['Enter', 13, '\r'], enter: ['Enter', 13, '\r'], tab: ['Tab', 9], escape: ['Escape', 27], esc: ['Escape', 27], space: [' ', 32, ' '], backspace: ['Backspace', 8], delete: ['Delete', 46], up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39], home: ['Home', 36], end: ['End', 35], pageup: ['PageUp', 33], pagedown: ['PageDown', 34] }
 
+// What the page says about a control. Runs inside the page.
+// NAME: what it is called. HINT: what a button without a name is called in the page's own code, such as “icon-trash”.
+const CONTROL = "a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[onclick]"
+const NAME = `(c=>{const by=(c.getAttribute('aria-labelledby')||'').split(/\\s+/).map(i=>i&&c.getRootNode().getElementById?.(i)?.innerText||'').join(' ').trim(),pic=c.querySelector('img[alt],[aria-label],svg title');return String(by||c.getAttribute('aria-label')||(/^(button|submit|reset|image)$/.test(c.type)&&(c.value||c.alt))||c.innerText||c.title||(pic&&(pic.getAttribute('alt')||pic.getAttribute('aria-label')||pic.textContent))||'').trim().slice(0,200)})`
+const HINT = `(c=>[c,...c.querySelectorAll('img,svg,use,i,span')].slice(0,8).flatMap(n=>['title','data-testid','data-test','data-icon','data-action','data-tooltip','name','id','class','href','src'].map(a=>(a==='href'||a==='src')&&(n===c||/^data:/.test(n.getAttribute(a)||''))?'':String(n.getAttribute(a)||'').split('/').pop())).filter(Boolean).join(' ').slice(0,600))`
+const FACTS = `function(){const e=this.nodeType===1?this:this.parentElement||document.activeElement||document.body,near=q=>e.closest&&e.closest(q),b=near('button,input'),f=near('form')||(b||e).form,s=f&&f.querySelector('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]'),d=near('a[download]'),c=near('${CONTROL}')||e,a=near('a')
+  const text=n=>(${NAME})(n),hint=(${HINT})(c),way=a=>/^post$/i.test(String(a||'')),post=!!f&&way(b&&b.getAttribute('formmethod')||f.getAttribute('method')),submitter=!!b&&!!b.form&&(b.type==='submit'||b.type==='image'),href=a&&typeof a.href==='string'?a.href:'',how=a&&(a.dataset.method||a.dataset.turboMethod),acts=!!a&&((!!how&&!/^get$/i.test(how))||['hx-post','hx-put','hx-patch','hx-delete'].some(k=>a.hasAttribute(k)))
+  const role=c.getAttribute&&c.getAttribute('role')||(c.tagName==='A'?'link':/^(checkbox|radio)$/.test(c.type)?c.type:'button'),press=c===e&&(/^(A|BUTTON|SUMMARY)$/.test(c.tagName)||/^(submit|button|reset|image|checkbox)$/.test(c.type||'')||/^(button|link|menuitem|tab|option|checkbox|switch)$/.test(role)&&c.hasAttribute('role'))
+  return{type:e.type||'',long:!!(e.isContentEditable||e.tagName==='TEXTAREA'),autocomplete:(e.getAttribute&&e.getAttribute('autocomplete'))||'',name:(e.name||'')+' '+(e.id||''),post,submitter,submitLabel:s?text(s).slice(0,60):'',download:!!d,tag:e.tagName,hint,href,acts,focus:press?{label:text(c).replace(/\\s+/g,' ').slice(0,80),role,url:href,submits:post&&submitter,hint,acts,tick:/^(checkbox|switch)$/.test(role)}:null}}`
+// The control that has the focus, also inside the page's own components.
+const FOCUSED = '(()=>{let e=document.activeElement||document.body;while(e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;return e})()'
+
 // Drag and drop as web pages define it. Returns false for anything that just follows the mouse.
 const DROP = `function(x,y){const e=(this.nodeType===1?this:this.parentElement).closest('[draggable=true]');if(!e)return false;const d=new DataTransfer(),at=(n,t,x,y)=>n.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true,composed:true,dataTransfer:d,clientX:x,clientY:y}));const r=e.getBoundingClientRect(),to=document.elementFromPoint(x,y);if(!to)return false;at(e,'dragstart',r.x+r.width/2,r.y+r.height/2);at(to,'dragenter',x,y);at(to,'dragover',x,y);at(to,'drop',x,y);at(e,'dragend',x,y);return true}`
 // How far a page is: what it says itself, and whether its own scripts have run.
 const RAN = `[document.readyState,(performance.getEntriesByType('navigation')[0]||{}).domContentLoadedEventEnd>0]`, STILL = 300
 const CUT = 'The user stopped this or said something new. Read it before going on.'
 
+const MOVED = 'The page changed while the question was open, so nothing was done. Look at it again.'
 const OWN = 'Some sites, YouTube among them, send only the start of a video to this browser. Do not settle for that: use play_and_watch now for the rest.'
 export class Web extends EventEmitter {
   #next = 1
@@ -339,7 +352,7 @@ export class Web extends EventEmitter {
     try {
       if (live) {
         const n = Math.min(40, Math.max(1, Math.round(pictures ?? 14))), seconds = Math.min(60, Math.max(1, live)); say(`Watching for ${seconds} seconds`)
-        const r = await sample({ seconds, pictures: n, ready, take: () => this.#picture(800, n) })
+        const r = await sample({ seconds, pictures: n, ready, take: async () => { const w = await this.#where(); return !w.dialog && !blockedSite(w.url, this.ownPort, this.own) && this.approved.has(siteOf(w.url)) ? this.#picture(800, n) : null } })
         return { watched: `${seconds} s as it happened`, pictures: r.images.length, ...(r.cut && { note: CUT }), ...(r.images.length < 2 && !r.cut && { note: 'Nothing moved.' }), images: r.images }
       }
       let v = await this.#page(ABOUT)
@@ -493,16 +506,16 @@ export class Web extends EventEmitter {
     if (['type', 'set', 'choose'].includes(step.do) && !el) return { ok: false, message: 'Say which field.' }
 
     // What the page says about this control, read just before using it.
-    const FACTS = `function(){const e=this.nodeType===1?this:document.activeElement,f=e.closest&&e.closest('form'),b=e.closest&&e.closest('button,input'),s=f&&f.querySelector('button:not([type=button]):not([type=reset]),input[type=submit]');const d=e.closest&&e.closest('a[download]');return{type:e.type||'',long:!!(e.isContentEditable||e.tagName==='TEXTAREA'),autocomplete:(e.getAttribute&&e.getAttribute('autocomplete'))||'',name:(e.name||'')+' '+(e.id||''),post:!!f&&f.method==='post',submitter:!!b&&(b.type==='submit'||b.type==='image'),submitLabel:s?(s.innerText||s.value||'').slice(0,60):'',download:!!d,tag:e.tagName}}`
-    let facts = {}
-    if (under?.node) facts = await this.#on(under, FACTS) ?? {}
-    else if (el) facts = el.facts ??= await this.#on(el, FACTS) ?? {}
-    else if (step.do === 'key') facts = (await this.#cdp('Runtime.evaluate', { expression: `(${FACTS}).call(document.activeElement||document.body)`, returnByValue: true })).result?.value ?? {}
+    // Keys go to what has the focus, whichever control the step names.
+    const learn = async () => step.do === 'key' ? await this.#page(`(${FACTS}).call(${FOCUSED})`) : under?.node ? this.#on(under, FACTS) : el ? this.#on(el, FACTS) : null
+    let facts = (step.do !== 'key' && el ? el.facts ??= await learn() : await learn()) ?? {}
+    if (step.do === 'key' && !facts.tag) return { ok: false, message: 'It is not clear where this key would go. Look at the page again.' }
     if (['type', 'set', 'choose', 'key'].includes(step.do)) {
       const secret = privateField({ ...facts, label }), typing = step.do !== 'key' || step.keys?.at(-1)?.length === 1
       if (secret && typing) return { ok: false, message: `That is ${secret}. Ask the user to fill it in themselves in ${this.own ? 'their Chrome window' : 'the Claudius browser window'}.` }
     }
-    const enter = step.do === 'key' && /^(return|enter)$/i.test(step.keys?.at(-1) ?? ''), submitLabel = clip(facts.submitLabel, 60)
+    const last = String(step.keys?.at(-1) ?? ''), enter = step.do === 'key' && /^(return|enter)$/i.test(last), submitLabel = clip(facts.submitLabel, 60)
+    const focus = facts.focus && (enter ? !facts.focus.tick : true) ? { ...facts.focus, label: clip(facts.focus.label, 80) } : null        // Return does not tick a box, the space bar does
     // A plain OK is about the pop-up it is in, not about everything else on the page.
     const box = el?.front !== undefined ? this.view?.over?.[el.front] : null
     const seen = box?.text ? { text: box.text, dialog: true } : { text: [...this.view?.seen ?? []].filter(l => /dialog|alert|button/.test(l)).join(' ').slice(0, 4000), dialog: false }
@@ -513,13 +526,18 @@ export class Web extends EventEmitter {
       this.embeds.add(this.site)
     }
     const asIf = ['click_at', 'double_click'].includes(step.do) ? { ...step, do: 'click' } : step.do === 'drag' ? { ...step, dropOn: drop.label } : step
-    let question = needsYesOnWeb(asIf, label.slice(0, 80), this.site, seen, { kind: at.dialog?.kind, role: el?.role ?? under?.role, url: facts.download ? 'x.zip' : el?.url ?? under?.url, submits: enter ? !!facts.post : !!(facts.post && facts.submitter), submitLabel, signedIn: this.own && !this.free(), long: facts.long })
-    if (!question && enter && submitLabel) question = needsYesOnWeb({ do: 'click' }, submitLabel, this.site, seen, {}) && `Press Return, which presses “${submitLabel}”`
+    const about = { kind: at.dialog?.kind, message: at.dialog?.message, role: el?.role ?? under?.role, url: facts.download ? 'x.zip' : el?.url || under?.url || facts.href, acts: facts.acts, hint: facts.hint, focus, submits: enter ? !!facts.post : !!(facts.post && facts.submitter), submitLabel, signedIn: this.own, free: !!this.free?.(), long: facts.long }
+    const question = needsYesOnWeb(asIf, label.slice(0, 80), this.site, seen, about)
     if (question) {
-      const a = await this.ask({ kind: 'step', title: `${question}?`, detail: `On ${this.site}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}${step.do === 'dialog' ? ` It says: “${clip(at.dialog?.message, 200)}”` : ''}` })
+      const a = await this.ask({ kind: 'step', title: `${question}?`, ...(mustPress(asIf, label.slice(0, 80), seen, about) && { firm: true }), detail: `On ${this.site}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}${step.do === 'dialog' ? ` It says: “${clip(at.dialog?.message, 200)}”` : ''}` })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user said no to this step. Do not try it another way.' : 'The user said something new or stopped. Read it before going on.' }
     }
     if (!await ctx.ready()) return { ok: false, message: 'The user stopped this or said something new.' }
+    // Seconds have gone by. The yes was for what stood there then.
+    if (question) {
+      const why = await this.#moved(step, { at, el, label, under, drop, facts, learn, box }); if (why) return { ok: false, message: why }
+      if (spot) { spot = await this.#point(step.x, step.y); if (!spot) return { ok: false, message: MOVED } }
+    }
     this.acted = this.view ? [...this.view.seen].join('¦') : null
 
     const did = { click: 'Pressed', type: 'Typed in', set: 'Filled in', choose: 'Chose in' }[step.do], what = label.slice(0, 50) || el?.role
@@ -575,6 +593,21 @@ export class Web extends EventEmitter {
     }
     if (step.do === 'dialog') { const r = await this.#cdp('Page.handleJavaScriptDialog', { accept: !!step.accept, ...(step.accept && step.text !== undefined && { promptText: String(step.text) }) }); return r.ok ? { ok: true, message: step.accept ? 'Said OK to the message' : 'Dismissed the message' } : { ok: false, message: 'There is no message to answer.' } }
     return { ok: false, message: `Unknown step: ${step.do}` }
+  }
+
+  // Is what the person said yes to still what would be pressed? Gives the reason if not.
+  async #moved(step, { at, el, label, under, drop, facts, learn, box }) {
+    const now = await this.#where(), same = (a, b) => clip(a).toLowerCase() === clip(b).toLowerCase()
+    if (step.do === 'dialog') return now.dialog?.message === at.dialog?.message ? null : MOVED
+    if (now.dialog || now.loader !== at.loader || siteOf(now.url) !== siteOf(at.url) || blockedSite(now.url, this.ownPort, this.own)) return MOVED
+    if (under) { const p = await this.#point(step.x, step.y), u = p && await this.#under(p); if (!u || !same(u.label, label) || (u.url || '') !== (under.url || '')) return MOVED; Object.assign(under, u) }
+    if (drop?.point) { const p = await this.#point(step.x2, step.y2); if (!p || !same((await this.#under(p)).label, drop.label)) return MOVED; drop.point = p }
+    if (el && step.do !== 'key') { const n = (await this.#cdp('Accessibility.getPartialAXTree', { backendNodeId: el.node, fetchRelatives: false })).nodes, name = n?.find(n => n.backendDOMNodeId === el.node)?.name?.value ?? n?.[0]?.name?.value; if (!n?.length || !same(name, label)) return MOVED }
+    // What it does must be the same as well: where a link leads, which form it sends off, what has the focus.
+    const does = f => f ? JSON.stringify([f.tag, f.type, f.href, f.post, f.submitter, f.submitLabel, f.download, f.acts, step.do === 'key' && [f.name, f.focus?.label, f.focus?.url]]) : '', then = does(facts), f = await learn().catch(() => null); if (does(f ?? {}) !== then) return MOVED
+    // The question on the page may ask something else by now. Its clock may go on.
+    if (box?.text) { const t = ((await this.#page(OVERLAYS)) ?? [])[el.front]?.text, plain = s => clip(s, 200).replace(/\d+/g, ''); if (t && plain(t) !== plain(box.text)) return MOVED }
+    return null
   }
 
   // Something lies on top. It may only be passing, or be a cookie notice. Otherwise Claude is told what it is.
@@ -741,7 +774,7 @@ export class Web extends EventEmitter {
   async #under(p) {
     const v = (await this.#cdp('Page.getLayoutMetrics')).cssVisualViewport, hit = await this.#cdp('DOM.getNodeForLocation', { x: Math.round(p.x + v.pageX), y: Math.round(p.y + v.pageY) })
     if (!hit.backendNodeId) return {}
-    return { node: hit.backendNodeId, ...await this.#on({ node: hit.backendNodeId }, `function(){const e=this.nodeType===1?this:this.parentElement;if(!e)return{};const c=e.closest('a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[onclick]');return{frame:/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName),label:c?String(c.getAttribute('aria-label')||(/^(button|submit|reset)$/.test(c.type)&&c.value)||c.innerText||c.title||''):'',role:c?c.tagName==='A'?'link':'button':'',url:c&&typeof c.href==='string'?c.href:''}}`) }
+    return { node: hit.backendNodeId, ...await this.#on({ node: hit.backendNodeId }, `function(){const e=this.nodeType===1?this:this.parentElement;if(!e)return{};const c=e.closest('${CONTROL}');return{frame:/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(e.tagName),label:c?(${NAME})(c):'',role:c?c.tagName==='A'?'link':/^(TEXTAREA|SELECT)$/.test(c.tagName)||(c.tagName==='INPUT'&&!/^(button|submit|reset|image|checkbox|radio)$/.test(c.type))?'textbox':'button':'',url:c&&typeof c.href==='string'?c.href:''}}`) }
   }
 
   close() { this.files.close(); return this.driver.call('end_session') }

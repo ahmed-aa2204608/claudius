@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { everydayBrowser } from './everyday.mjs'
-import { blockedReason, blockedSite, isSecret, messages, needsYes, unseen, watchOnly } from './guard.mjs'
+import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, unseen, unseenPage, watchOnly } from './guard.mjs'
 import { Numbers } from './numbers.mjs'
 import { onward } from './hands.mjs'
 import { SKIP, SKIP_AD, best, closer } from './overlay.mjs'
@@ -19,6 +19,7 @@ import { plainName } from './words.mjs'
 
 const run = promisify(execFile), CUT = 'The user stopped this or said something new. Read it before going on.'
 const wait = ms => new Promise(r => setTimeout(r, ms))
+const MOVED = 'The window changed while the question was open, so nothing was done. Look at it again.', UNSURE = 'the page in it could not be checked'
 const PLAIN = new Set(['group', 'window', 'unknown', 'splitgroup', 'scrollarea', 'layoutarea', 'image', 'splitter', 'scrollbar', 'valueindicator', 'toolbar', 'application', 'webarea', 'list', 'outline', 'table', 'column', ''])
 
 const inside = (x, y, b) => x >= b.x && y >= b.y && x <= b.x + (b.width ?? b.w) && y <= b.y + (b.height ?? b.h)
@@ -197,16 +198,60 @@ export class Screen extends EventEmitter {
   async #watch(app, win, { seconds, pictures, until }, ready) {
     const words = String(until ?? '').toLowerCase().split('|').map(w => w.trim()).filter(Boolean), n = Math.min(40, Math.max(2, Math.round(pictures ?? Math.min(40, Math.max(10, seconds / 7 || 10)))))
     seconds = Math.min(900, Math.max(1, seconds ?? (words.length ? 120 : 8)))
+    const browser = watchOnly(app), now = async () => ((await this.driver.call('list_windows', { pid: win.pid })).data.windows ?? []).find(w => w.window_id === win.window_id), off = why => ({ error: `That window is off limits now because ${why}. Nothing more of it was looked at. Tell the user.` })
+    if (browser) { const why = await this.#shut(await now() ?? win); if (why) return off(why) }
     this.emit('using', app.name); this.emit('doing', words.length ? `Waiting for “${clip(until, 40)}”` : `Watching for ${seconds} seconds`)
     try {
       if (!words.length) await this.#still(win, 200)        // the first picture of a window can take seconds, and those belong to the time to watch
       const r = await sample({ seconds, pictures: n, ready,
-        take: async () => { const p = await this.#still(win, side(n, win.bounds.width / win.bounds.height, 640)); return p.image ? { data: p.image.data, mimeType: p.image.mimeType } : { error: clip(p.text, 200) } },
-        until: words.length ? async () => { const now = await this.#window(app, null, win.window_id), s = now.error ? now : await this.#read(app, now); return !s.error && s.shown.some(l => words.some(w => l.toLowerCase().includes(w))) } : undefined })
+        take: async () => { const p = await this.#seen(browser, now, () => this.#still(win, side(n, win.bounds.width / win.bounds.height, 640))); if (p.shut) return p.shut === UNSURE ? null : off(p.shut); return p.image ? { data: p.image.data, mimeType: p.image.mimeType } : { error: clip(p.text, 200) } },
+        until: words.length ? async () => { if (browser) { const w = await now(); if (!w || await this.#shut(w)) return false } const at = await this.#window(app, null, win.window_id), s = at.error ? at : await this.#read(app, at); return !s.error && s.shown.some(l => words.some(w => l.toLowerCase().includes(w))) } : undefined })
       if (r.error) return { error: r.error }
       if (words.length) return { found: r.met, note: r.cut ? CUT : r.met ? `It appeared after ${Math.round(r.took)} s.` : `It did not appear within ${seconds} s.`, images: r.images.slice(-1) }
       return { window: win.title || app.name, watched: `${seconds} s`, pictures: r.images.length, note: r.cut ? CUT : r.images.length < 2 ? 'Nothing moved.' : 'You cannot hear it.', images: r.images }
     } finally { this.emit('using', null) }
+  }
+
+  // The addresses of the pages that a browser window shows. They are read from the window itself: a title can say anything.
+  // Null when that cannot be told. A browser that nobody has read yet needs a moment before it says what is in it.
+  async #pages(w, limit = 2500) {
+    for (const end = Date.now() + limit; ; await wait(150)) {
+      const r = await this.driver.call('get_window_state', { pid: w.pid, window_id: w.window_id, tree_format: 'elements', include_screenshot: false, max_elements: 3000, timeout_ms: 1500 }), all = r.ok ? [...r.data.elements ?? [], ...r.data.observations ?? []] : [], byIndex = new Map(all.filter(e => Number.isInteger(e.element_index)).map(e => [e.element_index, e])), page = e => role(e.role) === 'webarea'
+      // A page inside a page, such as an advert, is not what the window shows.
+      const inner = e => { for (let q = byIndex.get(e.parent_index), i = 0; q && i < 60; q = byIndex.get(q.parent_index), i++) if (page(q)) return true; return false }
+      const urls = all.filter(e => page(e) && !inner(e)).map(e => String(e.url ?? '')); if (urls.length && urls.every(Boolean)) return urls
+      if (Date.now() > end) return null
+    }
+  }
+  // Why no picture of this browser window may be taken, or null. The answer holds while its title stays the same, for two seconds.
+  async #shut(w, limit) {
+    const known = this.checked.get(w.window_id); if (known && known.title === w.title && Date.now() - known.at < 2000) return known.why
+    const at = Date.now(), urls = await this.#pages(w, limit); if (!urls) return UNSURE
+    const why = urls.map(u => unseenPage(u, this.ownPort)).find(Boolean) ?? null; if (this.checked.size > 100) this.checked.clear(); this.checked.set(w.window_id, { title: w.title, at, why }); return why
+  }
+  checked = new Map()
+  // A picture of a window. Of a browser only while its page may be seen, and thrown away if another page came up meanwhile.
+  async #seen(browser, now, take, limit) {
+    if (!browser) return take()
+    const w = await now(), why = w ? await this.#shut(w, limit) : UNSURE; if (why) return { shut: why }
+    const p = await take(), then = await now(); if (then?.title === w.title) return p
+    const late = then ? await this.#shut(then) : UNSURE; return late ? { shut: late } : p
+  }
+  // Something in plain view on the main screen that nobody may take a picture of: a page or an app with passwords or money.
+  // Gives a sentence about it, or null.
+  async #private() {
+    const [r, a, d] = [await this.driver.call('list_windows', { on_screen_only: true }), await this.#apps(), (await this.driver.call('get_screen_size')).data ?? {}], W = d.width ?? d.screen_width ?? Infinity, H = d.height ?? d.screen_height ?? Infinity
+    const all = (r.data.windows ?? []).filter(w => w.is_on_screen !== false && (w.layer ?? 0) === 0 && w.bounds)
+    // Covered means covered at every point: a strip of it could still be read.
+    const peeks = w => { const x0 = Math.max(0, w.bounds.x), y0 = Math.max(0, w.bounds.y), x1 = Math.min(W, w.bounds.x + w.bounds.width), y1 = Math.min(H, w.bounds.y + w.bounds.height); if (x1 - x0 < 2 || y1 - y0 < 2) return false
+      const over = all.filter(o => o !== w && (o.z_index ?? -1) > (w.z_index ?? -1)); for (let i = 0; i <= 24; i++) for (let j = 0; j <= 24; j++) { const x = x0 + 1 + (x1 - x0 - 2) * i / 24, y = y0 + 1 + (y1 - y0 - 2) * j / 24; if (!over.some(o => inside(x, y, o.bounds))) return true } return false }
+    for (const w of all) {
+      const app = a.find(x => x.pid === w.pid) ?? { name: w.app_name }, browser = watchOnly(app), own = /passwords|money/.test(blockedReason(app) ?? ''); if (!browser && !own) continue
+      if (browser && !w.title && w.bounds.width < 420 && w.bounds.height < 320) continue        // a bubble of the browser, not a page
+      if (!peeks(w)) continue
+      const off = own ? blockedReason(app) : await this.#shut(w); if (off) return `${browser ? `A page in ${clip(app.name, 40)}` : clip(app.name, 40)} is in view, and no picture may be taken of it because ${off}. So you saw nothing. Ask the user to put that window away, or use look on the app they mean.`
+    }
+    return null
   }
 
   // A YouTube video, in YouTube's own player on a page that Claudius controls. It goes from moment to
@@ -322,9 +367,14 @@ export class Screen extends EventEmitter {
       if (a !== 'yes') return { error: a === 'no' ? 'The user does not want you to see the whole screen. Ask which app they mean and look at that one.' : 'The user said something new or stopped. Read it before going on.' }
       this.approved.add('the whole screen')
     }
-    if (!seconds) { if (!await ready()) return { error: CUT }; const p = await this.#shot(1280), m = this.mouse, k = this.views.get('the whole screen')?.shot.scale; return p.error ? p : { screen: `${p.w} by ${p.h}`, ...(m && k && Date.now() - m.at < 120000 && m.x >= 0 && m.y >= 0 && m.x < p.w * k && m.y < p.h * k && { userPointedAt: `x ${Math.round(m.x / k)}, y ${Math.round(m.y / k)}` }), note: 'To use something you see here, use look on its app.', image: p } }
+    if (!seconds) { if (!await ready()) return { error: CUT }; const p = await this.#openshot(1280), m = this.mouse, k = this.views.get('the whole screen')?.shot.scale; return p.error ? p : { screen: `${p.w} by ${p.h}`, ...(m && k && Date.now() - m.at < 120000 && m.x >= 0 && m.y >= 0 && m.x < p.w * k && m.y < p.h * k && { userPointedAt: `x ${Math.round(m.x / k)}, y ${Math.round(m.y / k)}` }), note: 'To use something you see here, use look on its app.', image: p } }
     this.emit('using', 'the whole screen'); this.emit('doing', `Watching for ${seconds} seconds`)
-    try { const r = await sample({ seconds: Math.min(60, Math.max(1, seconds)), pictures: 12, ready, take: () => this.#shot(900) }); return r.error ? { error: r.error } : { watched: `${seconds} s`, note: r.cut ? CUT : 'You cannot hear it.', images: r.images } } finally { this.emit('using', null) }
+    try { const r = await sample({ seconds: Math.min(60, Math.max(1, seconds)), pictures: 12, ready, take: () => this.#openshot(900) }); return r.error ? { error: r.error } : { watched: `${seconds} s`, note: r.cut ? CUT : 'You cannot hear it.', images: r.images } } finally { this.emit('using', null) }
+  }
+  // The screen, unless something private is in view. Checked before, and again if a browser went to another page meanwhile.
+  async #openshot(size) {
+    const off = await this.#private(); if (off) return { error: off }
+    const p = await this.#shot(size), late = await this.#private(); return late ? { error: late } : p
   }
   async #shot(size) {
     const file = path.join(this.driver.dir, `screen-${Date.now()}.png`), small = file.replace('.png', '.jpg')
@@ -346,7 +396,9 @@ export class Screen extends EventEmitter {
     if (!own && unseen(app)) return { note: `While saying this, the user pointed with the mouse at something in ${name}. You cannot see it, because ${blockedReason(app)}. Tell them.` }
     const plain = { note: `While saying this, the user pointed with the mouse at something in ${name}. ${own ? 'Look at the page' : blockedReason(app) ? 'Use see_screen, where userPointedAt gives the spot' : 'Use look on it, where underMouse names it'}.` }
     if (!free && !own && !['the whole screen', app.bundle_id, `watch ${app.bundle_id}`].some(k => this.approved.has(k))) return plain
-    const r = await this.driver.call('get_window_state', { pid: w.pid, window_id: w.window_id, include_accessibility_tree: false, include_screenshot: true, screenshot_format: 'png', max_image_dimension: Math.min(2880, Math.round(2 * Math.max(w.bounds.width, w.bounds.height))) })
+    const browser = own || !!watchOnly(app), now = async () => ((await this.driver.call('list_windows', { pid: w.pid })).data.windows ?? []).find(o => o.window_id === w.window_id)
+    const r = await this.#seen(browser, now, () => this.driver.call('get_window_state', { pid: w.pid, window_id: w.window_id, include_accessibility_tree: false, include_screenshot: true, screenshot_format: 'png', max_image_dimension: Math.min(2880, Math.round(2 * Math.max(w.bounds.width, w.bounds.height))) }), 900)
+    if (r.shut) return { note: `While saying this, the user pointed with the mouse at something in ${name}. You cannot see it, because ${r.shut}. Tell them.` }
     let p; try { p = png(Buffer.from(r.image.data, 'base64')) } catch { return plain }
     const k = p.w / w.bounds.width, cx = (x - w.bounds.x) * k, cy = (y - w.bounds.y) * k, W = Math.min(p.w, Math.round(640 * k)), H = Math.min(p.h, Math.round(440 * k)), left = Math.round(Math.min(Math.max(cx - W / 2, 0), p.w - W)), top = Math.round(Math.min(Math.max(cy - H / 2, 0), p.h - H)), out = Buffer.alloc(W * H * 3)
     for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) {
@@ -524,7 +576,7 @@ export class Screen extends EventEmitter {
       const n = await onward(ctx); if (n === null) return stopped; end += n
       await again(); const now = this.#sign(view().win, [...view().seen]); if (now === last && now !== this.acted) break; last = now; await wait(90)
     }
-    const v = view(), win = v?.win ?? step.win, el = /click$/.test(step.do) ? holder(v, found.el) : found.el ?? null, name = e => clip(e?.label ?? e?.title), scale = v?.shot
+    let v = view(), win = v?.win ?? step.win, el = /click$/.test(step.do) ? holder(v, found.el) : found.el ?? null; const name = e => clip(e?.label ?? e?.title), scale = v?.shot
     const spot = (x, y) => ({ x: win.bounds.x + (v.ox ?? 0) + x * scale, y: win.bounds.y + (v.oy ?? 0) + y * scale }), middle = e => e?.frame ? { x: e.frame.x + e.frame.w / 2, y: e.frame.y + e.frame.h / 2 } : null
     let label = name(el), at = middle(el), drop = null, over = el
     if (['click_at', 'drag'].includes(step.do) && !el) {
@@ -563,14 +615,31 @@ export class Screen extends EventEmitter {
     // A plain OK is about the pop-up it is in, not about everything else in the window.
     const box = over?.front !== undefined ? v.front[over.front] : step.do === 'key' ? v?.front.find(f => !f.blind) : null, text = box ? box.text || box.press.map(name).join(' ') : [...v?.seen ?? []].join(' ')
     const dialog = !!box || [...v?.items.values() ?? []].some(e => ['sheet', 'dialog', 'systemdialog'].includes(e.role) || /dialog/i.test(e.subrole ?? ''))
-    const asIf = step.do === 'click_at' && label ? { ...step, do: 'click' } : drop ? { ...step, dropOn: drop.label } : step
-    const question = needsYes(asIf, label.slice(0, 60), app, { text, dialog })
+    const inner = e => e && !name(e) ? [e.automation_id, e.identifier, e.help, e.description, e.placeholder].filter(Boolean).join(' ') : '', hint = inner(over)
+    // A double click on a button presses it too, and so does setting a switch. In a list of files it only opens something.
+    const presses = (step.do === 'click_at' && (label || looksLike(hint))) || (['double_click', 'set'].includes(step.do) && PRESS.has(el?.role) && el.role !== 'treeitem')
+    // Return and the space bar press the button that has the focus.
+    const focus = step.do === 'key' ? [el, ...v?.items.values() ?? []].find((e, i) => e && (!i || e.focused === true) && PRESS.has(e.role)) : null
+    const asIf = presses ? { ...step, do: 'click' } : drop ? { ...step, dropOn: drop.label } : step
+    const question = needsYes(asIf, label.slice(0, 60), app, { text, dialog, hint, focus: focus ? name(focus) : '' })
     if (question) {
       const a = await this.ask({ kind: 'step', title: `${question}?`, detail: `${sends ? `“${clip(this.typed, 80)}”${goes ? ` in “${clip(goes, 60)}”` : ''}. ` : ''}In ${app.name}${win.title ? `, window “${clip(win.title, 50)}”` : ''}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}` })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user said no to this step. Do not try it another way.' : 'The user said something new or stopped. Read it before going on.' }
     }
     if (!await ctx.ready()) return stopped
-    if (question) { const off2 = await astray(); if (off2) return { ok: false, message: off2 } }        // seconds have gone by
+    // Seconds have gone by. The yes was for what stood there then, so it is all looked up once more.
+    if (question) {
+      const off2 = await astray(); if (off2) return { ok: false, message: off2 }
+      const x = v, dx = at && win.bounds ? { x: at.x - win.bounds.x, y: at.y - win.bounds.y } : null, quiet = s => clip(s, 300).replace(/\d+/g, ''), fronts = w => (w?.front ?? []).map(f => f.window.window_id).join()
+      await again(); const n = view(); if (!n || n.window_id !== x.window_id || (messages(app) && place(n.win.title) !== place(win.title))) return { ok: false, message: MOVED }
+      if (el) { const e = n.items.get(el.n); if (!e || e.role !== el.role || name(e) !== name(el)) return { ok: false, message: MOVED }; el = e; over = e; at = middle(e) ?? at }
+      else if (dx) { at = { x: n.win.bounds.x + dx.x, y: n.win.bounds.y + dx.y }; over = this.#under(n, at); if (name(over) !== label) return { ok: false, message: MOVED } }
+      if (drop) { const e = step.to ? target({ name: step.to }, n).el : null, b = e ? middle(e) : { x: drop.b.x + n.win.bounds.x - win.bounds.x, y: drop.b.y + n.win.bounds.y - win.bounds.y }; if (!b || name(e ?? this.#under(n, b)) !== drop.label) return { ok: false, message: MOVED }; drop.b = b }
+      if (box && over?.front === undefined && step.do !== 'key') return { ok: false, message: MOVED }
+      const now = over?.front !== undefined ? n.front[over.front] : step.do === 'key' ? n.front.find(f => !f.blind) : null
+      if ((box && (!now || quiet(now.text || now.press.map(name).join(' ')) !== quiet(text))) || (['key', 'type'].includes(step.do) && fronts(n) !== fronts(x))) return { ok: false, message: MOVED }
+      v = n; win = n.win
+    }
     // The pointer goes there first, so that the press can be seen.
     if (this.shows() && at) { await this.pointer?.go(at.x, at.y, ['type', 'set'].includes(step.do) ? 'type' : step.do); if (!await ctx.ready()) return stopped }
 
