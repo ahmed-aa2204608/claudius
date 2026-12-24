@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudius</title><link rel="stylesheet" href="/panel.css">
+</head>
+<body data-state="connecting">
+<main>
+  <header>
+    <canvas id="wreath" aria-hidden="true"></canvas>
+    <div><h1>Claudius</h1><p id="status" role="status">Connecting</p></div>
+    <button id="quit" class="quiet">Quit</button>
+  </header>
+  <section id="talk" aria-label="Conversation" aria-live="polite"></section>
+  <section id="ask" class="ask" role="alertdialog" aria-labelledby="askTitle" aria-describedby="askDetail" hidden>
+    <h2 id="askTitle"></h2><p id="askDetail"></p>
+    <div><button id="askNo" class="quiet">No</button><button id="askYes">Yes</button></div>
+  </section>
+  <section id="permit" class="ask" hidden>
+    <h2>macOS needs your permission first</h2>
+    <p>Claudius works through a helper called Cua Driver. Allow it under <b>Accessibility</b> so it can press buttons and type, and under <b>Screen Recording</b> so it can see. <span id="permitLeft"></span></p>
+    <div><button id="permitGo">Ask macOS</button></div>
+  </section>
+  <p id="hearing" hidden></p>
+  <form id="form">
+    <input id="text" autocomplete="off" aria-label="Tell Claudius what to do" placeholder="Tell it what to do">
+    <button id="send">Send</button>
+    <button id="mic" type="button" class="quiet">Hold to talk</button>
+  </form>
+  <div class="controls">
+    <button id="pause" disabled>Pause</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <section class="desk" hidden aria-label="Practice desk">
+    <div class="deskhead"><h2>Practice desk</h2><button id="reset" class="quiet">Reset cards</button></div>
+    <div id="trays"></div>
+  </section>
+  <footer><kbd>Space</kbd> talk <kbd>P</kbd> pause or resume <kbd>Esc</kbd> stop</footer>
+</main>
+<script src="/panel.js" type="module"></script><script src="/wreath.js" type="module"></script>
+</body>
+</html>

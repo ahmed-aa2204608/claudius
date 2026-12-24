@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudius: design preview</title>
+<meta name="claude:search" content="A live, clickable design preview of Claudius, a small voice and text helper that works on your computer. Play its scenes to see the wreath emblem, the glass bar, the leaf pointer, hand-drawn notes, the written reply and the card that asks first. Also: motion study, app mock-up, animated prototype.">
+<style>
+:root { --slow:1; --ink:#0d1512; --paper:#f4f7f5; --soft:#a7b5ae; --leaf:#3fbf8f; --gold:#ffc857; --stop:#ff6a55; --out:cubic-bezier(.22,1,.36,1); color-scheme:dark; }
+* { box-sizing:border-box; min-width:0; } [hidden] { display:none!important; }
+html, body { margin:0; height:100%; } button { font:inherit; color:inherit; border:0; background:none; padding:0; cursor:pointer; }
+body { background:#0a100e; color:var(--paper); font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased; display:grid; grid-template-rows:minmax(480px,1fr) auto; min-height:560px; }
+
+/* ---- a stand-in desktop to try it on */
+#stage { position:relative; overflow:hidden; isolation:isolate; background:radial-gradient(120% 90% at 78% 8%,#f7cf9a 0,#e9a77c 18%,transparent 46%),linear-gradient(178deg,#2d5563 0,#6f9a9b 34%,#c9b79b 58%,#48675d 58.300%,#2c4a42 78%,#1a302b 100%); }
+#stage::before { content:""; position:absolute; inset:46% -10% -10%; background:radial-gradient(60% 80% at 22% 100%,#17332c 0 60%,transparent 60.500%),radial-gradient(70% 90% at 84% 110%,#0f2621 0 62%,transparent 62.500%); }
+#win { --page:#fff; --text:#1b2421; --dim:#66736d; --rule:#e4e9e6; --fill:#eef3f0; position:absolute; left:50%; top:84px; transform:translateX(-50%); width:min(820px,calc(100% - 36px)); height:calc(100% - 112px); max-height:560px; background:var(--page); color:var(--text); border-radius:12px; box-shadow:0 0 0 .5px #0006,0 28px 70px -12px #0009; overflow:hidden; display:flex; flex-direction:column; transition:background .3s,color .3s; }
+#stage.night #win { --page:#17191c; --text:#e8ebea; --dim:#9aa3a0; --rule:#2b2f33; --fill:#24282c; }
+#win header { display:flex; align-items:center; gap:8px; padding:13px 16px; border-bottom:1px solid var(--rule); font-weight:600; font-size:13px; } #win header i { width:12px; height:12px; border-radius:50%; background:#c9cfcc; } #stage.night #win header i { background:#474d51; } #win header span { margin:0 auto; padding-right:52px; }
+#win main { padding:22px clamp(16px,4vw,34px); overflow:hidden; } #win h1 { font-size:25px; letter-spacing:-.018em; margin:0 0 14px; }
+.days { display:flex; gap:6px; margin-bottom:10px; } .days button { padding:7px 14px; border-radius:8px; background:var(--fill); font-weight:560; font-size:14px; transition:background .15s,color .15s; } .days button.on { background:var(--text); color:var(--page); }
+.slot { display:grid; grid-template-columns:64px 1fr auto auto; gap:14px; align-items:center; padding:14px 0; border-bottom:1px solid var(--rule); } .slot b { font-weight:600; } .slot small { display:block; color:var(--dim); font-size:13px; } .slot time { font-variant-numeric:tabular-nums; color:var(--dim); }
+.slot button { width:86px; padding:8px 0; border-radius:8px; background:var(--fill); font-weight:600; font-size:14px; transition:transform .16s var(--out),background .2s,color .2s; } .slot button.down { transform:scale(.95); } .slot button.done { background:#0e6b4e; color:#fff; }
+
+/* ---- Claudius */
+.glass { background:linear-gradient(180deg,#101a16c4,#0b1310d6); -webkit-backdrop-filter:blur(26px) saturate(1.7); backdrop-filter:blur(26px) saturate(1.7); box-shadow:inset 0 0 0 .5px #ffffff2e,inset 0 1px 0 #ffffff2b,inset 0 -1px 0 #ffffff12,0 0 0 .5px #0007,0 14px 34px -8px #0008; }
+#bar { position:absolute; left:50%; top:14px; height:46px; border-radius:23px; overflow:hidden; will-change:width,transform; z-index:5; transform-origin:50% 0; }
+#wreath { position:absolute; left:4px; top:4px; width:38px; height:38px; z-index:2; } #wreath canvas { width:38px; height:38px; display:block; }
+.face { position:absolute; left:46px; top:0; height:46px; display:flex; align-items:center; gap:10px; padding-right:8px; white-space:nowrap; opacity:0; filter:blur(3px); transform:translateY(5px); pointer-events:none; transition:opacity calc(.16s*var(--slow)) var(--out),filter calc(.2s*var(--slow)) var(--out),transform calc(.24s*var(--slow)) var(--out); }
+.face.on { opacity:1; filter:none; transform:none; pointer-events:auto; } .face.was { transform:translateY(-5px); }
+.face > span { font-weight:560; letter-spacing:-.006em; } .word { display:inline-block; position:relative; }
+.word.busy { background:linear-gradient(100deg,#f4f7f5 40%,#f4f7f566 50%,#f4f7f5 60%) 0 0/260% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:sheen calc(1.7s*var(--slow)) linear infinite; } @keyframes sheen { from { background-position:130% 0 } to { background-position:-30% 0 } }
+.word.new { animation:in calc(.22s*var(--slow)) var(--out); } @keyframes in { from { opacity:0; filter:blur(3px); transform:translateY(5px) } }
+.round { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:#ffffff1c; transition:transform calc(.16s*var(--slow)) var(--out),background .15s; flex:none; } .round:hover { background:#ffffff30; } .round:active { transform:scale(.93); } .round svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.900; stroke-linecap:round; stroke-linejoin:round; }
+#halt { position:absolute; right:8px; top:8px; opacity:0; transform:scale(.8); pointer-events:none; transition:opacity calc(.16s*var(--slow)),transform calc(.24s*var(--slow)) var(--out); } #halt.on { opacity:1; transform:none; pointer-events:auto; } #halt.on:active { transform:scale(.93); }
+.face[data-face=live], .face[data-face=heard] { padding-right:50px; } .round.halt { background:var(--paper); } .round.halt::after { content:""; width:10px; height:10px; border-radius:2.500px; background:var(--ink); } .round.halt:hover { background:#fff; } #go { background:var(--paper); color:var(--ink); }
+#heard { max-width:min(440px,52vw); overflow:hidden; display:flex; justify-content:flex-end; font-weight:450; }
+#box { width:300px; max-width:46vw; font:inherit; color:inherit; background:none; border:0; outline:0; } #box::placeholder { color:var(--soft); }
+#bubble { position:absolute; top:72px; border-radius:21px; background:#0b1210; box-shadow:0 0 0 .5px #ffffff26,0 16px 40px -10px #0009; overflow:hidden; z-index:4; opacity:0; }
+#words { padding:9px 17px 10px; font-size:20px; line-height:1.36; font-weight:510; letter-spacing:-.012em; width:max-content; max-width:min(520px,86vw); color:var(--paper); }
+#words span, .tag span { opacity:0; filter:blur(4px); display:inline-block; transform:translateY(4px); transition:opacity calc(.16s*var(--slow)) linear,filter calc(.22s*var(--slow)) var(--out),transform calc(.26s*var(--slow)) var(--out); white-space:pre; } #words span.on, .tag span.on { opacity:1; filter:none; transform:none; }
+.tag { position:absolute; z-index:3; font-size:17px; font-weight:580; letter-spacing:-.008em; white-space:nowrap; transition:opacity calc(.18s*var(--slow)); pointer-events:none; }
+#card { position:absolute; left:50%; top:70px; width:min(372px,92vw); border-radius:22px; padding:16px 16px 14px; z-index:4; } #card h2 { margin:0 0 3px; font-size:18px; letter-spacing:-.015em; font-weight:620; } #card p { margin:0 0 14px; color:#c3cec8; }
+#card div { display:grid; grid-template-columns:1fr 1.500fr; gap:8px; } #card button { height:38px; border-radius:19px; font-weight:600; background:#ffffff1f; transition:transform calc(.16s*var(--slow)) var(--out); position:relative; overflow:hidden; } #card button:active { transform:scale(.97); }
+#card .yes { background:#ffc85738; color:#ffe9bd; } #card .yes i { position:absolute; inset:0; display:grid; place-items:center; font-style:normal; background:#ffc857; color:#2b1d00; clip-path:inset(0 calc((1 - var(--k,1))*100%) 0 0); }
+#over, #under { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; } #over { z-index:9; } #under { z-index:3; }
+
+/* ---- the controls of this preview */
+#tools { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:14px 18px 16px; border-top:1px solid #ffffff14; } #tools canvas { width:46px; height:46px; margin-right:4px; }
+#tools button, #tools label { height:34px; padding:0 13px; border-radius:17px; background:#ffffff14; font-weight:560; font-size:14px; display:flex; align-items:center; gap:7px; white-space:nowrap; cursor:pointer; transition:background .15s; } #tools button:hover, #tools label:hover { background:#ffffff26; } #tools .main { background:var(--paper); color:var(--ink); } #tools .main:hover { background:#fff; } #tools label { background:none; padding:0 6px; color:var(--soft); } #tools input { accent-color:var(--leaf); margin:0; }
+#tools p { flex-basis:100%; margin:2px 0 0; color:var(--soft); font-size:13.500px; }
+:focus-visible { outline:2px solid var(--leaf); outline-offset:2px; } #box:focus-visible { outline:0; }
+</style>
+</head>
+<body>
+<section id="stage" aria-label="A practice desktop with Claudius on it">
+  <div id="win"><header><i></i><i></i><i></i><span>Workshops</span></header><main><h1>Evening classes</h1><div class="days"><button class="on">Tue</button><button>Wed</button><button id="thu">Thu</button></div><div id="slots"></div></main></div>
+  <canvas id="under"></canvas>
+  <div id="bar" class="glass"><button id="wreath" aria-label="Open or close Claudius"><canvas></canvas></button>
+    <div class="face" data-face="rest"><button id="askme" style="font-weight:560;color:#dfe7e3">Ask Claudius</button><button class="round" id="mic" aria-label="Talk" style="margin-left:34px"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button></div>
+    <div class="face" data-face="live"><span class="word" id="state" role="status">Listening</span></div>
+    <div class="face" data-face="heard"><span id="heard"><span id="heardText"></span></span></div>
+    <button class="round halt" aria-label="Stop" id="halt"></button>
+    <div class="face" data-face="type"><input id="box" placeholder="Tell it what to do" autocomplete="off" aria-label="Tell Claudius what to do"><button class="round" id="go" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+  </div>
+  <div id="bubble"><div id="words" dir="auto" aria-live="polite"></div></div>
+  <div id="card" class="glass" role="alertdialog" aria-labelledby="ct" hidden><h2 id="ct">Pay 120 riyals?</h2><p>Two places in Pottery, Thursday 18:00.</p><div><button class="no">Don’t</button><button class="yes"><b>Pay now</b><i aria-hidden="true">Pay now</i></button></div></div>
+  <canvas id="over"></canvas>
+</section>
+<section id="tools" aria-label="Try each part">
+  <canvas id="icon" aria-label="App icon"></canvas><button class="main" data-do="tour">Play it all</button><button data-do="talk">Listen</button><button data-do="book">Press buttons</button><button data-do="reply">Write a reply</button><button data-do="draw">Draw</button><button data-do="ask">Ask first</button><button data-do="pause">Pause</button><button data-do="stop">Stop</button>
+  <label><input type="checkbox" id="night">Dark app</label><label><input type="checkbox" id="slowly">Slow motion</label><label><input type="checkbox" id="calm">Less motion</label>
+  <p>Click anywhere in the Workshops window to send the pointer there. Type in the bar and Claudius writes it back.</p>
+</section>
+<script type="module">
+import { Spring, Wreath, Pointer, Ink, loop, arrow, TONE, clamp, blend } from './feel.js'
+const $ = s => document.querySelector(s), stage = $('#stage'), bar = $('#bar'), bubble = $('#bubble'), words = $('#words'), card = $('#card'), DPR = Math.max(2, devicePixelRatio || 1)
+const wreath = new Wreath(), pointer = new Pointer(), wide = new Spring(46, 0.36, 0.16), drop = new Spring(0, 0.42, 0.22), bw = new Spring(42, 0.24), bh = new Spring(42, 0.26), bo = new Spring(0, 0.2), cs = new Spring(0, 0.34, 0.2), px = new Spring(0, 0.1), py = new Spring(0, 0.12)
+let speed = 1, clock = 0, run = 0, face = '', talking = false, level = 0, timers = [], inks = [], tags = [], writing = null, home = false, card4 = null, rtl = false, over = $('#over').getContext('2d'), below = $('#under').getContext('2d')
+if (matchMedia('(prefers-reduced-motion:reduce)').matches) $('#calm').checked = true
+const calm = () => $('#calm').checked, night = () => $('#night').checked, CUT = Symbol('cut')
+const wait = ms => { const mine = run; return new Promise((ok, no) => timers.push({ at: clock + ms / 1000, go: () => mine === run ? ok() : no(CUT) })) }
+const box = e => { const a = e.getBoundingClientRect(), b = stage.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height } }, mid = e => { const r = box(e); return { x: r.x + r.w * 0.5, y: r.y + r.h * 0.58 } }
+const nest = () => { const r = box(bar); return { x: r.x + 23, y: r.y + 23 } }
+
+// ---- the page it works on
+const list = [['17:00', 'Life drawing', 'Studio 2, 6 places left', '85'], ['18:00', 'Pottery', 'Kiln room, 2 places left', '60'], ['19:30', 'Bookbinding', 'Library, 9 places left', '70']]
+function slots(day) { $('#slots').innerHTML = list.map(([t, n, w, p], i) => `<div class="slot"><time>${t}</time><div><b>${n}</b><small>${w}</small></div><span class="price">${day === 'Thu' && i === 1 ? p : +p + 25} riyals</span><button>Book</button></div>`).join(''); document.querySelectorAll('.days button').forEach(b => b.classList.toggle('on', b.textContent === day)) }
+slots('Tue'); $('.days').onclick = e => e.target.closest('button') && slots(e.target.textContent); $('#slots').onclick = e => { const b = e.target.closest('button'); if (b) { b.classList.add('done'); b.textContent = 'Booked' } }
+
+// ---- the bar: one piece that changes its width, with one face showing at a time
+function show(next) { if (next === face) return fit(); document.querySelectorAll('.face').forEach(f => { f.classList.toggle('was', f.dataset.face === face); f.classList.toggle('on', f.dataset.face === next) }); face = next; $('#halt').classList.toggle('on', next === 'live' || next === 'heard'); fit() }
+const fit = () => { const f = document.querySelector(`.face[data-face="${face}"]`); wide.go(f ? 46 + f.offsetWidth : 46) }
+function status(word, busy = false) { const s = $('#state'); if (s.textContent !== word) { s.textContent = word; s.classList.remove('new'); void s.offsetWidth; s.classList.add('new') } s.classList.toggle('busy', busy && !calm()); show('live') }
+function mood(m) { wreath.set(m); ({ rest: () => show('rest'), listening: () => status('Listening'), thinking: () => status('Thinking', true), working: () => status('Working', true), asking: () => status('Your call'), paused: () => status('Paused') })[m]?.() }
+
+// ---- the light goes out to work, and comes home
+async function out(form = 'leaf') { home = false; if (!pointer.out) { pointer.leave(nest()); wreath.away.go(1) } form === 'leaf' ? pointer.leafy() : pointer.dot(form) }
+async function back() { if (!pointer.out) return; const mine = run; pointer.dot(TONE.gold[1]); home = true; if (calm()) pointer.put(nest().x, nest().y); else await pointer.fly(nest(), 260); if (mine !== run || !home) return; pointer.home(); wreath.away.go(0); home = false }
+async function press(e, at = null, still = false) { await out(); await fly(at ?? mid(e)); pointer.press(); e?.classList.add('down'); await wait(45); e?.classList.remove('down'); if (!still) e?.click(); await wait(150) }
+async function fly(to) { const mine = run; if (calm()) pointer.put(to.x, to.y); else await pointer.fly(to); if (mine !== run) throw CUT }
+
+// ---- words that the light writes. The place is laid out first, so nothing jumps while you read.
+function lay(el, text) { el.textContent = ''; return text.split(/(?<=\s)/).map(w => { const s = document.createElement('span'); s.textContent = w; el.append(s); return s }) }
+async function write(el, spans, ink, each = 34) {
+  await out(ink); const first = box(spans[0]); const back = getComputedStyle(el).direction === 'rtl'; await fly({ x: back ? first.x + first.w + 4 : first.x - 4, y: first.y + first.h / 2 - 1.5 }); px.jump(pointer.at.x); py.jump(pointer.at.y); writing = { el }
+  for (const s of spans) { const r = box(s), rtl = getComputedStyle(el).direction === 'rtl', w = s.textContent.trimEnd().length / s.textContent.length * r.w; const mid = r.y + r.h / 2 - 1.5, down = Math.abs(py.to - mid) > 8 && s !== spans[0]; if (el === words) grow(s); if (down) { px.go(rtl ? r.x + r.w + 8 : r.x - 8); py.go(mid); await wait(60) } px.go(rtl ? r.x + r.w - w - 13 : r.x + w + 13); py.go(mid); await wait(each); s.classList.add('on'); await wait(s.textContent.length * 4 + (/[.,:]\s?$/.test(s.textContent) ? 60 : 0)) }
+  await wait(120); writing = null
+}
+function grow(s) { if (rtl) { bw.go(words.offsetWidth); return bh.go(s.getBoundingClientRect().bottom - words.getBoundingClientRect().top + 10) } const all = words.getBoundingClientRect(), r = s.getBoundingClientRect(), first = words.firstChild.getBoundingClientRect(); bh.go(r.bottom - all.top + 10); if (r.top > first.top + 6) bw.go(all.width); else bw.go(Math.min(all.width, Math.max(42, r.right - all.left + 24))) }
+async function say(text) {
+  if (bo.to) { bo.go(0); await wait(110) } const spans = lay(words, text), w = words.offsetWidth; rtl = getComputedStyle(words).direction === 'rtl'; bubble.style.left = Math.round((stage.clientWidth - w) / 2) + 'px'; bw.jump(rtl ? w : 42); bh.jump(46); bo.go(1)
+  await write(words, spans, TONE.paper); await wait(240); await back()
+}
+const hush = () => { bo.go(0); for (const i of inks) i.alpha.go(0); for (const t of tags) t.style.opacity = 0; const old = tags; tags = []; setTimeout(() => old.forEach(t => t.remove()), 400); inks = inks.filter(i => i.alpha.at > 0.02) }
+
+// ---- drawing: the same light, now a pen
+const pen = () => night() ? '#7df0c0' : '#0b7d57'
+async function stroke(strokes, wide = 2.8) { const ink = new Ink(strokes, pen(), wide), mine = run; await out(pen()); await fly(ink.start()); inks.push(ink); const time = clamp(ink.long / 1500, 0.16, 0.46), from = clock; while (ink.done < ink.long) { const k = clamp((clock - from) / time); ink.done = ink.long * (calm() ? 1 : k * k * (3 - 2 * k)); const p = ink.pen(); pointer.put(p.x, p.y); await wait(0); if (mine !== run) throw CUT } }
+async function label(text, x, y, right = false) { const t = document.createElement('div'); t.className = 'tag'; t.style.cssText = `left:${x}px;top:${y}px;color:${pen()};text-shadow:0 0 3px ${night() ? '#17191c' : '#fff'},0 0 6px ${night() ? '#17191c' : '#fff'}`; const s = lay(t, text); stage.append(t); if (right) t.style.left = x - t.offsetWidth + 'px'; tags.push(t); await write(t, s, pen(), 26) }
+
+// ---- the scenes
+const heard = async text => { talking = true; $('#heardText').textContent = ''; let n = 0; for (const w of text.split(' ')) { $('#heardText').textContent += (n++ ? ' ' : '') + w; show('heard'); fit(); await wait(120 + w.length * 26) } talking = false; await wait(420) }
+const scenes = {
+  async open() { hush(); drop.go(1); await wait(90); mood('rest'); await wait(420) },
+  async talk() { await scenes.open(); mood('listening'); await wait(380); await heard('Book the pottery class on Thursday'); mood('thinking'); await wait(620) },
+  async book() { await ready(); slots('Tue'); mood('working'); await press($('#thu')); await wait(120); await press($('#slots').children[1].querySelector('button')); await back(); mood('listening') },
+  async reply() { await ready(); mood('working'); await say('Booked. Thursday at 18:00 in the kiln room, and it costs 25 riyals less than on Tuesday.'); mood('listening'); await wait(1900) },
+  async draw() { await ready(); hush(); slots('Thu'); mood('working'); const p = box(document.querySelectorAll('.price')[1]), near = stage.clientWidth < 760; await stroke(loop(p, 2, 6)); const y = near ? p.y + 118 : p.y + p.h / 2 - 12, x = near ? p.x + p.w : p.x - 92; await label('Cheapest on Thursday', x, y, true); await stroke(near ? arrow({ x: p.x - 44, y: y - 3 }, { x: p.x - 9, y: p.y + p.h + 13 }, 4) : arrow({ x: x + 9, y: y + 13 }, { x: p.x - 18, y: p.y + p.h / 2 + 1 }, 4), 2.8); await back(); mood('listening'); await wait(1700) },
+  async ask() { await ready(); hush(); mood('asking'); card.hidden = false; cs.go(1); const from = clock; card4 = 0; while (card4 < 1) { await wait(30); card4 = clamp((clock - from) / 4); card.style.setProperty('--k', 1 - card4) } answer('Paid. The receipt is in your inbox.') },
+  async pause() { await ready(); mood('paused'); back() },
+  async stop() { talking = false; hush(); shut(); wreath.set('closed'); back(); status('Stopped'); await wait(900); mood('rest') },
+  async tour() { slots('Tue'); await scenes.talk(); await scenes.book(); await scenes.reply(); await scenes.draw(); hush(); await scenes.ask() }
+}
+const ready = async () => { if (!drop.to) await scenes.open() }, shut = () => { cs.go(0); card4 = null }
+async function answer(text) { act(async () => { shut(); mood('working'); await wait(200); await say(text); mood('listening'); await wait(1800); hush(); mood('rest') }) }
+async function act(f) { run++; timers.forEach(t => t.go()); timers = []; writing = null; talking = false; shut(); try { await f() } catch (e) { if (e !== CUT) throw e } }
+$('#tools').onclick = e => { const d = e.target.closest('[data-do]')?.dataset.do; if (d) act(scenes[d]) }
+$('.no').onclick = () => answer('Left it. Nothing was paid.'); $('.yes').onclick = () => answer('Paid. The receipt is in your inbox.')
+document.querySelectorAll('.halt').forEach(b => b.onclick = () => act(scenes.stop)); $('#mic').onclick = () => act(scenes.talk)
+$('#askme').onclick = () => act(async () => { show('type'); $('#box').focus({ preventScroll: true }) }); $('#box').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); if (e.key === 'Escape') act(async () => mood('rest')) }
+$('#go').onclick = () => { const t = $('#box').value.trim(); if (!t) return; $('#box').value = ''; act(async () => { mood('thinking'); await wait(450); mood('working'); await say(t); mood('listening'); await wait(2200); hush(); mood('rest') }) }
+$('#wreath').onclick = () => act(async () => { hush(); await back(); if (face === 'rest') { show('none'); wreath.set('closed') } else mood('rest') })
+$('#win').addEventListener('click', e => { if (!e.isTrusted) return; const r = stage.getBoundingClientRect(), to = { x: e.clientX - r.left, y: e.clientY - r.top }; act(async () => { await ready(); mood('working'); await press(null, to); await wait(900); await back(); mood('rest') }) })
+$('#night').onchange = () => stage.classList.toggle('night', night()); $('#slowly').onchange = e => { speed = e.target.checked ? 0.25 : 1; document.documentElement.style.setProperty('--slow', 1 / speed) }
+
+// ---- one loop draws everything
+function size(c, w, h) { if (c.width !== Math.round(w * DPR) || c.height !== Math.round(h * DPR)) { c.width = Math.round(w * DPR); c.height = Math.round(h * DPR) } }
+const wc = $('#wreath canvas').getContext('2d'); let last = 0
+export function frame(dt) {
+  clock += dt; const due = timers.filter(t => t.at <= clock); if (due.length) { timers = timers.filter(t => t.at > clock); due.forEach(t => t.go()) }
+  level += ((talking ? 0.45 + 0.55 * Math.abs(Math.sin(clock * 9.3) * Math.sin(clock * 3.1 + 1)) : 0) - level) * Math.min(1, dt * 14)
+  for (const s of [wide, drop, bw, bh, bo, cs, px, py]) s.step(dt); wreath.step(dt, level); if (writing) { pointer.put(px.at, py.at); if (writing.el === words && !rtl) bw.at = Math.max(bw.at, Math.min(words.offsetWidth, px.at - bubble.offsetLeft + 17)) } pointer.step(dt); for (const i of inks) i.alpha.step(dt)
+  bar.style.width = wide.at + 'px'; bar.style.transform = `translate(-50%,${(drop.at - 1) * 74}px) scale(${0.9 + 0.1 * clamp(drop.at, 0, 1.2)})`
+  bubble.style.width = bw.at + 'px'; bubble.style.height = bh.at + 'px'; bubble.style.opacity = bo.at; bubble.style.transform = `scale(${0.97 + 0.03 * bo.at})`
+  if (cs.at > 0.005) { card.hidden = false; card.style.opacity = clamp(cs.at * 1.3); card.style.transform = `translate(-50%,${(cs.at - 1) * 16}px) scale(${0.94 + 0.06 * cs.at})`; card.style.filter = cs.at < 0.98 && cs.at > 0 ? `blur(${(1 - clamp(cs.at)) * 6}px)` : 'none' } else if (!card.hidden) card.hidden = true
+  size(wc.canvas, 38, 38); wc.setTransform(DPR, 0, 0, DPR, 0, 0); wc.clearRect(0, 0, 38, 38); wc.translate(19, 19); wreath.draw(wc, 38)
+  const w = stage.clientWidth, h = stage.clientHeight; for (const g of [over, below]) { size(g.canvas, w, h); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, w, h) }
+  for (const i of inks) i.draw(below, night() ? 'rgba(10,14,12,.55)' : 'rgba(255,255,255,.8)'); pointer.draw(over, calm())
+}
+// ---- the icon: the same wreath on a tile
+export function icon(c, px) { const g = c.getContext('2d'); c.width = c.height = px; g.scale(px / 100, px / 100); g.beginPath(); g.roundRect(9, 9, 82, 82, 19); const f = g.createLinearGradient(0, 9, 0, 91); f.addColorStop(0, '#1c3a30'); f.addColorStop(1, '#08120e'); g.fillStyle = f; g.fill(); const w = new Wreath(); w.set('listening'); for (let i = 0; i < 90; i++) w.step(1 / 60); g.translate(50, 52); w.draw(g, 72) }
+icon($('#icon'), 184)
+Object.assign(window, { act, scenes, frame, wreath, pointer, icon, setMood: mood })
+const tick = t => { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!window.still) frame(dt * speed); requestAnimationFrame(tick) }
+wreath.set('closed'); requestAnimationFrame(tick); if (!location.hash) act(scenes.open)
+</script>
+</body>
+</html>

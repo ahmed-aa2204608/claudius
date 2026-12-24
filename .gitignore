@@ -1,0 +1,10 @@
+# The screen driver is a separate program. See the readme for where to get it.
+driver/
+node_modules/
+.DS_Store
+*.log
+*.app
+.env*
+settings.json
+settings.local.json
+running.json

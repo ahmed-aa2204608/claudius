@@ -1,0 +1,40 @@
+/* The browser panel: the same colours, shapes and wreath as the bar on the Mac. */
+:root { --bg:#eaf0ed; --sheet:#fbfdfc; --ink:#0d1512; --soft:#566660; --line:#cbd6d1; --fill:#dfe8e3; --live:#c93a25; --hold:#8f5f00; --ok:#0e6b4e;
+  --teal:#0c8f87; --amber:#d98a00; --plum:#8a3f76; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0a100e; --sheet:#121c18; --ink:#f4f7f5; --soft:#a7b5ae; --line:#26342e; --fill:#1d2924; --live:#ff6a55; --hold:#ffc857; --ok:#3fbf8f;
+  --teal:#3dbdb3; --amber:#f0aa38; --plum:#cf7fb8; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+main { max-width:560px; margin:0 auto; padding:16px; display:grid; gap:14px; }
+header { display:flex; align-items:center; gap:14px; }
+header > div:nth-child(2) { flex:1; min-width:0; }
+h1 { font-size:20px; margin:0; letter-spacing:-.01em; } h2 { font-size:14px; margin:0; font-weight:600; }
+#status { margin:0; color:var(--soft); font-size:14px; }
+#wreath { width:52px; height:52px; flex:none; margin:-4px 0 -4px -6px; }
+button { font:inherit; font-weight:600; color:var(--sheet); background:var(--ink); border:0; border-radius:22px; padding:0 18px; height:44px; cursor:pointer; white-space:nowrap; transition:transform .16s cubic-bezier(.22,1,.36,1),background .15s; } button:active { transform:scale(.97); }
+button.quiet { background:var(--fill); color:var(--ink); font-size:14px; padding:0 15px; height:36px; } form button.quiet { height:44px; }
+button:disabled { opacity:.4; cursor:default; }
+button:focus-visible, input:focus-visible { outline:2px solid var(--ok); outline-offset:2px; }
+#mic.on { background:var(--ok); color:var(--sheet); }
+#talk { background:var(--sheet); border:1px solid var(--line); border-radius:20px; height:230px; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:8px; }
+#talk p { margin:0; max-width:88%; overflow-wrap:anywhere; }
+#talk .user { align-self:flex-end; background:var(--ink); color:var(--sheet); padding:8px 14px; border-radius:18px; }
+#talk .next { display:flex; flex-wrap:wrap; gap:7px; max-width:100%; } #talk .next button { background:var(--fill); color:var(--ink); font-size:14px; padding:0 15px; height:34px; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+#talk .note { color:var(--soft); font-size:14px; } #talk .empty { color:var(--soft); margin:auto; text-align:center; }
+#hearing { margin:0; color:var(--hold); font-size:14px; }
+form { display:grid; grid-template-columns:1fr auto auto; gap:8px; }
+input { font:inherit; min-width:0; padding:0 16px; height:44px; border-radius:22px; border:1px solid var(--line); background:var(--sheet); color:var(--ink); }
+.controls { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#pause { background:var(--fill); color:var(--ink); }
+.desk { border-top:1px solid var(--line); padding-top:14px; } .deskhead { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+#trays { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.tray { border:1px dashed var(--line); border-radius:10px; min-height:84px; padding:8px; } .tray.wide { grid-column:1/-1; border-style:solid; background:var(--sheet); min-height:56px; }
+.tray b { display:block; font-size:12px; color:var(--soft); font-weight:600; margin-bottom:6px; } .tray div { display:flex; flex-wrap:wrap; gap:6px; }
+.card { width:28px; height:28px; display:block; } .card.teal{fill:var(--teal)} .card.amber{fill:var(--amber)} .card.plum{fill:var(--plum)}
+footer { color:var(--soft); font-size:13px; } kbd { font:inherit; border:1px solid var(--line); border-radius:4px; padding:1px 6px; margin-left:8px; background:var(--sheet); } footer kbd:first-child { margin-left:0; }
+@media (max-width:430px) { form { grid-template-columns:1fr auto; } #mic { grid-column:1/-1; } }
+.ask { background:var(--sheet); border:1.500px solid var(--hold); border-radius:20px; padding:16px; display:grid; gap:8px; }
+[hidden] { display:none!important; }
+.ask h2 { font-size:17px; } .ask p { margin:0; color:var(--soft); overflow-wrap:anywhere; } .ask p b { color:var(--ink); }
+.ask div { display:flex; gap:8px; justify-content:flex-end; }
+#talk .step { color:var(--soft); font-size:14px; }

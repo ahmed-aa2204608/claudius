@@ -1,0 +1,105 @@
+/* Claudius's bar: the wreath, and under it one glass capsule. Left alone, the capsule
+   is only a few small words. Cards drop out of it. Everything outside the shapes is clear, and clicks go through. */
+:root { --ink:#f4f7f5; --bg:#0d1512; --soft:#a7b5ae; --raise:#ffffff1c; --more:#ffffff30; --line:#ffffff26; --leaf:#3fbf8f; --gold:#ffc857; --stop:#ff6a55; --out:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.3,1.42,.5,1); --room:820px; color-scheme:dark; }
+* { box-sizing:border-box; min-width:0; }
+[hidden] { display:none!important; }
+html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+body:not(.shell) { background:#17231e; }
+body { color:var(--ink); font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif; letter-spacing:-.004em; -webkit-font-smoothing:antialiased; -webkit-user-select:none; user-select:none; cursor:default; }
+main { padding-top:30px; display:flex; flex-direction:column; align-items:center; gap:10px; }
+button { font:inherit; color:inherit; border:0; background:none; padding:0; white-space:nowrap; flex:none; }
+button:disabled { opacity:.4; } :focus-visible { outline:2px solid var(--leaf); outline-offset:2px; } #text:focus-visible { outline:0; }
+p, h2 { margin:0; }
+
+/* The Mac app puts real glass behind these shapes. Elsewhere the page blurs what it can. */
+.glass { background:linear-gradient(180deg,#101a16d9,#0b1310e6); box-shadow:inset 0 0 0 .5px #ffffff2e,inset 0 1px 0 #ffffff24,0 0 0 .5px #0007,0 10px 22px -8px #0007; }
+.shell .glass { background:linear-gradient(180deg,#101a16b5,#0b1310c4); }        /* over a white window the words on it still have to be readable */
+body:not(.own) #pill { --soft:#b9c5bf; }
+.own .glass, .own #reply, .own #more, .own #note { background:var(--bg); }
+
+#pill { height:46px; width:46px; border-radius:23px; display:flex; align-items:center; gap:6px; padding:0 8px 0 16px; overflow:hidden; flex:none; position:relative; }
+#tips { width:60px; height:60px; padding:2px; border-radius:50%; cursor:grab; position:relative; flex:none; margin-bottom:-4px; } #tips:active { cursor:grabbing; } #tips.pop { animation:pop .34s var(--spring); } #wreath { width:56px; height:56px; display:block; pointer-events:none; transition:transform .16s var(--out); } #tips:active #wreath { transform:scale(.94); }
+#roll { display:none; position:absolute; inset:2px; overflow:hidden; } #roll canvas { height:56px; display:block; will-change:transform; } .rolls #roll { display:block; } .rolls #wreath { visibility:hidden; } @keyframes roll { to { transform:translateX(-100%) } }
+/* Left alone: a few small words, and Stop while it works. */
+#short, #askme { display:none; font-size:12.5px; font-weight:560; line-height:26px; letter-spacing:.002em; white-space:nowrap; flex:none; max-width:300px; overflow:hidden; text-overflow:ellipsis; animation:in .22s var(--out); }
+.tight #pill { padding:0 12px; } .tight #pill:has(#stop:not([hidden])) { padding-right:5px; } .tight :is(#form, #go, #mic, #pause, #menu, #count) { display:none!important; }
+.tight:not([data-state=ready]) #short, .tight[data-state=ready].unseen #short, .tight[data-state=ready]:not(.unseen) #askme { display:block; }
+.tight #stop { width:18px; height:18px; } .tight #stop::after { width:7px; height:7px; border-radius:2px; } .tight #stop::before { content:""; position:absolute; right:0; top:0; bottom:0; width:32px; }
+[data-size=small] :is(#note, #reply, #more, #ask, #permit, #offer, #steps) { display:none!important; }
+
+#form { flex:1 1 0; margin:0; height:46px; position:relative; }
+#text { width:100%; height:46px; font:inherit; color:var(--ink); background:none; border:0; outline:0; padding:0 4px 1px 2px; -webkit-user-select:text; user-select:text; cursor:text; caret-color:var(--leaf); }
+#text::placeholder { color:var(--soft); opacity:1; }
+/* What it is doing or hearing stands where you type, until you type. */
+#doing { position:absolute; inset:0 4px 0 2px; display:flex; align-items:center; overflow:hidden; white-space:pre; pointer-events:none; font-weight:500; } #doing span { flex:none; padding-bottom:1px; }
+#doing.long { -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent); mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent); }
+[data-state=listening] #doing { justify-content:flex-end; font-weight:450; } [data-state=listening] #doing:not(.long) { justify-content:flex-start; } [data-state=listening] #doing.long { -webkit-mask-image:linear-gradient(90deg,transparent,#000 26px); mask-image:linear-gradient(90deg,transparent,#000 26px); }
+.typed:not([data-state=listening]) #doing { display:none; } body:has(#doing:not([hidden])):not(.typed) #text::placeholder, [data-state=listening] #text { color:transparent; }
+body:has(#doing:not([hidden])):not(.typed, .waits) #text { caret-color:transparent; }
+.waits #doing { color:var(--soft); font-weight:400; }
+#doing span.new { animation:in .22s var(--out); }
+.busy #doing span { position:relative; overflow:hidden; } .busy #doing span::after { content:""; position:absolute; inset:0; background:linear-gradient(100deg,transparent 32%,color-mix(in srgb,var(--bg) 62%,transparent) 50%,transparent 68%); animation:sheen 1.7s linear infinite; will-change:transform; }
+@keyframes sheen { from { transform:translateX(-75%) } to { transform:translateX(75%) } } @keyframes in { from { opacity:0; filter:blur(3px); transform:translateY(5px) } } @keyframes pop { from { opacity:0; transform:scale(.72) } }
+
+.round { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:var(--raise); transition:transform .16s var(--out),background .15s; animation:pop .24s var(--spring); } .round:hover { background:var(--more); } .round:active { transform:scale(.92); }
+.round svg, #clear svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.900; stroke-linecap:round; stroke-linejoin:round; } .round svg circle { fill:currentColor; stroke-width:1; }
+.say { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#menu { background:none; margin-left:-4px; } #menu:hover, #menu[aria-expanded=true] { background:var(--raise); }
+#go { display:none; } .typed #go { display:grid; background:var(--ink); color:var(--bg); } .typed:not(.busy) #mic { display:none; }
+#mic.on { background:var(--leaf); color:#04120c; } #mic.on.deaf { background:var(--raise); color:var(--soft); }
+#pause .play { display:none; fill:currentColor; } #pause.on .play { display:block; } #pause.on .bars { display:none; } #pause.on { background:var(--gold); color:#2b1d00; }
+#stop { background:var(--ink); } #stop::after { content:""; width:10px; height:10px; border-radius:2.500px; background:var(--bg); } #stop:hover, .typed #go:hover { background:color-mix(in srgb,var(--ink) 88%,var(--bg)); }
+
+/* Cards that drop out of the bar. */
+#note, section { animation:drop .34s var(--spring); transform-origin:50% 0; } @keyframes drop { from { opacity:0; transform:translateY(-14px) scale(.95) } }
+#note { max-width:560px; background:#0b1210; color:#ffdf9f; border-radius:18px; padding:8px 16px 9px; font-size:14px; overflow-wrap:anywhere; box-shadow:0 0 0 .5px var(--line),0 10px 22px -8px #0007; } .own #note { color:var(--ink); }
+section { border-radius:22px; } section.glass { width:404px; padding:16px; } h2 { font-size:18px; line-height:1.3; letter-spacing:-.015em; font-weight:620; margin-bottom:4px; overflow-wrap:anywhere; } section.glass p { color:color-mix(in srgb,var(--ink) 80%,var(--bg)); overflow-wrap:anywhere; } #offer { width:460px; } #offer p + p { margin-top:8px; }
+section.glass > div { display:grid; grid-template-columns:1fr 1.500fr; gap:8px; margin-top:14px; } section.glass > div button { height:38px; border-radius:19px; font-weight:600; background:var(--raise); position:relative; overflow:hidden; transition:transform .16s var(--out),background .15s; } section.glass > div button:hover { background:var(--more); } section.glass > div button:active { transform:scale(.97); } section.glass > div button:last-child { background:var(--ink); color:var(--bg); } section.glass > div button:only-child { grid-column:1/-1; }
+/* It acts by itself when the gold has run out. */
+#ask.soon #askYes { background:#ffc85738; color:#ffe9bd; } #askYes b { font-weight:inherit; } #askYes i { display:none; } #ask.soon #askYes i { position:absolute; inset:0; display:grid; place-items:center; font-style:normal; background:var(--gold); color:#2b1d00; animation:drain var(--time,4s) linear both; } @keyframes drain { to { clip-path:inset(0 100% 0 0) } from { clip-path:inset(0) } }
+
+#reply { background:#0b1210; box-shadow:0 0 0 .5px var(--line),0 12px 26px -10px #0009; overflow:hidden; position:relative; flex:none; } #page { padding:10px 18px 13px; position:relative; }
+#you { font-size:13px; color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:3px; padding-right:28px; } #you:empty { display:none; }
+#said { max-height:min(320px,calc(var(--room) - 250px)); overflow-y:auto; -webkit-user-select:text; user-select:text; cursor:text; overflow-wrap:anywhere; } #said p { white-space:pre-wrap; } #said:empty { display:none; }
+#said p, #ruler.said { font-size:20px; line-height:1.36; font-weight:510; letter-spacing:-.012em; } #said p:not(:last-child) { color:var(--soft); font-size:15px; font-weight:400; letter-spacing:0; margin-bottom:6px; }
+[data-text=large] :is(#said p:last-child), [data-text=large] #ruler.said { font-size:26px; } [data-text=small] :is(#said p:last-child), [data-text=small] #ruler.said { font-size:16px; }
+#said s { text-decoration:none; display:none; } #said s.on { display:inline; animation:word .2s linear; } @keyframes word { from { opacity:0; filter:blur(4px) } }
+#clear { position:absolute; right:9px; top:7px; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; color:var(--soft); z-index:1; } #page:has(#said:empty) #clear { display:none; } #page:has(#said:empty) #you { padding-right:0; } #page:has(#you:empty):has(#said:empty) .tools { margin-top:0; justify-content:center; }
+#clear:hover { background:var(--raise); color:var(--ink); } #clear svg { width:15px; height:15px; }
+#next { display:flex; flex-wrap:wrap; gap:7px; margin-top:11px; } #next button { max-width:100%; overflow:hidden; text-overflow:ellipsis; animation:in .24s var(--out) both; } #next button:nth-child(2) { animation-delay:.05s; } #next button:nth-child(3) { animation-delay:.1s; } #page:has(#said:empty) #next { display:none; }
+.tools { display:flex; gap:8px; justify-content:flex-end; align-items:center; margin-top:10px; } #page .tools:not(:has(button:not([hidden]))) { display:none; }
+.quiet { height:30px; padding:0 13px; border-radius:15px; background:var(--raise); font-weight:560; font-size:13.500px; transition:background .15s,transform .16s var(--out); } .quiet:hover { background:var(--more); } .quiet:active { transform:scale(.96); }
+
+/* The steps of a longer task. The light stands at the one it is on. */
+#count { height:26px; padding:0 11px; margin-left:-8px; border-radius:13px; background:var(--raise); font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; transition:background .15s,transform .16s var(--out); animation:pop .24s var(--spring); } #count:hover, #count[aria-expanded=true] { background:var(--more); } #count:active { transform:scale(.95); }
+#steps { width:380px; padding:8px; } #list { list-style:none; margin:0; padding:0; max-height:min(330px,calc(var(--room) - 260px)); overflow-y:auto; }
+#list li { display:flex; align-items:flex-start; gap:10px; padding:7px 8px; border-radius:14px; font-size:14px; line-height:20px; color:color-mix(in srgb,var(--ink) 80%,var(--bg)); transition:background .15s,color .3s; } #list li:hover { background:var(--raise); }
+#list span { flex:0 1 auto; margin-right:auto; overflow-wrap:anywhere; } #list span b { font-weight:inherit; background:linear-gradient(currentColor,currentColor) 0 55%/0 1.5px no-repeat; transition:background-size .34s var(--out); }
+#list i { width:18px; height:18px; margin-top:1px; border-radius:50%; flex:none; display:grid; place-items:center; box-shadow:inset 0 0 0 1.5px var(--more); transition:background .3s,box-shadow .3s; } #list svg, #add svg { width:12px; height:12px; fill:none; stroke:#04120c; stroke-width:3.4; stroke-linecap:round; stroke-linejoin:round; } #list svg path { stroke-dasharray:24; stroke-dashoffset:24; transition:stroke-dashoffset .34s .08s var(--out); }
+#list [data-state=done] { color:var(--soft); } #list [data-state=done] i { background:var(--leaf); box-shadow:none; } #list [data-state=done] svg path { stroke-dashoffset:0; }
+#list [data-state=now] { color:var(--ink); font-weight:560; } #list [data-state=now] i { box-shadow:inset 0 0 0 1.5px #ffc85766; } #list [data-state=now] i::after { content:""; width:9px; height:9px; border-radius:50%; background:radial-gradient(circle at 38% 35%,#fff6de,#ffc857 55%,#e08a1e); box-shadow:0 0 9px 1px #ffc857aa; animation:breathe 1.21s ease-in-out infinite alternate; } #list [data-state=now] svg, #list [data-state=stuck] svg { display:none; } @keyframes breathe { from { transform:scale(.82); opacity:.75 } }
+#list [data-state=stuck] i { background:var(--gold); box-shadow:none; } #list [data-state=stuck] i::after { content:"!"; font:700 12px/1 -apple-system,system-ui; color:#2b1d00; }
+#list [data-state=skipped] { color:color-mix(in srgb,var(--soft) 72%,var(--bg)); } #list [data-state=skipped] span b { background-size:100% 1.5px; } #list [data-state=skipped] i { box-shadow:none; } #list [data-state=skipped] svg { display:none; } #list [data-state=skipped] i::after { content:""; width:8px; height:1.5px; border-radius:1px; background:currentColor; }
+#list button { height:22px; margin:-1px 0; padding:0 9px; border-radius:11px; background:var(--more); color:var(--ink); font-size:12px; font-weight:560; opacity:0; transition:opacity .12s,transform .16s var(--out); } #list li:hover button, #list button:focus-visible { opacity:1; } #list button:active { transform:scale(.94); }
+#add { display:flex; align-items:center; gap:10px; margin:2px 0 0; padding:0 8px; height:36px; border-radius:14px; background:transparent; } #add svg { width:18px; height:18px; padding:1px; stroke:var(--soft); stroke-width:2; flex:none; } #addText { flex:1; height:36px; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; outline:0; padding:0; -webkit-user-select:text; user-select:text; cursor:text; caret-color:var(--leaf); } #addText::placeholder { color:var(--soft); opacity:1; } #add:focus-within { background:var(--raise); }
+
+/* Settings: read more than pressed, so they stand on a solid ground. */
+#more { width:580px; background:#0c1411; box-shadow:0 0 0 .5px var(--line),0 12px 26px -10px #0009; padding:16px 18px; max-height:calc(var(--room) - 126px); overflow-y:auto; } .menu :is(#reply, #steps) { display:none!important; }
+.combo { padding:0 13px; line-height:30px; font-weight:560; font-size:13.5px; border-radius:15px; box-shadow:inset 0 0 0 1px var(--more); }
+.set { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:34px; margin:0 0 8px; font-size:14px; } .set.top { align-items:flex-start; } .set.top label { padding-top:7px; }
+.set input[type=checkbox] { appearance:none; -webkit-appearance:none; width:40px; height:24px; border-radius:12px; background:var(--more); margin:0; position:relative; flex:none; transition:background .2s; } .set input[type=checkbox]::before { content:""; position:absolute; left:2px; top:2px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0006; transition:transform .24s var(--spring); } .set input[type=checkbox]:checked { background:var(--leaf); } .set input[type=checkbox]:checked::before { transform:translateX(16px); } .own .set input[type=checkbox]:checked { background:var(--soft); }
+.pick { display:flex; background:var(--raise); border-radius:17px; padding:3px; } .pick button { color:var(--soft); font-size:13.500px; font-weight:560; height:28px; padding:0 13px; border-radius:14px; transition:color .15s; } .pick button:hover { color:var(--ink); } .pick button[aria-checked=true] { background:var(--ink); color:var(--bg); }
+textarea { width:330px; resize:none; font:inherit; font-size:14px; color:var(--ink); background:var(--raise); border:0; border-radius:13px; padding:7px 12px; -webkit-user-select:text; user-select:text; cursor:text; } textarea::placeholder { color:var(--soft); }
+#usage { font-size:13px; color:var(--soft); }
+#chrome { background:var(--raise); border-radius:14px; padding:10px 13px 11px; margin:0 0 10px; font-size:14px; } #chrome ol { margin:6px 0 0; padding-left:20px; color:var(--soft); } #chrome b { color:var(--ink); font-weight:600; -webkit-user-select:text; user-select:text; } #chrome .tools:not(:has(button:not([hidden]))) { display:none; }
+#log { max-height:200px; overflow-y:auto; margin-top:10px; display:grid; gap:5px; font-size:14px; -webkit-user-select:text; user-select:text; } #log .step, #log .note { color:var(--soft); } #log .user { font-weight:600; color:var(--leaf); } .own #log .user { color:var(--ink); }
+#keys { flex:1; color:var(--soft); font-size:13px; }
+
+/* The light, when it leaves the wreath to write. */
+#pen { position:fixed; left:-7px; top:-7px; width:14px; height:14px; border-radius:50%; background:radial-gradient(circle at 38% 35%,#fff6de,#ffc857 55%,#e08a1e); box-shadow:0 0 0 1.500px #fff,0 0 14px 2px #ffc85788,0 3px 7px #0007; opacity:0; pointer-events:none; transition:opacity .12s; z-index:9; } #pen.on { opacity:1; }
+#ruler { position:fixed; left:0; top:-200px; white-space:pre; visibility:hidden; font-weight:500; pointer-events:none; }
+
+/* Colours the person asked for: everything else follows from those two. */
+.own { --raise:color-mix(in srgb,var(--ink) 14%,var(--bg)); --more:color-mix(in srgb,var(--ink) 24%,var(--bg)); --line:color-mix(in srgb,var(--ink) 30%,var(--bg)); --soft:color-mix(in srgb,var(--ink) 74%,var(--bg)); --leaf:var(--ink); } .own #mic.on { color:var(--bg); }
+::-webkit-scrollbar { width:8px; } ::-webkit-scrollbar-thumb { background:var(--more); border-radius:4px; border:2px solid transparent; background-clip:content-box; }
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; } .busy #doing span::after { display:none; } #ask.soon #askYes i { animation-duration:var(--time,4s)!important; } }

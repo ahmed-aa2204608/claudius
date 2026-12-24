@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudius</title><link rel="stylesheet" href="/bar.css">
+</head>
+<body data-state="connecting" data-size="open">
+<main id="bar">
+  <button id="tips" class="glass" title="Shrink or open. Drag to move." aria-label="Shrink or open Claudius"><canvas id="wreath"></canvas><span id="roll"><canvas></canvas></span></button>
+  <div id="pill" class="glass">
+    <span id="askme" aria-hidden="true">Ask Claudius</span><span id="short" role="status">Starting</span>
+    <button id="count" title="Show the steps" aria-expanded="false" aria-controls="steps" hidden></button>
+    <form id="form"><input id="text" dir="auto" autocomplete="off" spellcheck="true" aria-label="Tell Claudius what to do" placeholder="Tell it what to do"><p id="doing" hidden><span dir="auto"></span></p></form>
+    <button id="go" form="form" class="round" title="Send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    <button id="mic" class="round" title="Microphone on or off" aria-label="Microphone on or off"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
+    <button id="pause" class="round" title="Pause or resume" hidden><span class="say">Pause</span><svg viewBox="0 0 24 24"><path class="bars" d="M9 6.500v11M15 6.500v11"/><path class="play" d="M9 6.500v11l8.500-5.500z"/></svg></button>
+    <button id="stop" class="round" title="Stop" hidden><span class="say">Stop</span></button>
+    <button id="menu" class="round" title="Settings and history" aria-label="Settings and history" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.500" cy="12" r="1"/></svg></button>
+  </div>
+  <p id="note" role="status" hidden></p>
+  <section id="ask" class="glass" role="alertdialog" aria-labelledby="askTitle" aria-describedby="askDetail" hidden>
+    <h2 id="askTitle"></h2><p id="askDetail"></p>
+    <div><button id="askNo" class="quiet">No</button><button id="askYes"><b>Yes</b><i aria-hidden="true"></i></button></div>
+  </section>
+  <section id="offer" class="glass" role="region" aria-labelledby="offerTitle" hidden>
+    <h2 id="offerTitle">Stop asking me for permission?</h2>
+    <p>With full access, Claudius uses any app, website or file without asking first. Before a step it recognises as sending, posting, paying or deleting, it counts down 4 seconds so you can stop it.</p>
+    <p>The risk: if it misunderstands you, or a web page tricks it, it can act in your name before you notice. Password apps, banks, Terminal, Claude and System Settings stay off limits. You can change this any time under the three dots.</p>
+    <div><button id="offerNo" class="quiet">Keep asking</button><button id="offerYes">Full access</button></div>
+  </section>
+  <section id="permit" class="glass" hidden>
+    <h2>macOS needs your permission first</h2>
+    <p>Claudius works through a helper called Cua Driver. Allow it under Accessibility so it can press buttons and type, and under Screen Recording so it can see. <span id="permitLeft"></span></p>
+    <div><button id="permitGo">Ask macOS</button></div>
+  </section>
+  <section id="steps" class="glass" aria-label="Steps" hidden>
+    <ol id="list"></ol>
+    <form id="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><input id="addText" dir="auto" autocomplete="off" maxlength="200" aria-label="Add a step" placeholder="Add a step"></form>
+  </section>
+  <section id="reply" hidden><div id="page">
+    <button id="clear" title="Clear text" aria-label="Clear text"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    <p id="you" dir="auto"></p>
+    <div id="said" aria-live="polite"></div>
+    <div id="next" role="group" aria-label="Suggested next steps" hidden></div>
+    <div class="tools"><button id="wipe" class="quiet" hidden>Clear drawings</button></div>
+  </div></section>
+  <section id="more" hidden>
+    <div class="set"><span id="speedName">Working speed</span><div class="pick" id="speed" role="radiogroup" aria-labelledby="speedName"><button value="calm">Easy to follow</button><button value="medium">Medium</button><button value="fast">Fast</button></div></div>
+    <div class="set"><span id="modelName">Claude model</span><div class="pick" id="model" role="radiogroup" aria-labelledby="modelName"><button value="quick">Quickest</button><button value="balanced">Balanced</button><button value="careful">Most careful</button></div></div>
+    <div class="set"><label for="full">Full access, without asking</label><input type="checkbox" id="full"></div>
+    <div class="set"><label for="own">Use my own Chrome, where I am signed in</label><input type="checkbox" id="own"></div>
+    <div id="chrome" hidden><p id="chromeText" role="status"></p><ol id="chromeSteps" hidden><li>Copy this address and open it in Chrome: <b>chrome://inspect/#remote-debugging</b></li><li>Tick “Allow remote debugging for this browser instance”.</li><li>Press Allow when Chrome asks. It asks again each time Claudius connects.</li></ol><div class="tools"><button id="copy" class="quiet">Copy address</button><button id="retry" class="quiet">Try again</button></div></div>
+    <div class="set"><label for="show">Show me where it clicks</label><input type="checkbox" id="show"></div>
+    <div class="set"><label for="suggest">Suggest next steps after an answer</label><input type="checkbox" id="suggest"></div>
+    <div class="set"><label for="open">Keep the microphone open while the bar is showing</label><input type="checkbox" id="open"></div>
+    <div class="set"><span id="patienceName">When I pause while talking</span><div class="pick" id="patience" role="radiogroup" aria-labelledby="patienceName"><button value="short">Send quickly</button><button value="normal">Wait a little</button><button value="long">Wait longer</button></div></div>
+    <div class="set" id="talkRow" hidden><span>Talk while you hold</span><b class="combo">⌃⌘</b></div>
+    <div class="set" id="hotRow" hidden><span>Show or hide the bar</span><button id="hot" class="quiet"></button></div>
+    <div class="set top"><label for="rules">Always follow these, and what I asked to remember</label><textarea id="rules" dir="auto" rows="2" maxlength="2000" placeholder="For example: answer in Arabic"></textarea></div>
+    <p id="usage" hidden></p>
+    <div id="log" aria-label="Conversation"></div>
+    <div class="tools"><span id="keys"></span><button id="plain" class="quiet" hidden>Reset colours</button><button id="again" class="quiet" hidden>Start again</button><button id="quit" class="quiet">Quit Claudius</button></div>
+  </section>
+</main>
+<div id="pen" aria-hidden="true"></div><span id="ruler" aria-hidden="true"></span>
+<script src="/bar.js" type="module"></script>
+</body>
+</html>
