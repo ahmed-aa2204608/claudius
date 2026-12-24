@@ -8,6 +8,9 @@ export class Numbers {
   #next = 1
   #known = new Map()          // identity -> number
 
+  // Was this number ever given out? One that never was is a slip, not a control that went away.
+  had(n) { return Number.isInteger(n) && n > 0 && n < this.#next }
+
   assign(elements) {
     const byIndex = new Map(elements.map(e => [e.element_index, e]))
     const base = e => [e.role, e.subrole, norm(e.label ?? e.title), e.automation_id].join('|')

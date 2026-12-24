@@ -1,5 +1,5 @@
 /* Claudius's bar: the wreath, and under it one glass capsule. Left alone, the capsule
-   is only a few small words. Cards drop out of it. Everything outside the shapes is clear, and clicks go through. */
+   is only a few small words, or gone if there is nothing to say. Cards drop out of it. Everything outside the shapes is clear, and clicks go through. */
 :root { --ink:#f4f7f5; --bg:#0d1512; --soft:#a7b5ae; --raise:#ffffff1c; --more:#ffffff30; --line:#ffffff26; --leaf:#3fbf8f; --gold:#ffc857; --stop:#ff6a55; --out:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.3,1.42,.5,1); --room:820px; color-scheme:dark; }
 * { box-sizing:border-box; min-width:0; }
 [hidden] { display:none!important; }
@@ -20,6 +20,10 @@ body:not(.own) #pill { --soft:#b9c5bf; }
 #pill { height:46px; width:46px; border-radius:23px; display:flex; align-items:center; gap:6px; padding:0 8px 0 16px; overflow:hidden; flex:none; position:relative; }
 #tips { width:60px; height:60px; padding:2px; border-radius:50%; cursor:grab; position:relative; flex:none; margin-bottom:-4px; } #tips:active { cursor:grabbing; } #tips.pop { animation:pop .34s var(--spring); } #wreath { width:56px; height:56px; display:block; pointer-events:none; transition:transform .16s var(--out); } #tips:active #wreath { transform:scale(.94); }
 #roll { display:none; position:absolute; inset:2px; overflow:hidden; } #roll canvas { height:56px; display:block; will-change:transform; } .rolls #roll { display:block; } .rolls #wreath { visibility:hidden; } @keyframes roll { to { transform:translateX(-100%) } }
+/* At rest the pointer leans on the wreath. It slips into the light when there is work, and comes back out of it. */
+#leaf { position:absolute; left:20px; top:32px; width:32px; height:40px; overflow:visible; pointer-events:none; transform-origin:50% 10%; transform:translate(-6px,-6px) rotate(-.6rad) scale(.15); opacity:0; filter:drop-shadow(0 2.5px 3px #040e0a99); transition:transform .22s var(--out),opacity .14s; }
+body:is([data-state=ready],[data-state=stopped]):not(.out) #leaf { transform:rotate(-.6rad); opacity:1; transition:transform .42s var(--spring),opacity .12s; } body:is([data-state=ready],[data-state=stopped]):not(.out) #tips:hover #leaf { transform:rotate(-.42rad) translateY(-1px); }
+#pill { transition:opacity .16s,transform .24s var(--out),margin .24s var(--out); } .alone #pill { opacity:0; transform:translateY(-16px) scale(.7); margin-bottom:-36px; pointer-events:none; }
 /* Left alone: a few small words, and Stop while it works. */
 #short, #askme { display:none; font-size:12.5px; font-weight:560; line-height:26px; letter-spacing:.002em; white-space:nowrap; flex:none; max-width:300px; overflow:hidden; text-overflow:ellipsis; animation:in .22s var(--out); }
 .tight #pill { padding:0 12px; } .tight #pill:has(#stop:not([hidden])) { padding-right:5px; } .tight :is(#form, #go, #mic, #pause, #menu, #count) { display:none!important; }

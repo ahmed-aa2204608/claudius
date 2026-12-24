@@ -26,7 +26,8 @@ function show() {
   document.body.dataset.size = small && !byKey ? 'small' : 'open'; document.body.classList.toggle('tight', (small && !byKey || calm) && !hearing); document.body.classList.toggle('unseen', unseen)
   if (away && !busy && voice !== 'off') quiet()            // out of sight and nothing to do: the microphone goes off too
   $('short').textContent = asking ? asking.ms ? 'About to act' : 'Needs your answer' : unseen ? 'Replied' : state === 'working' ? [parts.all > 1 && `${parts.done} of ${parts.all}`, using ?? 'Working'].filter(Boolean).join(' · ') : labels[state]
-  $('askme').textContent = voice === 'open' ? loud ? 'Say “Claudius” first' : 'Listening' : !$('reply').hidden && $('said').children.length ? 'Done' : 'Ask Claudius'
+  $('askme').textContent = voice === 'open' ? loud ? 'Say “Claudius” first' : 'Listening' : !$('reply').hidden && $('said').children.length ? 'Done' : ''
+  document.body.classList.toggle('alone', document.body.classList.contains('tight') && state === 'ready' && !asking && !unseen && !$('askme').textContent)        // nothing to say: only the wreath, with the pointer leaning on it
   const doing = byKey ? spoken || 'Listening. Let go to send.' : hearing ? heard : asking ? $('short').textContent : state === 'paused' ? 'Paused. Resume, or tell it something new.'
     : state === 'working' ? [using && `Working in ${using}`, step].filter(Boolean).join(' · ') || 'Thinking' : state === 'closed' ? 'Claudius is closed.'
     : voice === 'open' ? loud ? 'Something is playing sound. Say “Claudius” first, then what you want.' : `${state === 'stopped' ? 'Stopped. ' : ''}Listening. Just talk.` : state === 'stopped' ? 'Stopped. Tell it what to do next.'

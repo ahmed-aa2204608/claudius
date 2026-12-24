@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), test = process.argv.i
 const out = path.resolve(process.argv.slice(2).find(a => !a.startsWith('--')) ?? here), app = path.join(out, test ? 'Claudius Test.app' : 'Claudius.app'), inside = path.join(app, 'Contents')
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] }), id = test ? 'local.claudius.test' : 'local.claudius.app'
 const value = v => typeof v === 'string' ? `<string>${v}</string>` : v === true ? '<true/>' : `<dict>${Object.entries(v).map(([k, x]) => `<key>${k}</key>${value(x)}`).join('')}</dict>`
-const info = { CFBundleIdentifier: id, CFBundleName: 'Claudius', CFBundleDisplayName: 'Claudius', CFBundleExecutable: 'Claudius', CFBundleIconFile: 'Claudius', CFBundlePackageType: 'APPL', CFBundleShortVersionString: '0.13.0', CFBundleVersion: '12',
+const info = { CFBundleIdentifier: id, CFBundleName: 'Claudius', CFBundleDisplayName: 'Claudius', CFBundleExecutable: 'Claudius', CFBundleIconFile: 'Claudius', CFBundlePackageType: 'APPL', CFBundleShortVersionString: '0.15.0', CFBundleVersion: '14',
   LSMinimumSystemVersion: '14.0', LSApplicationCategoryType: 'public.app-category.productivity', NSHighResolutionCapable: true, NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
   NSMicrophoneUsageDescription: 'Claudius listens only while its microphone button is on, to turn what you say into a request.', NSSpeechRecognitionUsageDescription: 'Claudius turns what you say into text. It uses this Mac’s own recognition when your language supports it.' }
 

@@ -19,13 +19,19 @@ export function blockedReason(app) {
 }
 
 const RISKY = /\b(send|reply all|submit|post|publish|share|tweet|pay|buy|purchase|check ?out|place order|order now|book now|subscribe|donate|transfer|delete|erase|remove|trash|empty|discard|don['’]?t save|revert|overwrite|replace|reset|format|uninstall|install|sign|agree|accept|authori[sz]e|allow|grant|unsubscribe|leave|block|quit|shut ?down|restart|log ?out|sign ?out)\b/i
-const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex/i
+const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex/i
 const MODS = { command: 'cmd', control: 'ctrl', option: 'alt' }
 const chord = keys => keys.map(k => MODS[k.toLowerCase()] ?? k.toLowerCase())
 
+// Apps in which Return sends something to someone.
+export const messages = app => MESSAGING.test(`${app.bundle_id ?? ''} ${app.name ?? ''}`)
+
+// Names that only nearly match are never enough for one of these.
+export const risky = label => RISKY.test(label ?? '')
+
 // Returns a short description of what needs the user's yes, or null.
 export function needsYes(step, label, app, view = { text: '', dialog: false }) {
-  const messaging = MESSAGING.test(`${app.bundle_id ?? ''} ${app.name ?? ''}`)
+  const messaging = messages(app)
   if (step.risky) return step.risky
   if (step.do === 'click' && RISKY.test(label ?? '')) return `Press “${label}”`
   // A plain OK can mean anything, so read what is around it.

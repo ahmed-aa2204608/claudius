@@ -22,7 +22,7 @@ const screenDriver = practice ? null : new ScreenDriver()
 if (screenDriver) try { await screenDriver.start() } catch (e) { console.error(e.message); screenDriver.close(); process.exit(1) }
 const settings = new Settings(), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
 const free = () => settings.now.access === 'full'
-const app = new Claudius({ free, driver: desk ?? (ask => new Reach({ driver: screenDriver, ask, ownPort: port, draws: () => canDraw.size > 0, shows: () => settings.now.show, speed: () => settings.now.speed, free, ...(process.env.CLAUDIUS_FRESH && { profile: null }) })), model: process.env.CLAUDIUS_MODEL ?? MODELS[settings.now.model], effort: 'low', extras: [settings], instructions: settings.now.instructions, suggest: settings.now.suggest })
+const app = new Claudius({ free, driver: desk ?? (ask => new Reach({ driver: screenDriver, ask, ownPort: port, draws: () => canDraw.size > 0, shows: () => settings.now.show, speed: () => settings.now.speed, free, ...(process.env.CLAUDIUS_FRESH ? { profile: null } : { helper: async () => { const d = new ScreenDriver(); await d.start(); return d } }) })), model: process.env.CLAUDIUS_MODEL ?? MODELS[settings.now.model], effort: 'low', extras: [settings], instructions: settings.now.instructions, suggest: settings.now.suggest })
 app.hands.gap = () => settings.gap
 const diary = new Diary(process.env.CLAUDIUS_DIARY); diary.note('started', practice ? 'practice' : '')
 const history = []
@@ -260,8 +260,9 @@ const server = http.createServer(async (req, res) => {
     // What is being said right now. “No, wait” holds everything at once; the rest of the sentence says what to do instead.
     let b = {}; try { b = JSON.parse(body) } catch {}
     // The key is down: everything stands still until it is let go. The time limit is only for the case that this never arrives.
-    if (b.held === true) { ++heardNo; clearTimeout(soon); soon = soonFor = null; clearTimeout(holding); app.hold(); holding = setTimeout(() => app.letGo(), 150000); return res.writeHead(204).end() }
+    if (b.held === true) { if (state !== 'working') app.driver.wake?.(); ++heardNo; clearTimeout(soon); soon = soonFor = null; clearTimeout(holding); app.hold(); holding = setTimeout(() => app.letGo(), 150000); return res.writeHead(204).end() }
     const text = String(b.text ?? ''), loud = b.loud === true, mineNo = ++heardNo; clearTimeout(holding)
+    if (text && state !== 'working') app.driver.wake?.(text)
     if (!text) { app.letGo(); clearTimeout(soon); soon = soonFor = null }
     else {
       const name = loud ? called(text) : named(text), mine = loud && !!await app.driver.sounding?.()

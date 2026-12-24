@@ -28,11 +28,12 @@ export class Goals extends EventEmitter {
     return [...next, ...this.parts.filter(p => p.added && !next.some(n => same(n.text) === same(p.text)))]
   }
   // The user changes the list by hand: crosses out a step, puts one back, or adds one. Gives what Claude is told, and
-  // whether it has to stop what it is doing at this moment. Null if there is nothing to change.
+  // whether it has to read that before it does anything else: always when a step goes, because Claude may have asked for several
+  // steps at once already. Null if there is nothing to change.
   change({ skip, back, add }) {
     const n = Number(skip ?? back), p = this.parts[n - 1], text = typeof add === 'string' ? add.replace(/\s+/g, ' ').trim().slice(0, 200) : ''; let tell, atOnce = false
     if (text) { if (!this.parts.length || this.parts.length >= 40) return null; this.parts.push({ text, state: 'open', added: true }); tell = `the user added part ${this.parts.length} to the list: “${text}”. Do it as well, and mark it done like the others.` }
-    else if (skip !== undefined && p?.state === 'open') { atOnce = this.parts.findIndex(o => o.state === 'open') === n - 1; p.state = 'skipped'; tell = `the user crossed out part ${n}, “${p.text}”. Leave it out from now on, without undoing anything.${this.#open().length ? ' Carry on with the parts that are still open.' : ' Nothing else is open, so finish here.'}` }
+    else if (skip !== undefined && p?.state === 'open') { atOnce = true; p.state = 'skipped'; tell = `the user crossed out part ${n}, “${p.text}”. Leave it out from now on, without undoing anything.${this.#open().length ? ' Carry on with the parts that are still open.' : ' Nothing else is open, so finish here.'}` }
     else if (back !== undefined && p?.state === 'skipped') { p.state = 'open'; tell = `the user put part ${n} back on the list: “${p.text}”. Do it after all.` }
     else return null
     this.fresh(); this.emit('change', this.view); return { tell, atOnce }

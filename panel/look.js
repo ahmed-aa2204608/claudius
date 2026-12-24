@@ -26,7 +26,8 @@ new ResizeObserver(() => { bh.go($('page').offsetHeight); wake(450) }).observe($
 export function mood(m) { clearTimeout(shut); if (m === 'stopped') { m = 'closed'; shut = setTimeout(() => mood('rest'), 900) } if (m !== wreath.mood) { wreath.set(m); wake(900) } }
 export function progress(done, all) { const key = `${done}/${all}`; if (key !== wreath.key) { wreath.key = key; wreath.progress(done, all); wake(900) } }
 export function voice(v) { level.go(clamp(v)); wake(300) }
-export function away(on) { work = on; if (on && pen) home(true); wreath.away.go(on || pen ? 1 : 0); wake(400) }        // the light is out on the screen
+const gone = on => { wreath.away.go(on ? 1 : 0); body.classList.toggle('out', !!on) }        // the light is away, and with it the pointer that leans on the wreath
+export function away(on) { work = on; if (on && pen) home(true); gone(on || pen); wake(400) }        // the light is out on the screen
 
 // ---- the light writes. The place of the text is fixed first, so that nothing jumps while you read.
 const cost = s => 0.034 + 0.004 * s.length + (/[.,:!?؟،]\s*$/.test(s) ? 0.06 : 0)
@@ -37,7 +38,7 @@ export function write(p, text, last) {
   const line = Math.max(...text.split('\n').slice(0, 40).map(l => ruler(l, 'said'))) + 38, you = $('you').textContent ? Math.min(ruler($('you').textContent), 420) + 52 : 0; page(clamp(Math.max(line, you), 150, 560))
   if (still.matches || body.dataset.size === 'small' || body.classList.contains('menu')) return end(j)
   if (last) setTimeout(() => { if (jobs.includes(j)) end(j) }, 2600)        // also when this window is not being drawn
-  if (!pen && !work && !j.shown) { const n = nest(); pen = { t: 0 }; x.jump(n.x); y.jump(n.y); $('pen').classList.add('on'); wreath.away.go(1); j.credit = -0.12 }
+  if (!pen && !work && !j.shown) { const n = nest(); pen = { t: 0 }; x.jump(n.x); y.jump(n.y); $('pen').classList.add('on'); gone(true); j.credit = -0.12 }
   wake(100)
 }
 const page = w => { const n = Math.max(w, parseFloat($('page').style.width) || 0); if ($('page').style.width !== n + 'px') $('page').style.width = n + 'px'; bw.go(n); if (still.matches) bw.jump(n) }
@@ -50,7 +51,7 @@ export function after(f) { later = f; if (!jobs.length) done() }        // once 
 function done() { const f = later; later = null; f?.() }
 function end(j) { j.p.textContent = j.text; jobs = jobs.filter(o => o !== j); if (j.last !== false || !jobs.length) home(); if (!jobs.length) done() }
 export function settle() { for (const j of jobs) j.p.textContent = j.text; jobs = []; home(); done() }
-function home(now) { if (!pen) return; if (now || !$('pill').offsetParent || still.matches) { pen = null; $('pen').classList.remove('on'); wreath.away.go(work ? 1 : 0) } else pen.back = 0; wake(400) }
+function home(now) { if (!pen) return; if (now || !$('pill').offsetParent || still.matches) { pen = null; $('pen').classList.remove('on'); gone(work) } else pen.back = 0; wake(400) }
 function writing(dt) {
   const j = jobs[0]; if (pen) pen.t += dt; if (!j) return
   const left = j.all.slice(j.shown).reduce((n, s) => n + cost(s.textContent), 0), box = $('said'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60; j.credit += dt * Math.max(1, left / 0.9)
@@ -90,7 +91,7 @@ function paint(dt) { wreath.step(clamp(dt, 0, 0.05), level.at); g.setTransform(p
 // Tells the Mac app where the shapes are: glass goes behind them, and only they take clicks.
 function shapes() {
   if (!shell) return
-  const own = body.classList.contains('own'), all = [...$('bar').children].filter(e => e.offsetParent), at = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }, low = all.at(-1)
-  const m = { do: 'shape', glass: all.filter(e => e.classList.contains('glass') && !own).map(e => [...at(e), e.id === 'pill' ? Math.round(tall.at * 5) / 10 : e.id === 'tips' ? 30 : 22, +getComputedStyle(e).opacity]), solid: all.map(at), w: Math.round(Math.max(wide.to, ...all.filter(e => e.id !== 'pill').map(e => e.id === 'reply' ? bw.to : e.offsetWidth))), h: Math.round(low.id === 'reply' ? low.offsetTop + bh.to - 30 : low.offsetTop + (low.id === 'pill' ? tall.to : low.offsetHeight) - 30) }
+  const own = body.classList.contains('own'), all = [...$('bar').children].filter(e => e.offsetParent && (e.id !== 'pill' || !body.classList.contains('alone'))), fading = $('pill').offsetParent && body.classList.contains('alone') && +getComputedStyle($('pill')).opacity > 0.02 ? [$('pill')] : [], at = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }, low = all.at(-1)
+  const m = { do: 'shape', glass: [...all, ...fading].filter(e => e.classList.contains('glass') && !own).map(e => [...at(e), e.id === 'pill' ? Math.round(tall.at * 5) / 10 : e.id === 'tips' ? 30 : 22, +getComputedStyle(e).opacity]), solid: all.map(at), w: Math.round(Math.max(all.some(e => e.id === 'pill') ? wide.to : 0, ...all.filter(e => e.id !== 'pill').map(e => e.id === 'reply' ? bw.to : e.offsetWidth))), h: Math.round(low.id === 'reply' ? low.offsetTop + bh.to - 30 : low.offsetTop + (low.id === 'pill' ? tall.to : low.offsetHeight) - 30) }
   const s = JSON.stringify(m); if (s !== told) { told = s; shell.postMessage(m) }
 }

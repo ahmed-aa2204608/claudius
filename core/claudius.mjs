@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { asks, offered, sentence, unsure } from './closing.mjs'
+import { asks, offered, opens, sentence, unsure } from './closing.mjs'
 import { Early } from './early.mjs'
 import { Goals } from './goals.mjs'
 import { Hands } from './hands.mjs'
@@ -106,7 +106,7 @@ export class Claudius extends EventEmitter {
         const result = await (job ? job.result : this.#do(name, args)); this.emit('took', { name, ms: Date.now() - t0, waited, ahead })
         if (/act$|^open_app$|^web_open$|^draw$/.test(name)) this.owed = { ok: !result?.error && (!result?.status || result.status === 'done'), text: sentence(args.closing) }
         if (left && typeof result === 'object') result.earlier = left
-        if (sentence(args.closing) && result && typeof result === 'object') this.#close(sentence(args.closing), result, epoch)
+        if (sentence(args.closing) && result && typeof result === 'object') this.#close(sentence(args.closing), result, epoch, name, args)
         reply({ result })
       } catch (e) { reply({ error: e.message }) } finally { this.early.busy(-1) }
     })
@@ -124,9 +124,9 @@ export class Claudius extends EventEmitter {
     return o.ok ? (/^[-–—\s]*$/.test(o.text) ? 'Done.' : o.text.slice(0, 900)) : 'The last step did not work.'
   }
   // Shows the last sentence of the task now, if nothing speaks against it.
-  #close(text, result, epoch) {
+  #close(text, result, epoch, name, args) {
     if (!text || /^[-–—\s]*$/.test(text)) return
-    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : unsure(result, { asked: this.asked, open: this.goals.open, wants: this.wants })
+    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : unsure(result, { asked: this.asked && !(this.free() && result.sent), open: this.goals.open, wants: this.wants, text, name, args, only: this.only })
     if (why) { result.closing = `Not shown, because ${why}. Read the result, then go on or tell the user yourself.`; return }
     result.shown = 'The user has just read your closing sentence. If the result is as it should be, answer with only a dash: -' + (this.suggest ? ' Then the line with ».' : '')
     this.owed = null; this.closed = true; this.emit('closing', text.slice(0, 900))
@@ -160,7 +160,8 @@ export class Claudius extends EventEmitter {
   tell(text, { heard = false, held = false, did = '', seen = null } = {}) {
     const busy = this.session.busy, steering = busy && !this.closed; this.halted = this.held = this.closed = false; if (!steering) this.owed = null      // after the closing sentence, new words are a new task
     if (steering) this.goals.fresh(); else { this.goals.clear(); this.driver.begin?.() }
-    this.wants = asks(text) || (steering && this.wants)
+    if (!steering) this.driver.wake?.(text)?.catch?.(() => {})
+    this.wants = asks(text) || (steering && this.wants); this.only = !steering && opens(text)
     if (heard) text = `(spoken${held ? ' to you' : ''}) ${text}`
     if (steering && !did) text += '\n(From Claudius: said while you work on the task. If it can be read as a change to what they want, it is one, not a remark about the screen.)'
     if (did) text += `\n(From Claudius: done already. ${did} Do not do it again.)`
@@ -171,7 +172,7 @@ export class Claudius extends EventEmitter {
     this.hands.resume()        // speaking to it also wakes it up
     return { id, steering }
   }
-  // The user changed the list of steps by hand. Only crossing out the step it is on stops what it is doing.
+  // The user changed the list of steps by hand. After a step is crossed out, nothing more is done until Claude knows it.
   change(p) {
     if (!this.session.busy) return false
     const r = this.goals.change(p); if (!r) return false

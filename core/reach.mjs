@@ -7,6 +7,7 @@ import { Marks } from './marks.mjs'
 import { Pointer } from './pointer.mjs'
 import { Screen } from './screen.mjs'
 import { Web } from './web.mjs'
+import { Waker } from './waker.mjs'
 import { siteFor } from './words.mjs'
 
 const TABS = { name: 'chrome_tabs', description: 'Only when the user has switched on “Use my own Chrome”: list the tabs they have open, or take one of them to work in, such as “this page” or “my open tab”. The one in front comes first. For a new page use web_open, which opens a separate window of their Chrome.', inputSchema: { type: 'object', properties: { use: { type: 'integer', description: 'The number of the tab to work in.' } } } }
@@ -20,6 +21,8 @@ export class Reach extends EventEmitter {
     options = { ...options, shows, pointer: this.pointer, covered: (...a) => this.marks.covered(...a), avoid: () => this.apart.pid, titled: same => this.apart.titled(same) }
     this.chrome = new OwnChrome(options.driver); this.chrome.on('state', s => this.emit('chrome', s))
     this.screen = new Screen(options); this.apart = new Web({ ...options, driver: new ClaudiusChrome(options.driver, { lasting: options.profile !== null }) }); this.mine = new Web({ ...options, driver: this.chrome, own: true })
+    // Only with full access: otherwise the person is asked before any app is looked at.
+    if (options.helper) this.screen.waker = new Waker({ make: options.helper, may: () => !!options.free?.() })
     this.marks = new Marks({ draws: () => false, ...options, screen: this.screen, web: { spots: m => this.web.spots(m) } })
     for (const part of [this.screen, this.apart, this.mine]) for (const e of ['using', 'doing', 'raised', 'loose']) part.on(e, x => this.emit(e, x))
     this.marks.on('marks', m => this.emit('marks', m))
@@ -31,6 +34,7 @@ export class Reach extends EventEmitter {
   // In their own Chrome the person goes on using other windows. That is no reason to stop.
   async busyElsewhere() { if (!this.mine.active) return false; const p = await this.chrome.place(this.mine.tab); return !!p && !(p.front && p.showing) }
   // A new task begins: its window comes into view once. And it ends: the pointer goes away.
+  wake(text = '') { return this.screen.wake(text) }
   begin() { clearTimeout(this.leaving); for (const p of [this.screen, this.apart, this.mine]) p.fresh = true }
   // A video it was watching is paused, and its page closes unless it is needed again soon.
   finish() { this.pointer.rest(); this.emit('point', { gone: true }); this.still(); const v = this.screen.viewer; if (v.open) { clearTimeout(this.leaving); this.leaving = setTimeout(() => v.close(), 20000); this.leaving.unref() } }
@@ -91,5 +95,5 @@ export class Reach extends EventEmitter {
     return part?.call(name, args, hands) ?? { error: `Unknown tool: ${name}` }
   }
   perform(step, ctx) { return (step.web ? this[step.web] : this.screen).perform(step, ctx) }
-  async close() { this.marks.clear(); this.chrome.disconnect(); await Promise.race([this.apart.close(), new Promise(r => setTimeout(r, 2500))]); this.driver.close?.() }     // its browser first, then the driver
+  async close() { this.screen.waker?.close(); this.marks.clear(); this.chrome.disconnect(); await Promise.race([this.apart.close(), new Promise(r => setTimeout(r, 2500))]); this.driver.close?.() }     // its browser first, then the driver
 }

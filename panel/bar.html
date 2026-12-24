@@ -6,9 +6,9 @@
 </head>
 <body data-state="connecting" data-size="open">
 <main id="bar">
-  <button id="tips" class="glass" title="Shrink or open. Drag to move." aria-label="Shrink or open Claudius"><canvas id="wreath"></canvas><span id="roll"><canvas></canvas></span></button>
+  <button id="tips" class="glass" title="Shrink or open. Drag to move." aria-label="Shrink or open Claudius"><canvas id="wreath"></canvas><span id="roll"><canvas></canvas></span><svg id="leaf" viewBox="-16 -4 32 40" aria-hidden="true"><defs><path id="blade" d="M0 0C2 3.4 8.4 14.6 9.3 21.4 9.900 26.200 8.300 30 5.300 29.900 3.200 29.800 1.900 27.200 0 27.200-1.900 27.200-3.200 29.800-5.300 29.900-8.300 30-9.900 26.200-9.300 21.400-8.400 14.600-2 3.400 0 0Z"/><clipPath id="half"><use href="#blade"/></clipPath><linearGradient id="warm" gradientUnits="userSpaceOnUse" x1="-6" y1="30" x2="0" y2="2"><stop stop-color="#ffc857" stop-opacity=".75"/><stop offset=".55" stop-color="#ffc857" stop-opacity="0"/></linearGradient></defs><use href="#blade" fill="#3fbf8f" stroke="#fff" stroke-width="4.200" stroke-linejoin="round"/><g clip-path="url(#half)"><path fill="#3fbf8f" d="M-20-4h40v50h-40z"/><path fill="#0e6b4e" d="M0-4h24v50H0z"/><path fill="url(#warm)" d="M-20-4H0v50h-20z"/></g></svg></button>
   <div id="pill" class="glass">
-    <span id="askme" aria-hidden="true">Ask Claudius</span><span id="short" role="status">Starting</span>
+    <span id="askme" aria-hidden="true"></span><span id="short" role="status">Starting</span>
     <button id="count" title="Show the steps" aria-expanded="false" aria-controls="steps" hidden></button>
     <form id="form"><input id="text" dir="auto" autocomplete="off" spellcheck="true" aria-label="Tell Claudius what to do" placeholder="Tell it what to do"><p id="doing" hidden><span dir="auto"></span></p></form>
     <button id="go" form="form" class="round" title="Send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
