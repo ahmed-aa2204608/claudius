@@ -203,7 +203,7 @@ function browser(page, { windows, extra = [] } = {}) {
     if (name === 'list_windows') return { ok: true, data: { windows: all().filter(w => !a.pid || w.pid === a.pid) } }
     if (name === 'get_screen_size') return { ok: true, data: { width: 1000, height: 700 } }
     if (name === 'get_window_state' && a.include_screenshot) { pictures.push(a.window_id); page().after?.(); return { ok: true, data: {}, image: { data: shot, mimeType: 'image/jpeg' }, text: '' } }
-    if (name === 'get_window_state') { const { urls = [] } = page(); return { ok: true, data: { elements: [{ element_index: 1, role: 'AXTextField', label: 'Address and search bar', value: 'github.com' }, ...urls.map((url, i) => ({ element_index: 10 + i, parent_index: i && page().inner ? 10 : 1, role: 'AXWebArea', url }))] } } }
+    if (name === 'get_window_state') { const { urls = [] } = page(); return { ok: true, data: { elements: [{ element_index: 1, role: 'AXTextField', label: 'Address and search bar', value: page().line ?? 'github.com' }, ...urls.map((url, i) => ({ element_index: 10 + i, parent_index: i && page().inner ? 10 : 1, role: 'AXWebArea', url }))] } } }
     if (name === 'get_desktop_state') { pictures.push('screen'); return { ok: false, data: {}, text: 'no picture in this test' } }
     return { ok: true, data: {}, text: '' }
   } }
@@ -215,6 +215,7 @@ test('a browser window is not watched while a protected page is in it', async ()
   // An advert or a payment field of another site inside the page does not count, a second page beside it does.
   const inner = browser(() => ({ title: 'Shop', urls: ['https://shop.example', 'https://js.stripe.com/x'], inner: true })); assert.equal((await inner.watch()).error, undefined); const beside = browser(() => ({ title: 'Shop', urls: ['https://shop.example', 'https://mybank.com'] })); assert.match((await beside.watch()).error, /off limits/)
   const blind = browser(() => ({ title: 'Work' })); assert.match((await blind.watch()).error, /could not be checked/); assert.deepEqual(blind.pictures, [])
+  const empty = browser(() => ({ title: 'about:blank', line: 'about:blank' })); assert.equal((await empty.watch()).error, undefined); for (const page of [{ title: 'about:blank', line: 'mybank.com' }, { title: 'My accounts', line: 'about:blank' }]) { const b = browser(() => page); assert.match((await b.watch()).error, /could not be checked/); assert.deepEqual(b.pictures, []) }
 })
 test('a picture is thrown away when the browser goes to a protected page meanwhile', async () => {
   let now = { title: 'Work', urls: ['https://github.com/a'], after: () => { if (++n === 2) now = { title: 'My accounts', urls: ['https://mybank.com'] } } }, n = 0; const b = browser(() => now), r = await b.watch({ pictures: 6 })

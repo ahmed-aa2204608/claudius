@@ -222,6 +222,8 @@ export class Screen extends EventEmitter {
       // A page inside a page, such as an advert, is not what the window shows.
       const inner = e => { for (let q = byIndex.get(e.parent_index), i = 0; q && i < 60; q = byIndex.get(q.parent_index), i++) if (page(q)) return true; return false }
       const urls = all.filter(e => page(e) && !inner(e)).map(e => String(e.url ?? '')); if (urls.length && urls.every(Boolean)) return urls
+      // An empty tab has no page at all. Then the title and the browser's own address line both have to say so.
+      if (!urls.length && /^about:blank$/.test(w.title ?? '') && all.some(e => role(e.role) === 'textfield' && !e.in_web_content && e.value === 'about:blank')) return ['about:blank']
       if (Date.now() > end) return null
     }
   }
