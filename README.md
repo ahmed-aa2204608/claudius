@@ -80,3 +80,7 @@ These are quick and touch nothing. The other scripts in `test/` use real Claude,
 | `mac/` | The bar on the Mac, the shortcuts and the listening (Swift) |
 | `panel/` | What the bar shows |
 | `start.mjs` | The local service that connects them. It answers only to this computer. |
+
+## Licence
+
+[MIT](LICENSE). The screen driver is a separate program with its own MIT licence.

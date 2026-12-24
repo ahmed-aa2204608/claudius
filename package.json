@@ -2,6 +2,7 @@
   "name": "claudius",
   "version": "0.14.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A live, steerable computer helper driven by Claude Code",
   "scripts": { "start": "node start.mjs", "test": "node --test test/*.test.mjs", "test:live": "node test/live.mjs" },
