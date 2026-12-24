@@ -1,7 +1,7 @@
 // What the other parts stand on: questions of several tasks at once, no yes without anybody there, and settings of earlier versions.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,7 +10,7 @@ import { PIECES, PROMPT, instructionsFor } from '../core/prompt.mjs'
 import { Questions } from '../core/questions.mjs'
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-base-')); process.env.CLAUDIUS_HOME = path.join(home, 'home'); test.after(() => rmSync(home, { recursive: true, force: true }))
-const { Settings, connects } = await import('../core/settings.mjs'), file = path.join(home, 'home', 'settings.json')
+const { save } = await import('../core/store.mjs'), { Settings, connects } = await import('../core/settings.mjs'), file = path.join(home, 'home', 'settings.json')
 const wait = ms => new Promise(r => setTimeout(r, ms)), driver = () => Object.assign(new EventEmitter(), { tools: [], call: async () => ({}), perform: async () => ({ ok: true }) })
 const make = (o = {}) => new Claudius({ driver: driver(), free: () => true, ...o }), step = (title, more) => ({ kind: 'step', title, detail: '', ...more })
 function desk(...all) { const shown = [], ended = [], q = new Questions(x => shown.push(x.title)); for (const c of all) q.of(c, a => ended.push(a.reply)); return { q, shown, ended } }
@@ -26,7 +26,25 @@ test('two questions at once can both be answered, the main task’s first', asyn
 test('a second press on the same spot does not approve the question that came after', async () => {
   const main = make({ free: () => false }), { q } = desk(main), a = main.ask(step('A')), b = main.ask(step('B')); assert.equal(q.answer(q.first.id, 'yes'), true, 'the first one can be pressed at once'); assert.equal(await a, 'yes')
   assert.equal(q.answer(q.first.id, 'yes'), null); assert.equal(q.mine.title, 'B'); await wait(420); assert.equal(q.answer(q.first.id, 'yes'), true); assert.equal(await b, 'yes')
-  const c = main.ask(step('C')); main.ask(step('D')); q.answer(q.first.id, 'yes'); await c; assert.equal(q.answer(q.first.id, 'no'), true, 'a no always counts')
+  await wait(420); const c = main.ask(step('C')); main.ask(step('D')); q.answer(q.first.id, 'yes'); await c; assert.equal(q.answer(q.first.id, 'no'), true, 'a no always counts')
+})
+test('a late second press does not approve the next step of the same task either', async () => {
+  const main = make({ free: () => false }), { q } = desk(main), a = main.ask(step('A')); assert.equal(q.answer(q.first.id, 'yes'), true); assert.equal(await a, 'yes'); assert.equal(q.first, null); await wait(60)
+  const b = main.ask(step('B')); assert.equal(q.answer(q.first.id, 'yes'), null, 'nothing stood there for a moment in between'); await wait(420); assert.equal(q.answer(q.first.id, 'yes'), true); await b
+  await wait(420); main.ask(step('C')); assert.equal(q.answer(q.first.id, 'yes'), true, 'long after the last one, it can be pressed at once')
+})
+test('a yes in words counts only for a question that stood there when it was begun', async () => {
+  const main = make({ free: () => false }), { q } = desk(main); assert.equal(q.stood(Date.now()), false); main.ask(step('A')); await wait(50); const begun = Date.now(); assert.equal(q.stood(begun), true)
+  main.ask(step('B')); q.answer(q.first.id, 'no'); assert.equal(q.mine.title, 'B'); assert.equal(q.stood(begun - 1), false, 'it was meant for A'); await wait(20); assert.equal(q.stood(Date.now()), true)
+  const helper = make({ job: 'j1', attended: false }), other = desk(helper); helper.ask(step('C')); assert.equal(other.q.stood(Date.now() + 1000), false)
+})
+test('a countdown does not run while no bar could show it', async () => {
+  let bar = false, r = null; const main = make({ seen: () => bar }); desk(main); main.ask(step('Send it?')).then(x => { r = x }); await wait(5000); assert.equal(r, null)
+  bar = true; await wait(3500); assert.equal(r, null, 'then it runs in full'); await wait(900); assert.equal(r, 'yes')
+})
+test('a helper that nobody watches asks about apps too, also with full access', async () => {
+  const helper = make({ attended: false, job: 'j1' }), { q } = desk(helper); let r = null; helper.ask({ kind: 'app', title: 'Use Notes?' }).then(x => { r = x }); await wait(20); assert.equal(r, null); q.allowApps(); await wait(20); assert.equal(r, null); assert.equal(q.answer(q.first.id, 'yes'), true); await wait(0); assert.equal(r, 'yes')
+  const main = make({ free: () => false }), two = desk(main); const a = main.ask({ kind: 'app', title: 'Use Notes?' }); two.q.allowApps(); assert.equal(await a, 'yes')
 })
 test('new words drop only the main task’s questions', async () => {
   const main = make({ free: () => false }), helper = make({ job: 'j1', attended: false }), { q } = desk(main, helper); main.session = { busy: true, say: () => 'x' }
@@ -55,6 +73,10 @@ test('settings of earlier versions still hold', () => {
   assert.equal(s.change({ own: false }), null); assert.equal(connects(s.now), false); const kept = JSON.parse(readFileSync(file, 'utf8')); assert.deepEqual([kept.browser, kept.fast, kept.own], ['theirs', false, undefined])
   s.change({ browser: 'separate', fast: true }); assert.equal(connects(s.now), false); assert.equal(new Settings().now.browser, 'separate'); assert.match(s.change({ browser: 'none' }), /browser must be/)
   s = from('{ half'); assert.deepEqual([s.now.browser, s.now.fast, s.now.listen, s.now.model, s.now.access], ['theirs', false, false, 'quick', null])
+})
+test('a settings file that is a link stays one', () => {
+  const to = path.join(home, 'synced.json'), link = path.join(home, 'link.json'); writeFileSync(to, '{}'); symlinkSync(to, link); save(link, { a: 1 }); assert.ok(lstatSync(link).isSymbolicLink()); assert.equal(JSON.parse(readFileSync(to, 'utf8')).a, 1)
+  const later = path.join(home, 'later.json'); symlinkSync('not yet.json', later); save(later, { a: 2 }); assert.ok(lstatSync(later).isSymbolicLink()); assert.equal(JSON.parse(readFileSync(path.join(home, 'not yet.json'), 'utf8')).a, 2)
 })
 test('the instructions come in pieces, each with a subject of its own', () => {
   for (const [name, text] of Object.entries(PIECES)) { assert.ok(text.trim().length > 40, name); assert.ok(PROMPT.includes(text), name); assert.equal(text, text.trim(), name) }

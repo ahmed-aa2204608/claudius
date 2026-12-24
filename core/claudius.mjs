@@ -16,10 +16,10 @@ import { LiveSession } from './session.mjs'
 
 const COUNTDOWN = 4000
 // The main task is one of these. A helper is another, with a job and a name of its own. attended: somebody sees its
-// questions at once. session: more for its Claude session, such as built-in tools or a folder to work in (see session.mjs).
+// questions at once. seen: a bar is connected that can show them. session: more for its Claude session, such as built-in tools or a folder to work in (see session.mjs).
 export class Claudius extends EventEmitter {
-  constructor({ driver, model, effort, command, extras = [], instructions = '', suggest = false, free = () => false, attended = true, job = null, name = '', prompt = PROMPT, session = {} }) {
-    super(); Object.assign(this, { attended, job, name, prompt })
+  constructor({ driver, model, effort, command, extras = [], instructions = '', suggest = false, free = () => false, attended = true, seen = () => true, job = null, name = '', prompt = PROMPT, session = {} }) {
+    super(); Object.assign(this, { attended, seen, job, name, prompt })
     this.questions = new Map()
     this.driver = typeof driver === 'function' ? driver(q => this.ask(q)) : driver
     this.hands = new Hands(this.driver)
@@ -105,7 +105,7 @@ export class Claudius extends EventEmitter {
   // waits a few seconds instead, so that the person can still stop it. That is only right while they are watching: with
   // nobody there, and for a question marked firm, such as paying, it waits for a pressed yes however long that takes.
   ask(question) {
-    const free = this.free(); if (free && question.kind === 'app' && !question.firm) return Promise.resolve('yes')
+    const free = this.free(); if (free && this.attended && question.kind === 'app' && !question.firm) return Promise.resolve('yes')
     if (question.kind === 'step') this.asked = true
     // Of steps that began early it has to be certain first that Claude really asks for them.
     if (!this.early.open) return this.#put(question, free)
@@ -116,10 +116,10 @@ export class Claudius extends EventEmitter {
       const id = randomBytes(8).toString('hex'), ms = free && this.attended && !question.firm ? COUNTDOWN : undefined
       this.questions.set(id, resolve); this.emit('ask', { id, job: this.job, name: this.name, ...question, ms })
       // The countdown waits while everything stands still, for example while the person is talking. It also waits for its
-      // turn: only one question is shown at a time, and none may run out before the person has seen it.
+      // turn: only one question is shown at a time, and none may run out before the person has seen it. Nor does it run while no bar is connected that could show it.
       if (ms) { let end = Date.now() + ms; const t = setInterval(() => {
         if (!this.questions.has(id)) return clearInterval(t)
-        if (this.questions.keys().next().value !== id) end = Date.now() + ms
+        if (this.questions.keys().next().value !== id || !this.seen()) end = Date.now() + ms
         else if (this.hands.paused) end = Math.max(end, Date.now() + 2000)
         else if (Date.now() >= end) { clearInterval(t); this.answer(id, 'yes') }
       }, 50) }

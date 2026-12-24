@@ -36,11 +36,11 @@ const screenDriver = practice ? null : new ScreenDriver()
 if (screenDriver) try { await screenDriver.start() } catch (e) { console.error(e.message); screenDriver.close(); process.exit(1) }
 const settings = new Settings(), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
 const free = () => settings.now.access === 'full'
-const app = new Claudius({ free, driver: desk ?? (ask => new Reach({ driver: screenDriver, ask, ownPort: port, draws: () => canDraw.size > 0, shows: () => settings.now.show, speed: () => settings.now.speed, free, ...(process.env.CLAUDIUS_FRESH ? { profile: null } : { helper: async () => { const d = new ScreenDriver(); await d.start(); return d } }) })), model: process.env.CLAUDIUS_MODEL ?? MODELS[settings.now.model], effort: 'low', extras: [settings], instructions: settings.now.instructions, suggest: settings.now.suggest })
+const app = new Claudius({ free, seen: () => viewers.size > 0, driver: desk ?? (ask => new Reach({ driver: screenDriver, ask, ownPort: port, draws: () => canDraw.size > 0, shows: () => settings.now.show, speed: () => settings.now.speed, free, ...(process.env.CLAUDIUS_FRESH ? { profile: null } : { helper: async () => { const d = new ScreenDriver(); await d.start(); return d } }) })), model: process.env.CLAUDIUS_MODEL ?? MODELS[settings.now.model], effort: 'low', extras: [settings], instructions: settings.now.instructions, suggest: settings.now.suggest })
 app.hands.gap = () => settings.gap
 const diary = new Diary(process.env.CLAUDIUS_DIARY); diary.note('started', practice ? 'practice' : '')
 const history = []
-let state = 'ready'
+let state = 'ready', speaking = 0        // speaking: when the person began with what they are saying now
 
 const send = (type, data = {}) => {
   const line = JSON.stringify({ type, ...data }) + '\n'
@@ -231,7 +231,7 @@ const server = http.createServer(async (req, res) => {
   for await (const c of req) { body += c; if (body.length > 20000) return res.writeHead(413).end() }
   if (url.pathname === '/tell') {
     let text = '', heard = false, loud = false, clean = false, alone = false, held = false, after = NaN, at = null, byName = false; try { const b = JSON.parse(body); at = b.at; text = String(b.text ?? '').trim(); heard = b.heard === true; loud = b.loud === true; clean = b.clean === true; held = heard && b.held === true; after = b.after } catch {}
-    clearTimeout(soon); soon = soonFor = null; let now = null
+    clearTimeout(soon); soon = soonFor = null; let now = null; const began = speaking; if (heard) speaking = 0
     if (heard) {
       const name = loud && !held ? called(text) : named(text), mine = loud && !held && await app.driver.sounding?.()
       // While other sound plays, only this counts: what is said to it by name, an order it can act on, and, when the
@@ -249,6 +249,9 @@ const server = http.createServer(async (req, res) => {
     const yes = /^(yes|yeah|yep|ok|okay|sure|go ahead|do it|allow|allow it)[.!]?$/i.test(text)
     const question = questions.mine
     if (question && yes && (question.firm || heard && !question.ms)) { app.letGo(); send('note', { text: `To say yes, press the button.${held || !heard ? '' : ' While I keep listening, a voice from somewhere else could be mistaken for yours.'}` }); return res.writeHead(204).end() }
+    // A yes counts for this question only if it stood there when the yes was begun. Another one may have made way a moment ago.
+    // Words reach us some time after they are begun, and are over only after a silence. Nobody reads and types within a second.
+    if (question && yes && !questions.stood(!heard ? Date.now() - 1000 : began ? began - (held ? 300 : 700) : Date.now() - settings.wait * 1000)) { app.letGo(); send('note', { text: `Another question came up just now. ${heard ? 'Say' : 'Type'} yes again if you mean this one.` }); return res.writeHead(204).end() }
     if (question && yes) { send('user', { text }); app.answer(question.id, 'yes'); return res.writeHead(204).end() }
     if (question && /^(no|nope|don['’]?t|do not|no thanks|don['’]?t allow( it)?)[.!]?$/i.test(text)) { send('user', { text }); app.letGo(); app.answer(question.id, 'no'); return res.writeHead(204).end() }
     const sure = !heard || held || byName        // surely meant for it
@@ -274,9 +277,10 @@ const server = http.createServer(async (req, res) => {
     // What is being said right now. “No, wait” holds everything at once; the rest of the sentence says what to do instead.
     let b = {}; try { b = JSON.parse(body) } catch {}
     // The key is down: everything stands still until it is let go. The time limit is only for the case that this never arrives.
-    if (b.held === true) { if (state !== 'working') app.driver.wake?.(); ++heardNo; clearTimeout(soon); soon = soonFor = null; clearTimeout(holding); app.hold(); holding = setTimeout(() => app.letGo(), 150000); return res.writeHead(204).end() }
+    if (b.held === true) { speaking = Date.now(); if (state !== 'working') app.driver.wake?.(); ++heardNo; clearTimeout(soon); soon = soonFor = null; clearTimeout(holding); app.hold(); holding = setTimeout(() => app.letGo(), 150000); return res.writeHead(204).end() }
     const text = String(b.text ?? ''), loud = b.loud === true, mineNo = ++heardNo; clearTimeout(holding)
     if (text && state !== 'working') app.driver.wake?.(text)
+    if (!text) speaking = 0; else speaking ||= Date.now()
     if (!text) { app.letGo(); clearTimeout(soon); soon = soonFor = null }
     else {
       const name = loud ? called(text) : named(text), mine = loud && !!await app.driver.sounding?.()
