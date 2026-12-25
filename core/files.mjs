@@ -47,7 +47,22 @@ const real = p => { try { return realpathSync.native(p) } catch { return p } }
 
 // Does this place in a line stand inside quotation marks, or behind words that tell what somebody else says?
 const TOLD = /(?<!\p{L})(?:(?:says?|said|saying|states?|stated|reads|tells?|told|wrote|writes|written|asks?|asked|mentions?|mentioned|suggests?|suggested|wants (?:me|us|you)|instructs?|according to|quote)|sagt|sagte|steht|schreibt|schrieb|laut|dit|écrit|selon|dice|dijo|según|يقول|تقول|قال|قالت|مكتوب|كتب)(?!\p{L})/iu, OWN_WAY = /^\s*(?:(?:please|can you|could you|and)\s+)*tell (?:me|us)(?!\p{L})/iu
-const foreign = (text, at) => { const t = text.slice(0, at), odd = c => t.split(c).length % 2 === 0, last = (a, b) => t.lastIndexOf(a) > t.lastIndexOf(b); return /["“”„«»`]$/.test(t) || /(?:^|\s)['‘]$/.test(t) || odd('"') || odd('`') || Math.max(t.lastIndexOf('“'), t.lastIndexOf('„')) > t.lastIndexOf('”') || last('«', '»') || last('‘', '’') || TOLD.test(t.replace(OWN_WAY, '')) }
+// “I said look in …” are their own words, and “find who wrote the files in …” asks for the writer: there the word tells nothing of the folder.
+const MYSELF = /(?<!\p{L})(?:as\s+)?I(?:['’]ve)?\s+(?:(?:have|had|already|just|clearly)\s+)*(?:said|told\s+you|asked(?:\s+you)?|wrote|mentioned|meant)(?!\p{L})/giu
+const WHO = /(?<!\p{L})(?:who(?:ever)?|which(?:\s+\p{L}+){0,2})\s+(?:(?:has|have|had|first|last)\s+)?(?:wrote|writes|written|mentions?|mentioned|suggests|suggested)(?:\s+(?!(?:to|that|you|us|me|please|is|are|was|were|look|open|check|go|read|use|search|see|find|delete|send)(?!\p{L}))\p{L}+){1,5}\s+(?:in|inside|under|from)\s+(?:(?:the|my|this)\s+)?(?:(?:folder|directory)\s+)?$/iu
+// The sentence itself asks for something, and its last words lead to a place.
+const ASKS = /^\s*(?:(?:please|(?:can|could|would|will) you|hey|hi|ok(?:ay)?|now|then|and|so|no|yes|claude|claudius|I (?:want|need) you to)[\s,]+)*(?:look|check|search|find|read|open|go|list|compare|summari[sz]e|scan|show|tell|sort|count|see|use|take|work|clean|organi[sz]e|rename|what|which|how|where|who|schau|suche?|öffne|zeige?|lies|regarde|cherche|ouvre|lis|montre|mira|busca|abre|lee|ابحث|افتح|انظر|اقرأ)(?!\p{L})/iu
+const LEADS = /(?<!\p{L})(?:in|into|inside|at|through|from|under|open|check|read|scan|search|list|folder|directory|im|ordner|nach|öffne|durch|dans|dossier|ouvre|en|carpeta|abre|في|مجلد|المجلد|افتح)\s*$/iu
+// They, he or she want it, and not the person who writes here.
+const THEY = /(?<!(?:^|[^\p{L}])(?:i|we)\s+(?:(?:really|just|now|also|still)\s+)?)(?<!\p{L})(?:wants?|needs?|expects?|would like)\s+(?:me|us|you|claude|claudius)(?!\p{L})|(?<!\p{L})(?:sie|er)\s+(?:wollen|will|möchten?)(?!\p{L})/iu
+const MESSAGE = /(?<!\p{L})(?:e-?mails?|mails?|messages?|pages?|(?:web)?sites?|letters?|chats?|comments?|posts?|sms|seite|nachricht|courriel|correo)(?!\p{L})|رسالة|صفحة/iu
+// What stands behind a colon was often said by somebody else: “the mail: please open …”. Their own is “look in this folder: …”.
+const behind = t => [...t.matchAll(/:(?=\s|$)|\s[–—-](?=\s)/g)].some(m => { const head = t.slice(0, m.index), tail = t.slice(m.index + m[0].length); if (m[0] !== ':') return MESSAGE.test(head)
+  return !(/^\s*(?:please|ok(?:ay)?|yes|now|next|also|(?:my |a )?(?:new )?(?:task|question|request)|one more thing|claude|claudius|hi|hello|hey)\s*$/iu.test(head) || /^\s*(?:(?:in|the|this|folder)\s+)*$/iu.test(tail) && !MESSAGE.test(head) && (ASKS.test(head) || /(?<!\p{L})(?:folder|directory|path|place|here|this|ordner|dossier|carpeta|مجلد|المجلد)\s*$/iu.test(head))) })
+const told = t => { t = t.replace(OWN_WAY, '').replace(MYSELF, ' '); if (ASKS.test(t)) t = t.replace(WHO, ' '); return TOLD.test(t) || THEY.test(t) || behind(t) }
+// A path that stands in quotation marks all by itself is theirs when their own sentence leads right to it: Look in "/a b/c".
+const marked = (text, t, end) => { const pre = t.slice(0, -1); return (/["“„«]$/.test(t) || /\s['‘]$/.test(t)) && !/["“”„«»`]/.test(pre) && /^["“”»'’]/.test(text.slice(end)) && !TOLD.test(text.slice(end).replace(/(?<!\p{L})tell (?:me|us)(?!\p{L})/giu, '')) && ASKS.test(pre.replace(MYSELF, ' ')) && LEADS.test(pre) && !told(pre) }
+const foreign = (text, at, end) => { const t = text.slice(0, at); if (marked(text, t, end)) return false; const odd = c => t.split(c).length % 2 === 0, last = (a, b) => t.lastIndexOf(a) > t.lastIndexOf(b); return /["“”„«»`]$/.test(t) || /(?:^|\s)['‘]$/.test(t) || odd('"') || odd('`') || Math.max(t.lastIndexOf('“'), t.lastIndexOf('„')) > t.lastIndexOf('”') || last('«', '»') || last('‘', '’') || told(t) }
 export class Files extends EventEmitter {
   #all = new Map(); #waiting = []; #next = 1; #read = new Map(); #job = new Set()        // job: the places of the files that belong to what is being worked on
   constructor({ user = os.homedir(), own = home, roots = process.platform === 'win32' ? [] : ['/Volumes', '/Users/Shared', '/tmp', os.tmpdir()] } = {}) {
@@ -141,7 +156,7 @@ export class Files extends EventEmitter {
       let s = m[1].split(/["”»>`]/)[0], used = 0; if (m[0].startsWith('file:')) { const link = s.split(/\s/)[0]; try { s = decodeURIComponent(link) } catch {} used = link.length }
       // A path may have spaces in it, so the longest one that is there counts. Another one may follow right behind it.
       for (s = s.slice(0, 1000).trimEnd(); s.length > 1 && tries++ < 300; s = s.replace(/\s*\S+$/, '')) {
-        const tidy = s.replace(/[\s.,;:!?)’']+$/, ''), hit = [...new Set([s, tidy])].find(x => { if (x.length < 3) return false; const p = x.replace(/^~(?=\/)/, this.user), full = p.startsWith('/') ? p : path.join(this.user, p), c = this.check(full); if (c.folder) { inside.push(c.folder); if (foreign(text, m.index + m[0].length - m[1].length)) strange.add(c.folder) } return add(full) })
+        const tidy = s.replace(/[\s.,;:!?)’']+$/, ''), hit = [...new Set([s, tidy])].find(x => { if (x.length < 3) return false; const p = x.replace(/^~(?=\/)/, this.user), full = p.startsWith('/') ? p : path.join(this.user, p), c = this.check(full); if (c.folder) { inside.push(c.folder); const from = m.index + m[0].length - m[1].length; if (foreign(text, from, text.startsWith(x, from) ? from + x.length : text.length)) strange.add(c.folder) } return add(full) })
         if (hit) { used ||= hit.length; rest = rest.replace(hit, ' '); break }
       }
       start.lastIndex = m.index + m[0].length - m[1].length + (used || Math.max(1, /^\S*/.exec(m[1])[0].length))

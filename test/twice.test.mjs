@@ -44,7 +44,7 @@ const sent = (l, text, reply) => { if (text) l.went(type(text), { ok: true, mess
 test('what was sent into a busy page is not advised, not sent back for, and not repeated without a pressed yes', () => {
   const l = job('Send the message'); assert.equal(l.twice(SEND), null); const r = sent(l, 'Are you open?', '· The server is busy. Please try again later.'); assert.match(r.else, /may have gone through.*Do not do it again/); assert.doesNotMatch(r.else, /15000/)
   assert.equal(l.verdict({ said: 'I could not send it. The server is busy.' }), null); assert.match(l.twice(SEND), /nobody knows/); l.went(type('Are you open?'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /nobody knows/); assert.match(l.twice({ ...SEND, title: 'Press Return, which may send it?' }), /nobody knows/, 'nor in another way')
-  l.more('Yes, send it again'); assert.equal(l.twice(SEND), null, 'they have spoken')
+  l.more('Yes, send it again'); assert.match(l.twice(SEND), /nobody knows/, 'their word for another one does not say whether the first went through')
 })
 test('a second message in a job waits for a pressed yes, also another one, and the same one again is named as such', () => {
   const l = job('Write to all three'); sent(l, 'Hello Ada', '· Sent.'); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /of this kind was done already.*another one goes out/); sent(l, null, '· Sent.')

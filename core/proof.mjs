@@ -4,6 +4,7 @@ import * as deck from './deck.mjs'
 import * as table from './table.mjs'
 import * as text from './word.mjs'
 import { overview } from './parts-of-text.mjs'
+import { OLD_WORDS } from './persist.mjs'
 
 const MOST = 6500, short = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }, cut = s => s.length > MOST ? `${s.slice(0, MOST)}\n(Cut here.)` : s
 const sentences = t => (t.match(/[.!?؟…](?=\s|$)/g) ?? []).length || (t.trim() ? 1 : 0)
@@ -21,16 +22,29 @@ function pages(doc) {
 }
 // After one name was put in place of another: where does a part of the old one still stand? “Smith Tools” to “Miller Tools” leaves “at
 // Smith they know” as it was, and only a person or Claude can tell which of these are meant. Numbers of four digits and more count too.
-export function leftOver(doc, steps) {
-  if (doc.sheets) return ''; const words = new Set(); for (const s of steps) if (s.do === 'swap' && !s.who && s.where === undefined) for (const w of s.words ?? [s]) { const to = String(w?.to ?? '').toLowerCase(); for (const t of String(w?.from ?? '').split(/[^\p{L}\p{N}]+/u)) if ((/^\p{Lu}\p{L}{3,}$/u.test(t) || /^\d{4,}$/.test(t)) && !to.includes(t.toLowerCase())) words.add(t.toLowerCase()) }
-  const out = []; for (const w of words) { const seen = new Map(); for (const p of doc.list('all')) for (const m of p.text.matchAll(new RegExp(`(\\S+\\s+)?\\S*${w}\\S*(\\s+\\S+)?`, 'giu'))) { const k = short(m[0].slice((m[1] ?? '').length), 40).replace(/[.,;:!?)]+$/, ''), a = seen.get(k) ?? { n: 0, eg: short(p.text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20), 90) }; a.n++; seen.set(k, a) } if (seen.size) out.push([...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, a]) => `“${k}” ${a.n} ${a.n === 1 ? 'time' : 'times'} (…${a.eg}…)`).join('; ')) }
-  return out.length ? `Parts of the old words that still stand in the file, to be judged one by one: ${out.join('; ')}\n` : ''
+// It goes by the texts and not by the kind of step. pairs: [{ was, now, n }], each text that a swap or an edit over the whole file changed
+// (n: in how many cells it stands). A name that went from three of them or more and still stands elsewhere is told.
+const tokens = t => { const m = new Map(); for (const [w] of t.matchAll(/[\p{L}\p{N}]+/gu)) m.set(w, (m.get(w) ?? 0) + 1); return m }, NAME = /^(?:\p{Lu}\p{L}{3,}|\d{4,})$/u
+const caseless = w => /\p{L}/u.test(w) && w.toLowerCase() === w.toUpperCase() && w.length >= (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(w) ? 2 : 4), exact = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const withPuts = (text, changes) => [...changes].sort((a, b) => b.from - a.from).reduce((t, c) => t.slice(0, c.from) + c.put + t.slice(c.to), text)
+export function leftOver(doc, steps, pairs = []) {
+  const words = new Map(), wide = steps.filter(s => ['swap', 'edit'].includes(s.do) && !s.who && s.where === undefined), texts = doc.sheets ? doc.sheets.flatMap(s => [...s.rows].flatMap(([r, row]) => [...row.cells].filter(([, x]) => x.f === undefined && x.v !== undefined && x.v !== null).map(([c]) => String(s.shown(r, c))))) : doc.list('all').map(p => p.text)
+  if (!doc.sheets) for (const s of wide) if (s.do === 'swap') for (const w of s.words ?? [s]) { const to = String(w?.to ?? '').toLowerCase(); for (const t of String(w?.from ?? '').split(/[^\p{L}\p{N}]+/u)) if (NAME.test(t) && !to.includes(t.toLowerCase())) words.set(t.toLowerCase(), new RegExp(`(\\S+\\s+)?\\S*${t}\\S*(\\s+\\S+)?`, 'giu')) }
+  // An edit that empties a paragraph or writes most of a long one anew is no change of a name.
+  const said = wide.flatMap(s => s.do === 'edit' ? [String(s.task ?? '')] : (s.words ?? [s]).map(w => `“${w?.from ?? ''}”`)).join('\n'), quotes = new Set([...said.matchAll(/["“„«]([^"“”„»]+)["”“»]/gu)].flatMap(m => m[1].match(/[\p{L}\p{N}]+/gu) ?? []).filter(caseless)), fell = new Map(), add = (w, n) => fell.set(w, (fell.get(w) ?? 0) + n)
+  for (const { was, now, n = 1 } of pairs) { if (!now.trim()) continue; const a = tokens(was), b = tokens(now); if (a.size >= 8 && [...a.keys()].filter(w => b.has(w)).length < a.size * 0.4) continue
+    for (const w of new Set([...a.keys(), ...b.keys()])) if (NAME.test(w)) { const d = (a.get(w) ?? 0) - (b.get(w) ?? 0); if (d) add(w, d > 0 ? n : -n) } for (const w of quotes) { const d = was.split(w).length - now.split(w).length; if (d) add(w, d > 0 ? n : -n) } }
+  const there = fell.size ? tokens(texts.join('\n')) : null
+  // One that nobody named has to have gone from a good part of its places, and must not be an ordinary word that only began a sentence.
+  for (const [w, n] of fell) { if (n < 3 || words.has(w.toLowerCase())) continue; if (quotes.has(w)) { words.set(w, new RegExp(`(\\S+\\s+)?\\S*${exact(w)}\\S*(\\s+\\S+)?`, 'gu')); continue } const left = there.get(w) ?? 0; if (left && (tokens(said).has(w) || !there.has(w.toLowerCase()) && left <= n * 3)) words.set(w, new RegExp(`(\\S+\\s+)?(?:\\S*[^\\p{L}\\p{N}\\s])?(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])\\S*(\\s+\\S+)?`, 'gu')) }
+  const out = []; for (const re of words.values()) { const seen = new Map(); for (const t of texts) for (const m of t.matchAll(re)) { const k = short(m[0].slice((m[1] ?? '').length), 40).replace(/[.,;:!?)]+$/, ''), a = seen.get(k) ?? { n: 0, eg: short(t.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20), 90) }; a.n++; seen.set(k, a) } if (seen.size) out.push([...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, a]) => `“${k}” ${a.n} ${a.n === 1 ? 'time' : 'times'} (…${a.eg}…)`).join('; ')) }
+  return out.length ? `${OLD_WORDS} parts of what was replaced still stand in the file: ${out.slice(0, 8).join('; ')}. Judge each: change it if it was meant too, or tell the user which were left and why.\n` : ''
 }
 // Every text of the file with its place, and which of those that went away stand nowhere in it now, also not inside of a longer one.
 export const textsOf = doc => doc.list('all').filter(p => /\p{L}/u.test(p.text)).map(p => ({ text: p.text.trim(), place: p.slide ? `${p.where === 'notes' ? 'the notes of ' : ''}slide ${p.slide}` : p.where === 'body' ? `paragraph ${p.no}` : `the ${p.where}` }))
-export function lost(doc, went) {
+export function lost(doc, went, head = 'Text that stood in the file before and stands nowhere in it now') {
   const flat = s => s.replace(/\s+/g, ' ').trim(), all = flat(doc.list('all').map(p => p.text).join(' \n ')), seen = new Set(), l = went.filter(t => { const f = flat(t.text); if (seen.has(f) || all.includes(f)) return false; seen.add(f); return true }); if (!l.length) return ''
-  const by = new Map(); for (const t of l) by.set(t.place, [...(by.get(t.place) ?? []), t.text]); return `Text that stood in the file before and stands nowhere in it now: ${[...by].slice(0, 12).map(([place, ts]) => `${ts.length} ${ts.length === 1 ? 'paragraph' : 'paragraphs'} from ${place}: ${ts.slice(0, 3).map(t => `“${short(t, 70)}”`).join(', ')}${ts.length > 3 ? ' …' : ''}`).join('; ')}${by.size > 12 ? `; and from ${by.size - 12} more places` : ''}.`
+  const by = new Map(); for (const t of l) by.set(t.place, [...(by.get(t.place) ?? []), t.text]); return `${head}: ${[...by].slice(0, 12).map(([place, ts]) => `${ts.length} ${ts.length === 1 ? 'paragraph' : 'paragraphs'} from ${place}: ${ts.slice(0, 3).map(t => `“${short(t, 70)}”`).join(', ')}${ts.length > 3 ? ' …' : ''}`).join('; ')}${by.size > 12 ? `; and from ${by.size - 12} more places` : ''}.`
 }
 export function asItIs(doc) {
   try {
