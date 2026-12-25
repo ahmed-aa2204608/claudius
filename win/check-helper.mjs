@@ -9,7 +9,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-const here = path.dirname(fileURLToPath(import.meta.url)), exe = path.resolve(process.argv[2] ?? path.join(here, 'out', 'Claudius.exe'))
+const here = path.dirname(fileURLToPath(import.meta.url)), exe = path.resolve(process.argv[2] ?? path.join(here, 'app', 'Claudius.exe'))
 const dir = mkdtempSync(path.join(process.env.CLAUDIUS_HOME ?? os.tmpdir(), 'helper-check-')), wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0; const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${more ? `  ${more}` : ''}`) }
 
