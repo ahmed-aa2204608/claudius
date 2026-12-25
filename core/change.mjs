@@ -43,7 +43,7 @@ function apart(step) {
 const sheetOf = (doc, before, step) => { const fresh = doc.sheets.find(s => !before.has(s)); if (fresh) return fresh; if (step.do === 'sheet' && step.rename) return doc.sheet(step.rename) ?? doc.here; const at = [step.at, step.where].find(x => typeof x === 'string' && x); if (!at) return doc.here; try { return doc.place(at).sheet } catch { return doc.here } }
 
 export class Change extends EventEmitter {
-  #front = null; #tried = null
+  #front = null; #tried = null; #told = new Set()
   constructor({ files, windows = async () => [], keep = new Keep(), live = null, one, look }) { super(); Object.assign(this, { files, windows, keep, live, one, look }) }
   tools = [
     { name: 'outline_file', description: 'See how a Word, Excel, PowerPoint or text file is built, before you change it: the numbers of its paragraphs with their styles, its slides and layouts, its sheets with columns and formulas. For only reading what it says, use read_file.', inputSchema: { type: 'object', required: ['file'], properties: { file: FILE, at: { type: 'string', description: 'More of one part: paragraphs “12-30”, “slides 4-6”, or cells “Sales!A1:F20” with their formulas and looks.' } } } },
@@ -152,12 +152,20 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
     const times = l => isBook ? l.reduce((n, c) => n + c.p.cells.length, 0) : l.length, n = r.found !== undefined ? `${count(times(r.changes), 'place')} changed of ${times(r.changes) + times(r.left) + times(r.open)} found` : `${count(r.count, step.do === 'rewrite' ? 'paragraph' : 'change')} in ${count(r.seen, isBook ? 'cell' : 'paragraph')}`, eg = r.examples?.length ? `, such as ${r.examples.slice(0, 6).map(e => short(e, 90)).join('; ')}` : ''; return `${step.do}: ${n}${eg}${track && f.kind === 'word' && r.changes.length ? `, ${PROPOSED}` : ''}`
   }
 
+  // An empty document that came with the request is where the new one belongs. Told once for each.
+  #blank(kind) {
+    for (const f of this.files.theirs) { if (kindOf(f.name) !== kind || this.#told.has(f.at)) continue
+      try { const { doc } = this.#open({ ...f, kind }); if (kind === 'book' ? doc.sheets.some(s => [...s.rows.values()].some(r => [...r.cells.values()].some(c => c.v !== undefined && c.v !== '' || c.f !== undefined))) : doc.list('all').some(p => p.text.trim()) || inside(doc.zip).length || kind === 'deck' && doc.slides.length > 1) continue } catch { continue }
+      this.#told.add(f.at); return f }
+    return null
+  }
   async #make({ name, folder = 'Documents', text: words, sheets, slides, color }, still) {
     name = path.basename(String(name ?? '').replace(/[:\0-\x1f]/g, ' ').trim()); const ext = path.extname(name).slice(1).toLowerCase(), kind = NEW[ext]; if (!kind || name.startsWith('.')) throw say('Give the name with one of these endings: .docx, .xlsx, .pptx, .txt, .md, .csv.'); if (!['Documents', 'Desktop', 'Downloads'].includes(folder)) throw say('folder is one of Documents, Desktop, Downloads.')
     const tone = /^#?[\da-f]{6}$/i.test(color ?? '') ? color.replace('#', '').toUpperCase() : undefined, named = kind === 'deck' ? (Array.isArray(slides) ? slides : []).map(s => s?.picture) : kind === 'word' ? [...String(words ?? '').matchAll(/^\s*!\[[^\]]*\]\(([^)]+)\)\s*$/gm)].map(m => m[1]) : [], pics = await this.#pictures(named), pictures = p => pics.get(p) ?? null; this.emit('doing', `Making ${short(name)}`)
     if (kind === 'deck' ? !slides?.length : kind === 'book' ? !sheets?.length : !String(words ?? '').trim()) throw say(`Say what goes into it, with ${kind === 'deck' ? 'slides' : kind === 'book' ? 'sheets' : 'text'}.`)
     // A first try with a letter or two would lie on the person's desktop.
     if (kind === 'word' && (String(words).match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) throw say('Nothing was made. Send the whole finished document in text, in one call.')
+    const blank = kind === 'plain' ? null : this.#blank(kind); if (blank) throw say(`Nothing was made yet. The user handed you an empty file of this kind, ${blank.id} “${short(blank.name)}”, so it is most likely the one to fill. Do that with change_file, and leave no empty slide or sheet in it. If they want a new file all the same, send this call once more.`)
     const bytes = kind === 'word' ? newWord({ text: words, pictures, ...(tone && { tone }) }) : kind === 'book' ? newBook({ sheets }) : kind === 'deck' ? newDeck({ slides, pictures, ...(tone && { tone }) }) : Buffer.from(String(words)), at = free(path.join(this.files.user, folder), name), shut = this.files.closed(at); if (shut) throw say(`A file with this name is not made: ${shut}.`)
     if (kind !== 'plain') kind === 'book' ? new Book(Zip.open(bytes)) : new Paper(bytes, kind); await still.ready(); mkdirSync(path.dirname(at), { recursive: true }); writeFileSync(at, bytes, { flag: 'wx' }); const f = this.files.made(at); return { file: f?.id, name: path.basename(at), folder, status: 'done', written: true, outcome: `Made “${path.basename(at)}” in ${folder}.${path.basename(at) !== name ? ' The name was taken, so it got a number.' : ''}` }
   }

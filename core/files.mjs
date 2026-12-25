@@ -195,6 +195,8 @@ export class Files extends EventEmitter {
   // more: they only add to what is under way. came: the files that came along with the words.
   begins(came = [], { more = false, sure = true } = {}) { if (!more) { this.#job.clear(); if (!sure) this.open = false } for (const f of came) this.#job.add(f.at) }
   get job() { return [...this.#job].slice(-MOST) }
+  // Files of this job that they handed over or named, not those that were made on the way.
+  get theirs() { return this.job.map(at => this.#all.get(at)).filter(f => f && !f.folder && ['given', 'named'].includes(f.how)) }
   // The files of a job that is taken up again after Claudius was closed. The person had handed them over or named them for it, and
   // each one has to pass all the checks once more.
   again(places) { this.#job.clear(); for (const p of (Array.isArray(places) ? places : []).slice(0, MOST)) { let c = this.check(p); if (c.folder) c = this.#folder(c); if (c.at && c.at === p) this.#job.add(this.#keep(c, 'named').at) } return this.known }

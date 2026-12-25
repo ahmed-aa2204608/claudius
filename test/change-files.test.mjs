@@ -112,3 +112,8 @@ test('pictures inside a document are named, can be seen, and go onto a slide or 
   const w = await change.call('make_file', { name: 'New.docx', text: '# New\n\nThree words here.\n\n![boat](Report.docx#1)' }); assert.ok(!w.error, w.error); assert.match((await change.call('make_file', { name: 'No.docx', text: '# New\n\nThree words here.\n\n![x](secret.docx#1)' })).error, /not given you this file/)
   assert.match((await go('Other.docx', [{ do: 'picture', picture: 'Report.docx', after: 1 }])).error, /has 2 pictures/); assert.match((await change.call('make_file', { name: 'A.pptx', slides: [{ title: 'x', picture: 'New.docx' }] })).outcome, /Made/, 'the only one in it')
 })
+
+test('an empty document that came with the request is filled, before a second one is made', async () => {
+  const { change, files, put } = make(), deck = { name: 'Fresh.pptx', slides: [{ title: 'One' }, { title: 'Two', body: ['a'] }] }; mkdirSync(path.join(user, 'Desktop'), { recursive: true }); put('Blank.pptx', fresh.deck({ slides: [{ title: '' }] })); put('Full.docx', fresh.word({ text: '# Full\n\nWith words in it.' })); files.begins(files.waiting)
+  assert.match((await change.call('make_file', deck)).error, /empty file of this kind, f1 “Blank\.pptx”/); assert.ok(!existsSync(path.join(docs, 'Fresh.pptx'))); assert.match((await change.call('make_file', deck)).outcome, /Made/, 'told once'); assert.match((await change.call('make_file', { name: 'Two.docx', text: '# Two\n\nAnd three words.' })).outcome, /Made/)
+})

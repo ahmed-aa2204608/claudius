@@ -226,3 +226,7 @@ test('two hours count for open parts as well, but not what was paused, and new w
 test('after hundreds of steps the check still looks', () => {
   const l = job(CHANGE); for (let i = 0; i < 190; i++) did(l, `s${i}`); ready(l); assert.ok(ready(l).judge); l.back('GO', 'the chart'); for (let i = 0; i < 20; i++) did(l, `t${i}`); assert.ok(l.tries.length < 200); assert.match(ready(l).judge, /STEPS \(210\)/)
 })
+test('a question for a fact is not turned into a lesson, and a lesson that does not work is not asked for again and again', () => {
+  const l = job('What is the nearest bakery to me?', { lessons: () => true }); act(l, [{ do: 'click', name: 'Use my location' }], page('Map')); const said = 'I could not get your location. Could you tell me your street?'; l.heard(said); assert.ok(l.verdict({ said }).judge); assert.doesNotMatch(l.back('ASK').send, /with lesson/); assert.equal(l.back('ASK'), null)
+  assert.match(l.back('SHOW').send, /call lesson now/); l.took('lesson', { steps: [] }, { error: 'Not yet. This is a robot check.' }); for (let i = 0; i < 2; i++) { assert.ok(l.lessons()); l.took('lesson', { steps: [] }, { error: 'It could not be shown.' }) } assert.ok(!l.lessons()); l.begin('x'); assert.ok(l.lessons())
+})
