@@ -81,7 +81,25 @@ To remove it again, run `node install.mjs --remove`.
 
 **Try it without risk:** `node start.mjs --practice` opens a practice desk with cards. It cannot touch real apps.
 
-**Windows:** not ready. There is code for it, with a panel in the browser instead of the bar, but it has never been tried on a Windows computer.
+## Windows (preview)
+
+The Windows version is new and much less tried than the one for the Mac. Expect mistakes, and watch it while it works.
+
+You need Windows 11, [Node.js](https://nodejs.org) 22 or later, Claude Code, signed in (type `claude` once in PowerShell), and Google Chrome or Microsoft Edge. If `win\app` holds no finished bar, you also need the [.NET SDK](https://dotnet.microsoft.com/download) to build it. In PowerShell, in the folder with the code:
+
+```powershell
+node install.mjs
+```
+
+This needs no administrator rights. It fetches the screen driver, checks its checksum and signature, puts Claudius into `%LOCALAPPDATA%\Programs\Claudius`, and adds it to the Start menu and `/claudius` to Claude Code. It does not start by itself when you sign in, unless you switch that on. Run it again to update; if that fails, the old version stays. `node install.mjs remove` takes everything away except your settings, which are in `%LOCALAPPDATA%\Claudius`.
+
+| Keys | |
+|---|---|
+| Ctrl+Alt+Space | Show or hide the bar. If another program has these keys, the bar takes others and shows them in Settings |
+| Hold Right Ctrl | Talk; let go to send |
+| Esc twice | Stop |
+
+Not there yet: dictating into other apps, small programs that Claude writes for a job, and changing a document while it is open in Word, Excel or PowerPoint. Programs that run as administrator cannot be used, and Windows asks its own questions about administrator rights only to you.
 
 ## Tests
 

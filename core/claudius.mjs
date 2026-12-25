@@ -13,7 +13,7 @@ import { inFile } from './filework.mjs'
 import { Goals } from './goals.mjs'
 import { Hands } from './hands.mjs'
 import { Judge, Ledger, undone } from './persist.mjs'
-import { ALWAYS, NEXT, PROMPT, instructionsFor } from './prompt.mjs'
+import { ALWAYS, NEXT, PROMPT, instructionsFor, toolFor } from './prompt.mjs'
 import { LiveSession } from './session.mjs'
 import { Task } from './task.mjs'
 import { changes } from './words.mjs'
@@ -107,7 +107,7 @@ export class Claudius extends EventEmitter {
         return trusted || socket.destroy()
       }
       const reply = r => socket.writable && socket.write(JSON.stringify({ id: m.id, ...r }) + '\n')
-      if (m.method === 'tools') return reply({ result: offered(this.#tools()) })
+      if (m.method === 'tools') return reply({ result: offered(this.#tools()).map(t => toolFor(t)) })
       const { name, arguments: args = {} } = m.params ?? {}
       // What can only be seen is looked at together with the last step, instead of being believed.
       const look = bySight(sentence(args.closing), name, args); if (look) args.picture = true

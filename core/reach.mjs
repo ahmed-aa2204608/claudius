@@ -5,22 +5,23 @@ import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { OwnChrome, ClaudiusChrome } from './chrome.mjs'
 import { everydayBrowser } from './everyday.mjs'
-import { blockedSite } from './guard.mjs'
+import { blockedReason, blockedSite, watchOnly } from './guard.mjs'
 import { Lesson } from './lesson.mjs'
 import { Marks } from './marks.mjs'
+import { helper } from './os/win.mjs'
 import { Pointer } from './pointer.mjs'
 import { Screen } from './screen.mjs'
 import { Theirs } from './theirs.mjs'
 import { Web } from './web.mjs'
 import { Waker } from './waker.mjs'
-import { siteFor } from './words.mjs'
+import { plainName, siteFor } from './words.mjs'
 
 const TABS = { name: 'chrome_tabs', description: 'List the tabs that the user has open in their own browser, or take one of them to work in, such as “my open tab”. For the page in front, web_look is enough. For a new page use web_open.', inputSchema: { type: 'object', properties: { use: { type: 'integer', description: 'The number of the tab to work in.' } } } }
 const OFF = 'The user chose the separate Claudius browser for websites, so their own tabs are out of reach. They can change that in the bar, under the three dots. Tell them, or use web_open.'
 const DEAF = 'Your own browser does not let Claudius read its pages, so this opens in the Claudius browser.'
 const FAST = { type: 'boolean', description: 'Only for games, web_program, drawing by hand, and holding a key or the mouse. Opens the page in a browser that Claudius runs itself, where the user may not be signed in.' }
 const OPEN = 'Open a web address and read the page. It opens in the browser that the user uses every day, or in the separate Claudius browser if they chose that or there is no other way. Go straight to an address you know instead of clicking through.'
-const BROWSER = /^(?:the |my )?(?:web ?)?(?:browser|google chrome|chrome|safari|firefox|microsoft edge|edge|brave(?: browser)?|vivaldi|opera|arc)$|^(?:com\.google\.chrome|com\.apple\.safari|org\.mozilla\.firefox|com\.microsoft\.edgemac|com\.brave\.browser|com\.vivaldi\.vivaldi|com\.operasoftware\.opera|company\.thebrowser\.browser)$/i
+const BROWSER = /^(?:the |my )?(?:web ?)?(?:browser|google chrome|chrome|safari|firefox|microsoft edge|edge|brave(?: browser)?|vivaldi|opera|arc)$|^(?:com\.google\.chrome|com\.apple\.safari|org\.mozilla\.firefox|com\.microsoft\.edgemac|com\.brave\.browser|com\.vivaldi\.vivaldi|com\.operasoftware\.opera|company\.thebrowser\.browser)$|^(?:chrome|msedge|firefox|brave|vivaldi|opera|arc)\.exe$/i
 // Which browser is meant, when one is named. “My browser” names none.
 const KINDS = [[/chrome/i, 'Google Chrome'], [/safari/i, 'Safari'], [/firefox/i, 'Firefox'], [/edge/i, 'Microsoft Edge'], [/brave/i, 'Brave Browser'], [/vivaldi/i, 'Vivaldi'], [/opera/i, 'Opera'], [/\barc\b|thebrowser/i, 'Arc']], otherThan = (said, b) => { const k = KINDS.find(([k]) => k.test(said)); return k && !k[0].test(`${b.name} ${b.bundle_id}`) ? k[1] : null }
 const LANE = { theirs: 'theirs', mine: 'fast', apart: 'separate' }, WEB = new Set(['web_open', 'web_look', 'web_act', 'web_program', 'watch_video', TABS.name])
@@ -29,7 +30,7 @@ export class Reach extends EventEmitter {
   constructor(options) {
     super()
     // where: the person's choice, theirs or separate. Without one, as in tests, websites stay in the separate browser.
-    this.driver = options.driver; this.own = false; this.where = options.browser ?? (() => 'separate'); this.free = options.free ?? (() => false); this.everyday = options.everyday ?? everydayBrowser; this.ownPort = options.ownPort; this.ask = options.ask
+    this.driver = options.driver; this.system = options.system ?? process.platform; this.windows = options.windows ?? helper; this.own = false; this.where = options.browser ?? (() => 'separate'); this.free = options.free ?? (() => false); this.everyday = options.everyday ?? everydayBrowser; this.ownPort = options.ownPort; this.ask = options.ask
     const { shows: wanted, draws } = options, shows = () => !!wanted?.() && !!draws?.(); this.pointer = new Pointer({ shows, speed: options.speed }); this.pointer.on('point', p => this.emit('point', p))
     options = { ...options, shows, pointer: this.pointer, covered: (...a) => this.marks.covered(...a), avoid: () => this.apart.pid, titled: same => this.apart.titled(same) }
     this.chrome = new OwnChrome(options.driver); this.chrome.on('state', s => this.emit('chrome', s))
@@ -77,7 +78,7 @@ export class Reach extends EventEmitter {
     const n = await this.web.media(kind); if (n) return { did: n > 1 ? say.replace('The video is', 'The videos are') : say, watched: this.watching }
     const p = this.screen.playing; if (p && await this.screen.remote(kind)) return { did: say, watched: true }
     // Anything else on this Mac: only its sound can be switched off from here.
-    if ((kind === 'mute' && (loud || sure)) || (kind === 'unmute' && (this.silenced || sure))) { if (await this.quietMac(kind === 'mute')) { this.silenced = kind === 'mute'; return { did: kind === 'mute' ? 'The sound of this Mac is off. Say “turn the sound on” to hear it again.' : say, watched: false, mac: true } } }
+    if ((kind === 'mute' && (loud || sure)) || (kind === 'unmute' && (this.silenced || sure))) { if (await this.quietMac(kind === 'mute')) { this.silenced = kind === 'mute'; return { did: kind === 'mute' ? `The sound of this ${this.system === 'win32' ? 'PC' : 'Mac'} is off. Say “turn the sound on” to hear it again.` : say, watched: false, mac: true } } }
     return null
   }
   // Something the person said to press: “skip the ad”, “close the pop-up”, “press not now”. Done at once, where it was
@@ -88,25 +89,44 @@ export class Reach extends EventEmitter {
   }
   // The task stands still: so does a video that is being watched for it. Music the person asked for plays on.
   still() { this.screen.viewer.send('pause'); this.screen.remote('halt').catch(() => {}) }
-  async quietMac(on) { if (process.platform !== 'darwin') return false; if (process.env.CLAUDIUS_FRESH) { console.log(`(test) sound of the Mac ${on ? 'off' : 'on'}`); return true } return new Promise(r => execFile('osascript', ['-e', `set volume output muted ${on}`], e => r(!e))) }
+  async quietMac(on) { if (!['darwin', 'win32'].includes(this.system)) return false; if (process.env.CLAUDIUS_FRESH) { console.log(`(test) sound of the Mac ${on ? 'off' : 'on'}`); return true } if (this.system === 'win32') return (await this.windows.ask('volume', { mute: on })).ok === true; return new Promise(r => execFile('osascript', ['-e', `set volume output muted ${on}`], e => r(!e))) }
   // The volume of this Mac: to a number, or by so much. Null where it cannot be set from here.
   async volume({ to, by }) {
-    if (process.platform !== 'darwin') return null
+    if (this.system === 'win32') return this.#volume(to, by)
+    if (this.system !== 'darwin') return null
     const n = to ?? `v + (${by})`, sound = to > 0 || by > 0 ? 'if n > 0 then set volume output muted false' : '', script = `set v to output volume of (get volume settings)\nif v is missing value then return "none"\nset n to ${n}\nif n > 100 then set n to 100\nif n < 0 then set n to 0\nset volume output volume n\n${sound}\nreturn n`
     if (process.env.CLAUDIUS_FRESH) { this.level = Math.min(100, Math.max(0, to ?? (this.level ?? 50) + by)); console.log(`(test) volume ${this.level}`) }
     const said = process.env.CLAUDIUS_FRESH ? this.level : await new Promise(r => execFile('osascript', ['-e', script], { timeout: 4000 }, (e, out) => r(e ? null : out.trim()))); if (said === null || said === '') return null
     if (said === 'none') return { did: 'The speakers in use have no volume that can be changed from the Mac. Use the buttons on them.' }
     if (sound) this.silenced = false; return { did: Number(said) ? `Volume ${said}%.` : 'The sound is all the way down.' }
   }
+  // The same through the helper of Windows. What has no volume of its own there says so by not answering with a number.
+  async #volume(to, by) {
+    const fresh = !!process.env.CLAUDIUS_FRESH, now = to !== undefined || fresh ? null : await this.windows.ask('volume'); if (now && (!now.ok || !Number.isFinite(now.level))) return null
+    const level = Math.min(100, Math.max(0, Math.round(to ?? (fresh ? this.level ?? 50 : now.level) + by))), louder = to > 0 || by > 0; if (fresh) { this.level = level; console.log(`(test) volume ${level}`) }
+    else { const r = await this.windows.ask('volume', { level }); if (!r.ok) return null; if (louder && r.mute !== false) await this.windows.ask('volume', { mute: false }) }
+    if (louder) this.silenced = false; return { did: level ? `Volume ${level}%.` : 'The sound is all the way down.' }
+  }
+  // An installed program of Windows by its name, by the same rules as on the Mac: one that is off limits is not opened from here.
+  async #installed(what) {
+    const q = plainName(what), r = q ? await this.windows.ask('apps', {}, 8000) : {}, all = r.ok ? (r.list ?? []).filter(a => a.name && (a.id || a.path)) : [], by = n => all.find(a => plainName(a.name) === n), a = by(q) ?? by(`google${q}`) ?? by(`microsoft${q}`) ?? by(`adobe${q}`); if (!a) return null
+    const as = { name: a.name, bundle_id: a.id ?? a.path }, same = { name: a.name, bundle_id: a.path?.split(/[\\/]/).at(-1) ?? '' }; return [as, same].some(x => blockedReason(x) && !watchOnly(x)) ? { no: true } : { id: a.id, path: a.path, name: String(a.name).slice(0, 60) }
+  }
+  // Shows a window of a program that runs. Only for what the person asked to see.
+  async #bring(pid) {
+    const w = ((await this.driver.call('list_windows', { pid })).data?.windows ?? []).filter(w => (w.layer ?? 0) === 0 && w.bounds?.height > 120).sort((x, y) => (y.z_index ?? 0) - (x.z_index ?? 0))[0]
+    return !!w && (await this.driver.call('bring_to_front', { pid, window_id: w.window_id })).ok === true
+  }
   // Opens an app, or a well-known website, in front of the person. Null when it is not known, off limits or did not
   // work: then Claude decides. It only opens: nothing is read or pressed in an app here.
   // Their browser is always the one they use every day, also when the separate browser is the same program.
   async launch(what, hands, busy = () => {}, where = null) {
-    const app = await this.screen.known(what), plainly = /^(?:(?:my|the) )?(?:web ?)?browser$/i.test(what); if (app?.no) return null
+    const win = this.system === 'win32', app = win ? await this.#installed(what) : await this.screen.known(what), plainly = /^(?:(?:my|the) )?(?:web ?)?browser$/i.test(what); if (app?.no) return null
     if (app || plainly) {
-      if (process.platform !== 'darwin') return null
-      const b = plainly || /chrome|browser|edge|safari|firefox|brave|vivaldi|arc|opera/i.test(app.name) ? await this.everyday() : null; if (b && (plainly || app.id === b.bundle_id)) return await b.front() ? { did: `${b.name} is open.` } : null
+      if (!win && this.system !== 'darwin') return null
+      const b = plainly || /chrome|browser|edge|safari|firefox|brave|vivaldi|arc|opera/i.test(app.name) ? await this.everyday() : null; if (b && (plainly || app.id === b.bundle_id || win && !otherThan(app.name, b) && KINDS.some(([k]) => k.test(app.name)))) return await b.front(p => this.#bring(p)) ? { did: `${b.name} is open.` } : null
       if (!app) return null
+      if (win) return process.env.CLAUDIUS_FRESH ? null : (await this.windows.ask('launch', app.id ? { id: app.id } : { path: app.path }, 8000)).ok ? { did: `${app.name} is open.` } : null
       return await new Promise(r => execFile('open', [...(process.env.CLAUDIUS_FRESH ? ['-g'] : []), ...(app.path ? [app.path] : ['-b', app.id])], { timeout: 8000 }, e => r(!e))) ? { did: `${app.name} is open.` } : null
     }
     const url = siteFor(what), host = url && new URL(url).host.replace(/^www\./, ''); if (!url) return null
@@ -152,7 +172,7 @@ export class Reach extends EventEmitter {
     }
     if (name !== 'open_app') return { error: `Websites in ${b.name} have tools of their own, and you may use them: web_look reads the page in front, web_act works on it, web_open opens an address. Go on with those now.` }
     if (!await hands.ready(epoch)) return { error: 'The user stopped this or said something new.' }
-    if (this.free()) { await b.front(); this.emit('raised') } if (this.usual !== 'mine') this.#take('theirs'); this.recent = this.web
+    if (this.free()) { await b.front(p => this.#bring(p)); this.emit('raised') } if (this.usual !== 'mine') this.#take('theirs'); this.recent = this.web
     const seen = await this.web.call('web_look', {}, hands); return seen.error ? { opened: b.name, note: `${seen.error} Go on with web_open and an address.` } : { opened: b.name, note: 'This page is in front. Go on with web_open for another address, or with web_act on this page.', ...seen }
   }
   async #site(name, args, hands) {

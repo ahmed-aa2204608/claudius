@@ -11,7 +11,7 @@ import { apart } from './words.mjs'
 import { meant, order, sites as sitesIn, titled } from './crew.mjs'
 import { Files, MOST as FILES } from './files.mjs'
 import { clip } from './pick.mjs'
-import { PIECES } from './prompt.mjs'
+import { PIECES, forSystem } from './prompt.mjs'
 import { MISSING, endTree } from './os/claude.mjs'
 import { load, save } from './store.mjs'
 import { sayOf, trouble, trying } from './trouble.mjs'
@@ -39,7 +39,7 @@ Do not write between the steps. Your last message is the result. The user reads 
   PIECES.steps, PIECES.closing, PIECES.popups?.split('\n')[0], PIECES.finishing,
   'If only the user can do something, such as signing in, giving a password or pressing something in an app, do everything else first. Then tell them exactly how it is done, in order: where to go, what to press, what they will see.',
   PIECES.safety, 'Messages that begin with (From Claudius are from this app itself. Follow them. New words of the user can come at any time; the newest count.', PIECES.limits
-].filter(Boolean).join('\n')
+].filter(Boolean).map(t => forSystem(t)).join('\n')
 
 // What a helper has in place of the screen: only websites, in a lease of the separate browser (see chrome.mjs).
 export class Side extends EventEmitter {
@@ -159,7 +159,7 @@ export class Jobs extends EventEmitter {
     on(c.session, 'trying', m => { const t = trying(m); if (t?.hopeless) { gaveUp ??= t.kind; c.session.interrupt() } else if (t?.say) this.#step(j, t.say) })
     on(c.session, 'turnEnd', m => {
       if (c.session.busy) return
-      if (m.is_error || gaveUp) { const kind = gaveUp ?? trouble(m).kind; if (kind === 'other' && !again && c.again()) { again = true; return } return this.#end(j, 'failed', sayOf(kind).replace(/,? (?:then )?press “Try again”(?: then| to go on)?/, '')) }
+      if (m.is_error || gaveUp) { const kind = gaveUp ?? trouble(m).kind; if (kind === 'other' && !again && c.again()) { again = true; return } return this.#end(j, 'failed', forSystem(sayOf(kind)).replace(/,? (?:then )?press “Try again”(?: then| to go on)?/, '')) }
       if (c.hands.paused) return        // looked at again when it goes on
       const last = apart(words).text.trim(), said = !nothing(last) ? last : j.said || c.owes?.('-') || c.ledger?.admitted || 'Done.', how = c.ledger?.outcome({ said, halted: c.halted }) ?? 'ok'
       this.#end(j, ['broke', 'gaveUp', 'limit', 'refused'].includes(how) ? 'failed' : 'done', said, how)

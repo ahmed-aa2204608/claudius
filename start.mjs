@@ -51,7 +51,8 @@ import { Claudius } from './core/claudius.mjs'
 import { repeats } from './core/closing.mjs'
 import { sounds } from './core/persist.mjs'
 import { apart, called, direct, kept, media, named, order, points, aboutTab, pressed, quick, retried, spotted, urgent, usageAsked, usageSaid, small } from './core/words.mjs'
-import { sayOf, trouble, trying } from './core/trouble.mjs'
+import { sayOf as whatToSay, trouble, trying } from './core/trouble.mjs'
+import { forSystem } from './core/prompt.mjs'
 import { Diary } from './core/diary.mjs'
 import { ScreenDriver } from './core/driver.mjs'
 import { Change } from './core/change.mjs'
@@ -82,6 +83,7 @@ const practice = process.argv.includes('--practice')
 const desk = practice ? new PracticeDesk() : null
 const screenDriver = practice ? null : new ScreenDriver()
 if (screenDriver) try { await screenDriver.start() } catch (e) { console.error(e.message); screenDriver.close(); process.exit(1) }
+const sayOf = (...a) => forSystem(whatToSay(...a))
 const settings = new Settings(), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
 const free = () => settings.now.access === 'full', past = new Past({ on: () => settings.now.history }), given = new Files()        // given: the files the person hands over or names
 const log = new Log({ on: () => settings.now.log }), jobFile = path.join(home, 'job.json'), task = new Task({ file: jobFile, on: () => settings.now.history, secret: (t, how) => secret(t, how) || log.knows(t), files: () => given.job }); let left = Task.left(jobFile)        // left: what it was at when it was closed
@@ -251,7 +253,7 @@ app.session.on('problem', p => { diary.note('Claude Code did not start', p); sta
 let busy_ = false, stood = false; app.session.prependListener('closed', () => { busy_ = working(); stood = app.hands.paused || !!app.held })        // before the hands stop, which changes the state and ends a pause
 app.session.on('closed', code => {
   if (quitting) return; const was = busy_, now = Date.now(); ends = [...ends.filter(t => now - t < 300000), now]; diary.note('Claude Code ended', String(code)); words = told = ''
-  if (ends.length > 3) { log.end('broke', 'Claude ended several times'); return stands('Claude ended several times in a row. Open ' + (isWindows ? 'PowerShell' : 'Terminal') + ' and type claude to see what it says, then press “Try again”.') }
+  if (ends.length > 3) { log.end('broke', 'Claude ended several times'); return stands(forSystem('Claude ended several times in a row. Open Terminal and type claude to see what it says, then press “Try again”.')) }
   // In the middle of a job, it is taken up where it stood. Claude Code still has the conversation, if copies of it are kept.
   log.note(`Claude Code ended (${code}).`); if (was && !stood && !app.halted && task.fall()) {        // only the person ends a pause
     const knows = task.falls === 1 && settings.now.log && !!app.session.id; if (knows) app.session.restart({ knows }); else renew(); if (app.takeUp({ knows })) { diary.note('did', `took the job up again${knows ? '' : ', with a new Claude'}`); send('step', { text: 'Claude broke off, going on' }); return setState('working') }

@@ -1,6 +1,6 @@
 // The panel in an ordinary browser window, for practice and for computers without the Mac bar.
 import { address, build, parse, rtl } from '/answer.js'
-import { phrase, plain, question, t } from '/words.js'
+import { onWindows, phrase, plain, question, t } from '/words.js'
 
 const $ = id => document.getElementById(id)
 const key = location.hash.slice(1) || sessionStorage.getItem('claudius') || ''
@@ -58,7 +58,7 @@ function handle(m) {
   if (m.type === 'doing') $('status').textContent = m.text
   if (m.type === 'ask') showAsk(m)
   if (m.type === 'answered' && asking?.id === m.id) showAsk(null)
-  if (m.type === 'permissions') { const left = [!m.control && 'Accessibility', !m.see && 'Screen Recording'].filter(Boolean); $('permit').hidden = !left.length; $('permitLeft').textContent = left.length ? `Still needed: ${left.join(' and ')}.` : '' }
+  if (m.type === 'permissions') { const left = [!m.control && 'Accessibility', !m.see && 'Screen Recording'].filter(Boolean); $('permit').hidden = !left.length || onWindows(); $('permitLeft').textContent = left.length ? `Still needed: ${left.join(' and ')}.` : '' }
   if (m.type === 'next') { const d = line('next', ''); d.append(...m.list.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => tell(t); return b })); $('talk').scrollTop = 1e6 }
   if (m.type === 'user') { $('talk').querySelector('.next')?.remove(); line('user', m.text) }
   if (m.type === 'note') line('note', phrase(plain(m.text)))

@@ -4,7 +4,7 @@ import { when } from './words.mjs'
 
 const SAY = {
   offline: 'There is no connection to Claude. Check your internet, then press “Try again”.',
-  signin: `Claude Code is signed out. Open ${process.platform === 'win32' ? 'PowerShell' : 'Terminal'}, type claude, sign in with /login, then press “Try again”.`,
+  signin: 'Claude Code is signed out. Open Terminal, type claude, sign in with /login, then press “Try again”.',
   credit: 'Your Claude account has no credit left. Add some there, then press “Try again”.',
   busy: 'Claude has too much to do right now. Wait a minute, then press “Try again”.',
   other: 'Claude broke off in the middle. Press “Try again” to go on.'
