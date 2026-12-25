@@ -1,6 +1,6 @@
 // Adds the /claudius command to Claude Code for this user, with its own copy
 // of the app. On a Mac it also builds the bar and puts Claudius in this user's
-// Applications folder. Run again to update. Use --remove to take it all away.
+// Applications folder. On Windows it puts the whole app into this user's Programs folder. Run again to update. Use --remove to take it all away.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -10,6 +10,10 @@ import { home, macApp } from './core/place.mjs'
 import { save } from './core/store.mjs'
 
 const from = path.dirname(fileURLToPath(import.meta.url))
+if (process.platform === 'win32') {        // a way of its own, see core/os/setup.mjs
+  const { Setup } = await import('./core/os/setup.mjs'), away = process.argv.slice(2).some(a => /^(?:--)?remove$/.test(a)), setup = new Setup({ from }); process.chdir(os.homedir())        // the folder it stands in could not be moved
+  try { await (away ? setup.remove() : setup.install()); process.exit(0) } catch (e) { console.error(e.message); process.exit(1) }
+}
 const to = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'skills', 'claudius')
 const mark = path.join(to, '.claudius-install.json'), app = path.join(to, 'app'), fresh = path.join(to, 'app.new')
 // The same app under its earlier name. Its settings come along, and it makes room once this one is in place.

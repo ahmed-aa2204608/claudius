@@ -12,6 +12,7 @@ import { meant, order, sites as sitesIn, titled } from './crew.mjs'
 import { Files, MOST as FILES } from './files.mjs'
 import { clip } from './pick.mjs'
 import { PIECES } from './prompt.mjs'
+import { MISSING, endTree } from './os/claude.mjs'
 import { load, save } from './store.mjs'
 import { sayOf, trouble, trying } from './trouble.mjs'
 import { Web } from './web.mjs'
@@ -168,7 +169,7 @@ export class Jobs extends EventEmitter {
       if (!c.task?.fall()) return this.#end(j, 'failed', 'Claude ended several times in the middle of it.')
       const knows = c.task.falls === 1 && !!c.options?.keep && !!c.session.id; if (knows) c.session.restart({ knows }); else { c.renew(); if (c.files?.known) c.tellLater(c.files.known) } this.#step(j, 'Claude broke off, going on'); if (!c.takeUp({ knows })) this.#end(j, 'failed', 'Claude broke off in the middle of it.')
     })
-    on(c.session, 'problem', () => this.#end(j, 'failed', 'Claude Code could not be started. Check that it is installed.'))
+    on(c.session, 'problem', p => this.#end(j, 'failed', p === MISSING ? p : 'Claude Code could not be started. Check that it is installed.'))
     const d = new Date(this.now()); c.tellLater(`From Claudius: it is ${d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${j.about ? ` ${j.about}` : ''}`); if (j.files.length) this.#hand(j, j.files)
     // Should one that was cut off come to the same thing again, the question says that it was done before.
     c.tell(j.task); if (c.ledger?.acts) c.ledger.acts.push(...j.acts.map(title => ({ title, kept: true })), ...j.started ? [{ title: j.started, doubt: true, kept: true }] : []); j.started = ''; this.#look(j)
@@ -181,7 +182,7 @@ export class Jobs extends EventEmitter {
   // Everything stands still at once, whatever Claude answers. Then its tabs close and its Claude ends, if need be by force.
   #dismiss(c) {
     const child = c.session?.child; try { c.stop?.()?.catch?.(() => {}) } catch {} const end = Promise.resolve().then(() => c.close()).catch(e => this.emit('fault', e))
-    const gone = new Promise(r => { if (!child?.pid || child.exitCode !== null || child.signalCode) return r(); child.once('exit', r); setTimeout(() => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL') }, 300) }); (this.leaving ??= new Set()).add(gone); gone.then(() => this.leaving.delete(gone)); return Promise.all([end, gone])
+    const gone = new Promise(r => { if (!child?.pid || child.exitCode !== null || child.signalCode) return r(); child.once('exit', r); setTimeout(() => { if (child.exitCode === null && !child.signalCode) endTree(child, 'SIGKILL') }, 300) }); (this.leaving ??= new Set()).add(gone); gone.then(() => this.leaving.delete(gone)); return Promise.all([end, gone])
   }
   async close() { this.closing = true; clearInterval(this.watch); clearTimeout(this.telling); this.telling = null; await Promise.allSettled([...this.list.filter(j => j.c).map(j => { const { c } = j; j.c = null; return this.#dismiss(c) }), ...this.leaving ?? []]) }
 

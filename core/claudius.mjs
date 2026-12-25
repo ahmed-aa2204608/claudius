@@ -37,6 +37,8 @@ export class Claudius extends EventEmitter {
     // Steps that Claude is still writing begin at once, unless the person has just said something.
     this.early = new Early({ begin: (name, args) => this.#do(name, args), may: () => !this.halted && !this.hands.pendingSteers.size })
     this.driver.on?.('loose', ([key, text]) => this.goals.loose(key, text))
+    // On Windows the pipe is open to reading for other users of the computer, but only this user can write to it, and nothing is ever
+    // sent before the right token has arrived. So nobody else learns anything there.
     const pipe = `qh-${randomBytes(6).toString('hex')}`
     this.socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : path.join(os.tmpdir(), pipe)
   }

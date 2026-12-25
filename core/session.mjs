@@ -7,14 +7,16 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
+import { MISSING, claudeCode, endTree, startOf } from './os/claude.mjs'
+import { helper } from './os/win.mjs'
 
 // tools: built-in tools of Claude Code that it may have, none by default. allow: what it may use without asking.
 // onAsk({ tool, input, signal }): decides about everything else; true, or { input } to change it, allows, anything else is a
-// no, and { message } says why. keep: Claude Code keeps a copy of the conversation, so that it can be taken up again.
+// no, and { message } says why. command: claude is looked for where it is installed; anything else is started as it is, as in tests. keep: Claude Code keeps a copy of the conversation, so that it can be taken up again.
 export class LiveSession extends EventEmitter {
-  constructor({ command = 'claude', model = 'sonnet', effort = 'low', systemPrompt, mcpConfig, cwd, tools = [], allow = ['mcp__hands'], keep = false, onAsk = null }) {
+  constructor({ command = 'claude', model = 'sonnet', effort = 'low', systemPrompt, mcpConfig, cwd, tools = [], allow = ['mcp__hands'], keep = false, onAsk = null, system = process.platform, windows = helper, find = claudeCode }) {
     super()
-    Object.assign(this, { command, model, effort, systemPrompt, mcpConfig, cwd, tools, allow, keep, onAsk }); this.asked = new Map()
+    Object.assign(this, { command, model, effort, systemPrompt, mcpConfig, cwd, tools, allow, keep, onAsk, system, windows, find }); this.asked = new Map()
     this.busy = false; this.size = 0        // how long the conversation is, in tokens
     this.controls = new Map(); this.waiting = new Set()        // messages that Claude has not begun with yet
   }
@@ -31,14 +33,18 @@ export class LiveSession extends EventEmitter {
 
   // resume: with the conversation of the one before, which only is there when copies are kept.
   start(resume = null) {
+    const { system, windows } = this, code = this.command === 'claude' ? this.find({ system }) : startOf(this.command, { system })
+    if (!code) { this.child = null; this.#over(); setImmediate(() => this.emit('problem', MISSING)); return }
     const files = this.#setup()
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--include-partial-messages', '--replay-user-messages', '--restricted', '--strict-mcp-config', ...(this.keep ? resume ? ['--resume', resume] : [] : ['--no-session-persistence']),
       '--mcp-config', files.mcp, '--tools', this.tools.join(','), ...(this.allow.length ? ['--allowedTools', this.allow.join(',')] : []),
       ...(this.onAsk ? ['--permission-mode', 'manual', '--permission-prompt-tool', 'stdio'] : []),
       '--model', this.model, '--effort', this.effort, '--system-prompt-file', files.prompt]
-    const child = this.child = spawn(this.command, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'],
+    const child = this.child = spawn(code.file, [...code.first, ...args], { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       env: { ...process.env, MCP_TOOL_TIMEOUT: '86400000' } })   // a paused task may wait a long time
+    // On Windows the helper sees to it that Claude and what it starts end with us, however we end. Each has a name of its own there, because several run at once.
+    if (system === 'win32' && child.pid) { const name = `claude ${child.pid}`; windows.keep(name, 'hold', { pid: child.pid, children: true }); child.once('exit', () => windows.forget(name)) }
     child.stdin.on('error', () => {})        // it may end just while something is written to it
     child.on('error', e => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('problem', e.message) })
     child.on('exit', code => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('closed', code) })
@@ -54,7 +60,7 @@ export class LiveSession extends EventEmitter {
   #over() { this.busy = this.tidying = this.next = false; this.size = 0; this.waiting.clear(); clearTimeout(this.resting); for (const a of this.asked.values()) a.abort(); this.asked.clear(); for (const done of this.controls.values()) done(null); this.controls.clear() }
   // A new Claude in place of one that ended or cannot go on. It knows nothing of the conversation before.
   // atOnce: the old one hangs, so it is ended at once. knows: the new one takes up the kept conversation instead.
-  restart({ atOnce = false, knows = false } = {}) { const old = this.child; this.child = null; this.#over(); if (old?.pid && old.exitCode === null && old.signalCode === null) { old.stdin.end(); const end = how => { try { old.kill(how) } catch {} }, hard = () => end('SIGKILL'); process.once('exit', hard); old.once('exit', () => process.off('exit', hard)); if (atOnce) hard(); else { setTimeout(end, 2000).unref(); setTimeout(hard, 4000).unref() } } const id = knows && this.keep ? this.id : null; this.id = null; this.start(id) }        // one that hangs does not hear a polite request
+  restart({ atOnce = false, knows = false } = {}) { const old = this.child; this.child = null; this.#over(); if (old?.pid && old.exitCode === null && old.signalCode === null) { old.stdin.end(); const end = how => endTree(old, how, { system: this.system }), hard = () => end('SIGKILL'); process.once('exit', hard); old.once('exit', () => process.off('exit', hard)); if (atOnce) hard(); else { setTimeout(end, 2000).unref(); setTimeout(hard, 4000).unref() } } const id = knows && this.keep ? this.id : null; this.id = null; this.start(id) }        // one that hangs does not hear a polite request
   get alive() { return !!this.child?.pid && this.child.exitCode === null && this.child.signalCode === null }
 
   #write(m) { if (this.child?.stdin.writable) this.child.stdin.write(JSON.stringify(m) + '\n') }
