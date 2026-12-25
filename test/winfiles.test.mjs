@@ -8,6 +8,7 @@ import { deflateSync } from 'node:zlib'
 import { line, pdf, png, sheet, slides, word } from './papers.mjs'
 
 const base = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-winfiles-'))); process.env.CLAUDIUS_HOME = path.join(base, 'own'); test.after(() => rmSync(base, { recursive: true, force: true }))
+process.env.CLAUDIUS_SHELL = path.join(base, 'none')
 const { Files } = await import('../core/files.mjs'), { Places } = await import('../core/os/places.mjs'), { Change } = await import('../core/change.mjs'), { Keep } = await import('../core/keep.mjs'), { Live } = await import('../core/live.mjs'), { opened, inFront } = await import('../core/opened.mjs'), { runProgram } = await import('../core/program.mjs'), { take } = await import('../core/office.mjs'), { word: fresh } = await import('../core/fresh.mjs')
 const U = 'C:\\Users\\Test', OWN = `${U}\\AppData\\Local\\Claudius`, CLOUD = `${U}\\OneDrive - Firm`, REAL = { ok: true, home: 'c:\\users\\test', desktop: `${CLOUD}\\Desktop`, documents: `${CLOUD}\\Dokumente`, downloads: 'D:\\Loads', pictures: `${U}\\Pictures`, music: `${U}\\Music`, videos: `${U}\\Videos`, onedrive: [CLOUD] }
 // A disk from a list of files. links: a written place, and where it really leads.
