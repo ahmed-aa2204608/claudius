@@ -91,7 +91,7 @@ You need Windows 11, [Node.js](https://nodejs.org) 22 or later, Claude Code, sig
 node install.mjs
 ```
 
-This needs no administrator rights. It fetches the screen driver, checks its checksum and signature, puts Claudius into `%LOCALAPPDATA%\Programs\Claudius`, and adds it to the Start menu and `/claudius` to Claude Code. It does not start by itself when you sign in, unless you switch that on. Run it again to update; if that fails, the old version stays. `node install.mjs remove` takes everything away except your settings, which are in `%LOCALAPPDATA%\Claudius`.
+This needs no administrator rights. It fetches the screen driver, checks its checksum and signature, puts Claudius into `%LOCALAPPDATA%\Programs\Claudius`, and adds it to the Start menu and `/claudius` to Claude Code. It does not start by itself when you sign in, unless you switch that on. Run it again to update: it closes Claudius, and opens it again if it was open. If that fails, the old version stays. `node install.mjs remove` takes everything away except your settings, which are in `%LOCALAPPDATA%\Claudius`.
 
 | Keys | |
 |---|---|
@@ -99,7 +99,9 @@ This needs no administrator rights. It fetches the screen driver, checks its che
 | Hold Right Ctrl | Talk; let go to send |
 | Esc twice | Stop |
 
-Not there yet: dictating into other apps, small programs that Claude writes for a job, and changing a document while it is open in Word, Excel or PowerPoint. Programs that run as administrator cannot be used, and Windows asks its own questions about administrator rights only to you.
+Websites open in a separate browser that belongs to Claudius and starts empty, so sign in there once where you need to. If the installer says that Claude Code is too old, type `claude update` and run it again.
+
+Not there yet: working inside your own browser, dictating into other apps, small programs that Claude writes for a job, and changing a document while it is open in Word, Excel or PowerPoint. Programs that run as administrator cannot be used, and Windows asks its own questions about administrator rights only to you.
 
 ## Tests
 
