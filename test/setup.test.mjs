@@ -24,7 +24,7 @@ function world(t, { shell = true, dotnet = true, signed = 'Valid|CN="Cua AI, Inc
   }
   const zip = Buffer.from('a zip'), make = more => new Setup({ from: at('source'), env: { SystemRoot: 'C:\\Windows', ...env }, node: '/node/node.exe', home: at('home'), user: at('user'), local: at('local'), claude: () => claude, patience: 300, run, get: async u => { did.push(u); return { ok: true, arrayBuffer: async () => zip } }, log: m => said.push(m), ...more })
   const kept = DRIVER.x64[1], arm = DRIVER.arm64[1]; DRIVER.x64[1] = DRIVER.arm64[1] = sum(zip); t.after(() => { DRIVER.x64[1] = kept; DRIVER.arm64[1] = arm })
-  return { at, put, did, said, make, read: f => readFileSync(at(f), 'utf8'), to: f => `local/Programs/Claudius/${f}`, link: at('user', 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Claudius.lnk') }
+  return { at, put, did, said, make, run, read: f => readFileSync(at(f), 'utf8'), to: f => `local/Programs/Claudius/${f}`, link: at('user', 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Claudius.lnk') }
 }
 
 test('a first installation puts everything in its place', async t => {
@@ -33,6 +33,11 @@ test('a first installation puts everything in its place', async t => {
   const s = JSON.parse(w.read('home/setup.json')); assert.deepEqual(Object.keys(s), ['node', 'launcher', 'path']); assert.equal(s.launcher, w.at(w.to('launch.mjs'))); assert.ok(s.path.startsWith('C:\\claude;')); assert.ok(s.path.includes('C:\\Windows\\System32;'))
   assert.ok(existsSync(w.link)); assert.match(w.said.at(-1), /^Installed\. Open Claudius from the Start menu/); assert.ok(w.read('user/.claude/skills/claudius/SKILL.md').includes('Programs/Claudius/launch.mjs" start'))
   assert.deepEqual(readdirSync(w.at('local/Programs')), ['Claudius']); assert.ok(!existsSync(w.at(w.to('unpack')))); assert.ok(!w.did.some(d => /CurrentVersion\\Run/.test(d)), 'nothing starts at sign-in')
+})
+test('what was open before an update is open again after it, and nothing else is opened', async t => {
+  const w = world(t), opened = [], open = f => opened.push(f), run = (f, args, o) => { if (args.at(-1) === 'stop') rmSync(w.at('home/running.json'), { force: true }); return w.run(f, args, o) }
+  await w.make({ open, run }).install(); await w.make({ open, run }).install(); assert.deepEqual(opened, [])
+  w.put('home/running.json', JSON.stringify({ pid: process.pid })); await w.make({ open, run }).install(); assert.deepEqual(opened, [w.at(w.to('win/app/Claudius.exe'))]); assert.equal(w.said.at(-1), 'Installed, and Claudius is open again.')
 })
 test('the driver fits the processor', async t => { const w = world(t, { env: { PROCESSOR_ARCHITECTURE: 'AMD64', PROCESSOR_ARCHITEW6432: 'ARM64' } }); await w.make().install(); assert.ok(w.did.some(d => d.endsWith('windows-arm64.zip'))) })
 test('an update closes the old one politely, keeps settings and the driver', async t => {
