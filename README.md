@@ -84,10 +84,18 @@ To remove it again, run `node install.mjs --remove`.
 ## Tests
 
 ```bash
-npm test
+npm test              # the unit tests, two minutes
+npm run test:all      # everything that needs neither the screen nor Claude, eight minutes
 ```
 
-These are quick and touch nothing. The other scripts in `test/` use real Claude, open windows and can use your Claude limit; each says at the top what it does.
+`test:all` runs the scripts in `test/` side by side, each with its own folder and port, and ends with one table. It lists what it left out, and why. Two options add more:
+
+| Option | Adds |
+|---|---|
+| `-- --screen` | Tests that open windows. They run one by one, and only while nobody is using the Mac. |
+| `-- --claude` | Tests with the real Claude. They use your Claude limit. |
+
+`npm run test:all -- --list` shows the names, and `-- --only page,side` runs only some of them. Each script says at the top what it does.
 
 ## How it is built
 
