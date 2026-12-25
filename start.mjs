@@ -268,7 +268,7 @@ const allowed = req => {
 }
 const files = { '/': ['index.html', 'text/html'], '/panel.css': ['panel.css', 'text/css'], '/panel.js': ['panel.js', 'text/javascript'],
   '/bar': ['bar.html', 'text/html'], '/bar.css': ['bar.css', 'text/css'], '/bar.js': ['bar.js', 'text/javascript'],
-  '/look.js': ['look.js', 'text/javascript'], '/feel.js': ['feel.js', 'text/javascript'], '/wreath.js': ['wreath.js', 'text/javascript'],
+  '/look.js': ['look.js', 'text/javascript'], '/feel.js': ['feel.js', 'text/javascript'], '/glass.js': ['glass.js', 'text/javascript'], '/wreath.js': ['wreath.js', 'text/javascript'],
   '/answer.js': ['answer.js', 'text/javascript'], '/words.js': ['words.js', 'text/javascript'], '/talk.js': ['talk.js', 'text/javascript'] }
 
 let holding = null

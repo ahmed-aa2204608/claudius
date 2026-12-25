@@ -1,0 +1,90 @@
+<!doctype html><meta charset="utf-8"><title>The logo of Claudius</title>
+<!-- Draws the logo: the laurel wreath that keeps a small light, in a clear piece of glass, on orange. glass.mjs makes the pictures for the app from it.
+     glass.html#w=1024&mode=icon: the app icon. mode=mark: the glass alone. mode=glass&tint=0..3: without wreath and light, as the bar needs it
+     (0 clay, 1 gold, 2 green, 3 grey). mode=shade: its shadow. rim, big, leaves: thicker, larger and fewer for small pictures. -->
+<body style="margin:0;background:transparent"><script>
+const q=new URLSearchParams(location.hash.slice(1)),W=+(q.get('w')||1024),mode=q.get('mode')||'scene'
+const c=document.createElement('canvas');c.width=c.height=W;c.style.cssText=`display:block;width:${W}px;height:${W}px`;document.body.append(c)
+const g=c.getContext('webgl2',{premultipliedAlpha:true,preserveDrawingBuffer:true,antialias:false})
+const F=`#version 300 es
+precision highp float; out vec4 o; uniform float W; uniform int mode; uniform float LOBES, TURN, LEAVES, RIM, BIG; uniform int TINT;
+const float PI=3.14159265;
+float smin(float a,float b,float k){ if(k<=0.)return min(a,b); float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
+mat2 rot(float a){ float s=sin(a),c=cos(a); return mat2(c,-s,s,c); }
+// the outline: soft waves around a disc. k: how soft the creases are
+float blob(vec2 p,float k){ float R=1., n=LOBES, step_=2.*PI/n, a=atan(p.y,p.x)-TURN, best=1e9; 
+  float rl=.445, rc=R-rl; float i0=floor(a/step_+.5);
+  for(int j=-1;j<=1;j++){ float an=(i0+float(j))*step_+TURN; best=smin(best,length(p-rc*vec2(cos(an),sin(an)))-rl,k); }
+  return smin(best,length(p)-.84,k); }
+vec2 grad(vec2 p,float k){ float e=.002; return normalize(vec2(blob(p+vec2(e,0),k)-blob(p-vec2(e,0),k),blob(p+vec2(0,e),k)-blob(p-vec2(0,e),k))+1e-6); }
+float vesica(vec2 p,float r,float d){ p=abs(p); float b=sqrt(r*r-d*d); return ((p.y-b)*d>p.x*b)?length(p-vec2(0.,b)):length(p-vec2(-d,0.))-r; }
+// the laurel wreath: leaves on an arc that is open at the top
+float leafy(vec2 l,float len,float w){ // foot at 0, tip at len: one side fuller near the foot, a soft point at the tip
+  float t=clamp(l.y/len,0.,1.); float e=w*pow(sin(PI*pow(t,.80)),.86)*(1.-.10*t); float d=abs(l.x)-e; float slope=1.35; 
+  if(l.y<0.) return (abs(l.x)-l.y*.9)/slope; if(l.y>len) return (abs(l.x)+(l.y-len)*.55)/slope; return d/slope; }
+float wreath(vec2 p,out float along){ float m=1e9; along=0.; p=(p-vec2(0.,.05))/BIG+vec2(0.,.05); p.x=abs(p.x); int n=int(LEAVES); 
+  for(int i=0;i<n;i++){ float t=float(i)/float(n-1), a=-PI/2.+mix(.17,2.36,t), len=mix(.400,.262,pow(t,1.25)), w=mix(.092,.066,t)*(1.+.13*(5.-LEAVES)); len*=1.+.13*(5.-LEAVES);
+    vec2 at=.375*vec2(cos(a),sin(a)); float dir=a+PI/2.-mix(.50,.44,t); vec2 ax=vec2(cos(dir),sin(dir)); vec2 r=p-at; vec2 l=vec2(dot(r,vec2(-ax.y,ax.x)),dot(r,ax));
+    float v=leafy(l,len,w)-.007; if(v<m){m=v;along=l.x;} }
+  return m; }
+vec3 pal(float t,vec3 a,vec3 b,vec3 c_){ return t<.5?mix(a,b,t*2.):mix(b,c_,t*2.-1.); }
+vec3 hex(int h){ return vec3(float((h>>16)&255),float((h>>8)&255),float(h&255))/255.; }
+// what lies behind: light from the left, deep towards the upper right, light rays on the floor
+vec3 ground(vec2 p){ float t=clamp(.47+.33*p.x+.25*p.y,0.,1.); vec3 c=pal(smoothstep(0.,1.,t),hex(0xFFBE92),hex(0xF27E49),hex(0xCB3F14));
+  c=mix(c,hex(0xFFB37E),.60*smoothstep(1.0,0.,length((p-vec2(-.05,-1.25))*vec2(.7,1.)))); 
+  vec2 f=p-vec2(.02,-1.075); float x=f.x, y=f.y, l=0.; // light bent by the glass: thin bright bows that open to both sides
+  for(int i=0;i<4;i++){ float k=float(i), s=mod(k,2.)<.5?1.:-1.; float bow=s*(.075+.050*k)*x*abs(x)+(.013*k-.015)*s+.024*sin(x*(3.4+k)+k*1.7); float wd=.006+.030*abs(x)+.003*k; l+=exp(-pow((y-bow)/wd,2.))*exp(-pow(abs(x)/(.75+.12*k),2.2))*smoothstep(.0,.24,abs(x+.05*s))*(.60-.10*k); }
+  c=mix(c,vec3(1.,.93,.82),clamp(l*1.25,0.,.92)); c=mix(c,hex(0xD0481A),.62*exp(-pow(length(f*vec2(1.7,10.)),2.))); return c; }
+// what the glass body holds: white light at the edge, colour in the middle, a deep ember low down
+vec3 body(vec2 p){ float d=-mix(blob(p,.16),length(p)-.985,.50); vec3 c=pal(clamp(.5-.55*p.y+.1*p.x,0.,1.),hex(0xFFC596),hex(0xFFAC76),hex(0xFB8A4C));
+  c=mix(c,hex(0xFFCB82),.85*exp(-3.4*dot(p-vec2(.34,.22),p-vec2(.34,.22)))); 
+  c=mix(c,hex(0xF0480E),.92*exp(-5.2*dot((p-vec2(.05,-.47))*vec2(.80,1.15),(p-vec2(.05,-.47))*vec2(.80,1.15))));
+  float side=.5+.5*dot(normalize(p+1e-5),normalize(vec2(-.75,.8))); float w=smoothstep(mix(.34,.50,side),.05,d); c=mix(c,mix(hex(0xFFF1E4),vec3(1.,.995,.985),side),pow(w,1.25)*mix(.90,1.,side)); return c; }
+float bar(float x,float at,float w){ return exp(-pow((x-at)/w,2.)); }
+// the room around the glass: soft white windows, warm walls and a few dark edges
+vec3 room(vec3 r){ float az=atan(r.y,r.x), el=r.z; vec3 c=mix(hex(0xE8622A),hex(0xFFD9BC),smoothstep(-.9,.9,r.y*.8-r.x*.45)); 
+  c=mix(c,vec3(1.5,1.44,1.36),smoothstep(.35,.85,dot(r,normalize(vec3(-.62,.66,.40))))); c=mix(c,vec3(1.35,1.2,1.05),.9*smoothstep(.80,.95,dot(r,normalize(vec3(.72,-.52,.42)))));
+  c=mix(c,hex(0x4A1204),.85*bar(el,.02+.10*sin(az*3.+.7),.13)*(.45+.55*sin(az*2.+2.4)*sin(az*5.+.3))); return c; }
+vec4 shape(vec2 p){ // glass body over a clear ground, with alpha
+  float d=blob(p,.018); vec2 n=grad(p,.018); float T=RIM*(.064+.034*smoothstep(.35,-1.,dot(n,normalize(vec2(-.22,1.))))); 
+  if(d>0.) return vec4(0.); 
+  float x=clamp(1.+2.*d/T,-1.,1.); vec3 c; // 1 at the outer edge, -1 where the body begins
+  if(d<-T){ c=body(p); }
+  else { float az=atan(n.y,n.x); float ul=dot(n,normalize(vec2(-.70,.72))), lr=dot(n,normalize(vec2(.72,-.70))), down=smoothstep(.25,-.95,dot(n,normalize(vec2(.12,1.))));
+    float lit=pow(max(ul,0.),1.5), lit2=pow(max(lr,0.),4.);
+    // clear: the ground, pulled inwards, then the body's own light shining into the glass
+    vec3 thr; for(int i=0;i<3;i++){ float s=1.+(float(i)-1.)*.16; thr[i]=ground(p*(1.-.10*s*x)-n*x*.30*s)[i]; }
+    thr=mix(thr,vec3(1.,.97,.93),(.34+.30*lit+.16*lit2)*(1.-.6*down)); thr=mix(thr,body(p-n*.10),smoothstep(-.35,-1.,x)*.75);
+    // on the lower side the glass is thick: strong colour gathers there, in streaks that run along the edge
+    float w1=x*5.5+1.5*sin(az*2.+.5)+.8*sin(az*5.); vec3 streak=pal(.5+.5*sin(w1),hex(0xFFC27A),hex(0xFF6A1F),hex(0xC42E04)); thr=mix(thr,streak,down*.86*smoothstep(.80,.25,abs(x+.12)));
+    c=thr; float edge=T/(.074*RIM); 
+    float br=.5+.5*sin(az*3.+.9)*sin(az*2.-.5), br2=.5+.5*sin(az*4.-1.1)*sin(az*3.+2.);
+    #define L(at,w) bar(x,at,(w)/edge)
+    c=mix(c,hex(0xB23A0C),(.05+.42*br2*br2)*L(.34,.06)*(1.-.85*lit)*(.45+.55*down));                     // faint inner shadow
+    float dl=max(smoothstep(.18,.85,br),.95*smoothstep(.60,.95,dot(n,normalize(vec2(-1.,.12))))*(.55+.45*sin(az*9.))); c=mix(c,hex(0x641A04),(.12+.84*dl)*L(.66,.045+.055*dl));                                    // the fine dark line, stronger here, almost gone there
+    c=mix(c,vec3(1.),(.62+.38*max(lit,lit2))*L(.89,.075)); c=mix(c,vec3(1.),(.34+.66*max(lit,.8*lit2))*L(.45,.050+.05*lit)); // the two bright lines
+    float gl=smoothstep(.25,.9,.5+.5*sin(az*3.-2.2)*sin(az*2.+.35)); c=mix(c,vec3(1.),clamp(.95*lit*(.30+.70*br2)+.85*gl*(1.-down),0.,1.)*bar(x,.10,.34)); c=mix(c,vec3(1.,.985,.96),(.35+.30*lit)*L(-.80,.13)); c=mix(c,hex(0xF0884A),.42*L(-.52,.07)*(1.-lit)*(.35+.65*down)); }
+  float in_=clamp(x,-1.,1.); return vec4(min(c,1.),1.); }
+vec4 mark(vec2 p){ vec4 s=shape(p); if(s.a==0.) return s; float al; float m=wreath(p,al), px=2.6/W; 
+  float sh=wreath(p+vec2(-.012,.030),al); s.rgb=mix(s.rgb,s.rgb*vec3(.93,.70,.55),.45*smoothstep(.05,-.03,sh)); m=wreath(p,al); float half_=smoothstep(-px,px,al);
+  vec3 leaf=pal(clamp(.5-p.y*.80-p.x*.10,0.,1.),hex(0xB9512A),hex(0x8C2E0E),hex(0x4C1002)); leaf*=mix(1.13,.93,half_); s.rgb=mix(s.rgb,leaf,smoothstep(px,-px,m));
+  float r=length(p-vec2(0.,.05)); s.rgb=mix(s.rgb,vec3(1.,.94,.82),.88*exp(-r*r*26.)); s.rgb=mix(s.rgb,mix(vec3(1.),hex(0xFFE9B8),smoothstep(.045,.112*BIG,r)),smoothstep(.110*BIG+px,.110*BIG-px,r)); return s; }
+// the same glass in another colour: gold when something waits, green when it is done, grey when it is closed
+vec3 tinted(vec3 c){ if(TINT==0) return c; float hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b)), v=hi, k=hi-lo; if(TINT==3){ float l=dot(c,vec3(.32,.52,.16)); return mix(vec3(l),c,.10)*mix(.80,.97,l); }
+  float warm=k>.001?clamp((c.g-lo)/k,0.,1.):.5; vec3 far_=TINT==1?mix(vec3(1.,.60,.02),vec3(1.,.80,.22),warm):mix(vec3(.0,.62,.36),vec3(.30,.90,.62),warm); return (lo+k*far_)*(TINT==1?1.:mix(.90,1.,lo/max(v,.001))); }
+float tile(vec2 p,float h,float r){ vec2 q=abs(p)-h+r; float n=4.6; vec2 u=max(q,0.); return pow(pow(u.x,2.5)+pow(u.y,2.5),1./2.5)+min(max(q.x,q.y),0.)-r; }
+void main(){ vec4 sum=vec4(0.); const int S=4; for(int i=0;i<S;i++)for(int j=0;j<S;j++){ vec2 u=(gl_FragCoord.xy+(vec2(i,j)+.5)/float(S)-.5)/W*2.-1.; vec4 c;
+    if(mode==2){ c=mark(u*1.03); } else if(mode==3){ c=shape(u*1.03); c.rgb=tinted(c.rgb); }
+    else if(mode==4){ vec2 p=u*1.03*1.5; float d=blob(p,.018), e=blob(p+vec2(0.,.17),.30); c=vec4(.16,.05,.01,d<0.?0.:.30*smoothstep(.25,-.28,e)+.14*exp(-d*24.)); }                                    // the glass alone
+    else { float full=mode==0?1.:.8047; vec2 v=u/full; float gs=mode==1?.86:.82; vec2 p=(v-vec2(0.,.045))/gs; vec3 b=ground(p);
+      // its shine on the ground, and light that flares at the upper left
+      float d=blob(p,.05); b=mix(b,vec3(1.,.93,.86),.30*exp(-max(d,0.)*16.)*(.35+.65*max(dot(normalize(p),normalize(vec2(-.7,.7))),0.))); b=mix(b,b*vec3(.97,.70,.52),.62*exp(-max(d,0.)*8.)*max(-normalize(p).y,0.));
+      vec4 m=mark(p); b=mix(b,m.rgb,m.a); vec2 fp=p-.985*vec2(cos(2.62),sin(2.62)); float fl=.62*exp(-dot(fp,fp)*60.)+.22*exp(-dot(fp,fp)*12.); b=mix(b,vec3(1.,.985,.96),fl); 
+      c=vec4(min(b,1.),1.); if(mode==1){ float t=tile(u,.8047,.37); if(t>0.) c=vec4(0.); else { b+=.30*smoothstep(-.012,0.,t)*vec3(1.)*(.5+.5*u.y); c=vec4(min(b,1.),1.);} } }
+    sum+=vec4(c.rgb*c.a,c.a); } o=sum/float(S*S); }`
+const mk=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))document.body.innerHTML='<pre style="background:#fff;font:16px monospace">'+g.getShaderInfoLog(x);return x}
+const pr=g.createProgram();g.attachShader(pr,mk(g.VERTEX_SHADER,`#version 300 es
+void main(){vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(v*2.-1.,0,1);}`));g.attachShader(pr,mk(g.FRAGMENT_SHADER,F));g.linkProgram(pr);g.useProgram(pr)
+const U=n=>g.getUniformLocation(pr,n);g.uniform1f(U('W'),W);g.uniform1i(U('mode'),{scene:0,icon:1,mark:2,glass:3,shade:4}[mode]);g.uniform1f(U('LOBES'),+(q.get('lobes')||8));g.uniform1f(U('TURN'),(q.has('turn')?+q.get('turn'):22.5)*Math.PI/180);g.uniform1f(U('LEAVES'),+(q.get('leaves')||5));g.uniform1f(U('RIM'),+(q.get('rim')||1));g.uniform1f(U('BIG'),+(q.get('big')||1))
+g.uniform1i(U('TINT'),+(q.get('tint')||0));g.viewport(0,0,W,W);g.drawArrays(g.TRIANGLES,0,3);if(q.has('as')){const p=document.createElement('pre');p.id='out';p.textContent=c.toDataURL(q.get('as'),.94);c.replaceWith(p)}
+</script>
