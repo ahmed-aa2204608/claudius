@@ -17,6 +17,7 @@ import { ALWAYS, NEXT, PROMPT, instructionsFor, toolFor } from './prompt.mjs'
 import { LiveSession } from './session.mjs'
 import { Task } from './task.mjs'
 import { changes } from './words.mjs'
+import { AT, Unwritten } from './unwritten.mjs'
 
 // A longer job is broken into its parts at the start, in the same round as the first step.
 const SEVERAL = '(From Claudius: this seems to have several parts. If so, write them down with parts, in the same message as your first step, and mark them done together with the steps that follow. When one is difficult, do the others and come back to it. It is over when each is done.)'
@@ -35,6 +36,7 @@ export class Claudius extends EventEmitter {
     this.judge = new Judge({ make: text => new LiveSession({ command, model: 'haiku', effort: 'low', cwd: os.tmpdir(), systemPrompt: text, allow: [] }) }); this.goals.moves = () => this.ledger.moves; this.goals.steps = () => this.ledger.count; this.goals.shared = this.ledger; this.goals.on('change', v => { this.ledger.parts = v.list; if (v.list.length) this.task.went({ parts: v.list }) })
     this.token = randomBytes(24).toString('hex')
     // Steps that Claude is still writing begin at once, unless the person has just said something.
+    this.unwritten = new Unwritten()
     this.early = new Early({ begin: (name, args) => this.#do(name, args), may: () => !this.halted && !this.hands.pendingSteers.size })
     this.driver.on?.('loose', ([key, text]) => this.goals.loose(key, text))
     // On Windows the pipe is open to reading for other users of the computer, but only this user can write to it, and nothing is ever
@@ -122,8 +124,8 @@ export class Claudius extends EventEmitter {
         if (/act$|^open_app$|^web_open$|^draw$/.test(name)) this.owed = { ok: !result?.error && (!result?.status || result.status === 'done'), text: sentence(args.closing), unfinished: unfinished(args.closing), unseen: look && !pictured(result) }
         else if (this.owed && pictured(result)) this.owed.unseen = false
         // Opening a file that could not be changed is not the job. Steps in the app itself may be another way to do it.
-        if (/act$/.test(name)) this.unwritten = false; else if (name === 'change_file' && !args.try) this.unwritten = !result?.written
-        if (this.owed) this.owed.unwritten = this.unwritten
+        if (turn === this.ledger.job) this.unwritten.took(name, args, result); if (this.owed) this.owed.unwritten = this.unwritten.words
+        const others = name === 'change_file' && result && this.unwritten.why(result[AT]); if (others) result.other_files = `${others[0].toUpperCase()}${others.slice(1)}. Do that another way, or tell the user at the end.`
         if (left && typeof result === 'object') result.earlier = left
         if (sentence(args.closing) && result && typeof result === 'object') this.#close(sentence(args.closing), result, epoch, name, args)
         reply({ result })
@@ -142,7 +144,7 @@ export class Claudius extends EventEmitter {
     const o = this.owed; this.owed = null; if (!o || this.halted || !/^[-–—\s]*$/.test(words)) return null
     // Claude wrote that more is to be done, and then nothing more. “Done.” would be a guess.
     if (o.ok && o.unfinished) return 'I did the last step, but I cannot say whether all of it is finished.'
-    if (o.unwritten) return 'The last change to the file was not made.'
+    if (o.unwritten) return o.unwritten
     if (o.ok && o.unseen) return 'I did the steps, but I could not check how it looks.'
     // They have read that something was not done, or a question. That is still how it stands.
     if (o.ok && /^[-–—\s]*$/.test(o.text) && this.ledger.admitted) return null
@@ -151,7 +153,7 @@ export class Claudius extends EventEmitter {
   // Shows the last sentence of the task now, if nothing speaks against it.
   #close(text, result, epoch, name, args) {
     if (!text || /^[-–—\s]*$/.test(text)) return
-    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : undone(text) && !this.ledger.refused ? 'your own sentence says that something is left to do. Unless they told you to stop there, or only they may do it, do it now: before a risky press they are asked by itself' : this.ledger.big && !this.ledger.judged && !this.ledger.deeds.length ? 'this job has several parts. Compare their words with what is done, and do what is missing. When all of it is there' : unsure(result, { asked: this.asked && !(this.free() && result.sent), open: this.goals.open, wants: this.wants, text, name, args, only: this.only })
+    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : this.unwritten.why() ? this.unwritten.why() : undone(text) && !this.ledger.refused ? 'your own sentence says that something is left to do. Unless they told you to stop there, or only they may do it, do it now: before a risky press they are asked by itself' : this.ledger.big && !this.ledger.judged && !this.ledger.deeds.length ? 'this job has several parts. Compare their words with what is done, and do what is missing. When all of it is there' : unsure(result, { asked: this.asked && !(this.free() && result.sent), open: this.goals.open, wants: this.wants, text, name, args, only: this.only })
     if (why === LOOK) { result.closing = pictured(result) ? 'Not shown yet, because only the picture can tell whether this is true. Look at it. If all is as you wrote, answer with only a dash, and your sentence is shown. If not, put it right, or say plainly what did not work.' : 'Not shown, because only a picture can tell whether this is true. Look once with picture: true, then go on or tell the user yourself.'; return }
     if (why) { result.closing = `Not shown, because ${why}${why.endsWith('is there') ? ', tell the user yourself.' : '. Read the result, then go on or tell the user yourself.'}`; return }
     result.shown = 'The user has just read your closing sentence. If the result is as it should be, answer with only a dash: -' + (this.suggest ? ' Then the line with ».' : '')
@@ -202,7 +204,7 @@ export class Claudius extends EventEmitter {
   // work only when it clearly stops or changes something, or when it might be about a question that is open. Otherwise Claude
   // reads it when the steps that run now are done.
   tell(text, { heard = false, held = false, sure = !heard || held, did = '', seen = null, also = '' } = {}) {
-    this.#unchecked(); this.parked = null; const busy = this.session.busy, steering = busy && !this.closed, open = steering ? [] : this.lines, done = this.done(), aside = steering && !this.halted && !sure && !did && !changes(text) && !this.questions.size && (!this.hands.paused || this.held); this.halted = this.held = this.closed = false; if (!steering) { this.owed = null; this.unwritten = false }      // after the closing sentence, new words are a new task
+    this.#unchecked(); this.parked = null; const busy = this.session.busy, steering = busy && !this.closed, open = steering ? [] : this.lines, done = this.done(), aside = steering && !this.halted && !sure && !did && !changes(text) && !this.questions.size && (!this.hands.paused || this.held); this.halted = this.held = this.closed = false; if (!steering) { this.owed = null; this.unwritten.clear() }      // after the closing sentence, new words are a new task
     if (!busy) this.hands.forget()
     if (steering) this.goals.fresh(); else { this.lines = []; this.did = []; this.goals.clear(); this.driver.begin?.() }
     if (!steering) this.driver.wake?.(text)?.catch?.(() => {})

@@ -97,6 +97,20 @@ test('slides: a point that stands twice is not lost when it is given once', asyn
   assert.match((await go('twice.pptx', [{ do: 'slide', at: 1, columns: [['Open'], ['A bird']] }])).error, /more than once.*“Open”/); assert.ok(readFileSync(at).equals(old))
   assert.ok(!(await go('twice.pptx', [{ do: 'slide', at: 1, columns: [['Open'], ['A bird', 'Open']] }])).error)
 })
+test('slides: points out of two boxes go side by side, and none of them stands twice', async () => {
+  const { put, go } = make(), two = [['Cats', 'A bird'], ['A cow', 'Fish']], at = put('boxes.pptx', fresh.deck({ slides: [{ title: 'Who', body: two }] })), old = readFileSync(at), of = f => new Paper(readFileSync(f), 'deck').parts.find(p => p.slide === 1), texts = f => of(f).list.map(p => p.text), boxes = x => [...x.matchAll(/<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/g)].map(m => m.slice(1).map(Number)).filter(b => b[2])
+  assert.deepEqual(texts(at), ['Who', ...two.flat()]); const r = await go('boxes.pptx', [{ do: 'slide', at: 1, columns: [['A cow', 'Cats'], ['Fish', 'New', 'A bird']] }]); assert.ok(!r.error, r.error); assert.deepEqual(texts(at), ['Who', 'A cow', 'Cats', 'Fish', 'New', 'A bird'])
+  // They take the room of both, beside each other, and every box has a number of its own.
+  const x = of(at).xml, b = boxes(x).slice(-2), ids = [...x.matchAll(/<p:cNvPr\b[^>]*?\sid="(\d+)"/g)].map(m => m[1]); assert.ok(b[0][0] + b[0][2] < b[1][0] && b[0][1] === b[1][1]); assert.ok(b[1][0] + b[1][2] - b[0][0] > 9e6, 'as wide as both were'); assert.equal(new Set(ids).size, ids.length)
+  assert.ok(!(await go('boxes.pptx', undefined, { undo: true })).error); assert.ok(readFileSync(at).equals(old))
+  // What stands in the second box and is in no column is named, and nothing is written.
+  assert.match((await go('boxes.pptx', [{ do: 'slide', at: 1, columns: [['Cats', 'A bird'], ['Fish']] }])).error, /in no column: “A cow”/); assert.ok(readFileSync(at).equals(old))
+  // When all of them stand in one box, the other box stays as it is, also with a word that is in both.
+  const f = put('own.pptx', fresh.deck({ slides: [{ title: 'Who', body: [['Cats', 'Birds', 'Fish'], ['Fish', 'Note']] }] })); assert.ok(!(await go('own.pptx', [{ do: 'slide', at: 1, columns: [['Cats'], ['Birds', 'Fish']] }])).error); assert.deepEqual(texts(f).sort(), ['Birds', 'Cats', 'Fish', 'Fish', 'Note', 'Who'])
+  // A box that an animation moves cannot simply go.
+  const z = Zip.open(old), name = 'ppt/slides/slide1.xml', last = ids => ids.at(-1)[1], id = last([...z.text(name).matchAll(/<p:cNvPr\b[^>]*?\sid="(\d+)"/g)]); z.set(name, z.text(name).replace('</p:sld>', `<p:timing><p:tnLst><p:par><p:cTn id="1"><p:childTnLst><p:anim><p:cBhvr><p:cTn id="2"/><p:tgtEl><p:spTgt spid="${id}"/></p:tgtEl></p:cBhvr></p:anim></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>`))
+  const m = put('moves.pptx', z.save()), was = readFileSync(m); assert.match((await go('moves.pptx', [{ do: 'slide', at: 1, columns: [['A cow', 'Cats'], ['Fish', 'A bird']] }])).error, /animation/); assert.ok(readFileSync(m).equals(was))
+})
 test('a step that was written into one text is read when it is clear, and else refused with a word on how to write it', async () => {
   const { put, go } = make(), at = put('text.xlsx', fresh.book({ sheets: [{ name: 'Sales', rows }] }))
   const r = await go('text.xlsx', [{ do: 'sheet, add: "Sums, all"' }, { do: '{"do":"cells","at":"A1:B1","values":[["add: this","x"]]}' }, { do: 'look, at: "A1:B1", bold: true' }]); assert.ok(!r.error, r.error); assert.equal(sheet(at, 1).name, 'Sums, all'); assert.equal(sheet(at, 1).get(1, 1).v, 'add: this')

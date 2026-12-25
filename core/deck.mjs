@@ -50,11 +50,15 @@ function columns(paper, step) {
   const n = need(paper, step.at ?? step.slide), part = paper.slides[n - 1], cols = step.columns; let x = paper.zip.text(part)
   if (!Array.isArray(cols) || cols.length < 2 || cols.length > 3 || !cols.every(c => Array.isArray(c) && c.length)) throw say('Give columns as two or three lists of points, the left one first.')
   const flat = t => String(t).replace(/^\s*(?:[-•*]\s+)?/, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), wordsOf = p => all(p, 'a:t').map(e => plain(inner(p, e))).join(''), given = cols.map(c => c.map(String)), wanted = new Set(given.flat().map(flat))
-  const found = shapes(x).filter(s => s.kind === 'p:sp' && !/title/i.test(s.ph && type(s) !== 'subTitle' ? type(s) : '')).map(s => ({ s, points: all(s.xml, 'a:p').map(e => whole(s.xml, e)).map(xml => ({ xml, t: flat(wordsOf(xml)) })).filter(p => p.t) })).map(b => ({ ...b, hits: b.points.filter(p => wanted.has(p.t)).length })).sort((a, b) => b.hits - a.hits)[0]
+  const all_ = shapes(x).filter(s => s.kind === 'p:sp' && !/title/i.test(s.ph && type(s) !== 'subTitle' ? type(s) : '')).map(s => ({ s, points: all(s.xml, 'a:p').map(e => whole(s.xml, e)).map(xml => ({ xml, t: flat(wordsOf(xml)) })).filter(p => p.t) })).map(b => ({ ...b, hits: b.points.filter(p => wanted.has(p.t)).length })).sort((a, b) => b.hits - a.hits), found = all_[0]
   if (!found?.hits) throw say(`None of these points stands on slide ${n}. Give them word for word, as outline_file shows them.`)
-  const lost = found.points.filter(p => !wanted.has(p.t)); if (lost.length) throw say(`These points of slide ${n} are in no column: ${lost.slice(0, 6).map(p => `“${p.t.slice(0, 60)}”`).join(', ')}. Put each one into a column.`)
-  const { s } = found, b = boxOf(paper, part, s); if (!b) throw say(`Where the text of slide ${n} stands is not known. Do it in the app.`)
-  const gap = Math.round(b.w * 0.04), w = Math.floor((b.w - gap * (cols.length - 1)) / cols.length), rest = [...found.points]; let id = Math.max(1, ...shapes(x).map(k => k.id || 0))
+  // Points that stand in no other place than a second box come out of it. That box goes, or they would stand twice.
+  const from = [found]; for (const o of all_.slice(1)) if (o.points.some(p => wanted.has(p.t) && !from.some(f => f.points.some(q => q.t === p.t)))) from.push(o)
+  const here = from.flatMap(f => f.points), lost = here.filter(p => !wanted.has(p.t)); if (lost.length) throw say(`These points of slide ${n} are in no column: ${lost.slice(0, 6).map(p => `“${p.t.slice(0, 60)}”`).join(', ')}. Put each one into a column.`)
+  const { s } = found, places = from.map(f => boxOf(paper, part, f.s)); if (places.some(p => !p)) throw say(`Where the text of slide ${n} stands is not known. Do it in the app.`)
+  const gone = from.slice(1).map(f => f.s); if (gone.length && (all(x, 'p:grpSp').some(g => from.some(f => f.s.at >= g.at && f.s.at < g.end)) || gone.some(g => new RegExp(`<(?:p:spTgt\\b[^>]*\\sspid|a:(?:st|end)Cxn\\b[^>]*\\sid)="${g.id}"`).test(x)))) throw say(`The points of slide ${n} stand in several boxes that are grouped, moved by an animation or joined by a line. Do it in the app.`)
+  const left = Math.min(...places.map(p => p.x)), top = Math.min(...places.map(p => p.y)), b = { x: left, y: top, w: Math.max(...places.map(p => p.x + p.w)) - left, h: Math.max(...places.map(p => p.y + p.h)) - top }        // the room of all of them
+  const gap = Math.round(b.w * 0.04), w = Math.floor((b.w - gap * (cols.length - 1)) / cols.length), rest = [...here]; let id = Math.max(1, ...shapes(x).map(k => k.id || 0))
   const boxes = given.map((c, i) => {
     const text = c.map(t => { const k = rest.findIndex(p => p.t === flat(t)); return k < 0 ? body([t]) : rest.splice(k, 1)[0].xml }).join(''), xf = `<a:xfrm><a:off x="${b.x + i * (w + gap)}" y="${b.y}"/><a:ext cx="${w}" cy="${b.h}"/></a:xfrm>`; let y = s.xml
     const T = all(y, 'p:txBody')[0], ps = all(y, 'a:p', T.open, T.close); y = y.slice(0, ps[0].at) + text + y.slice(ps.at(-1).end)
@@ -65,7 +69,7 @@ function columns(paper, step) {
     id++; return y.replace(/<p:cNvPr\b[^>]*?(\/?)>(?:[\s\S]*?<\/p:cNvPr>)?/, `<p:cNvPr id="${id}" name="Text ${id}"/>`).replace(/<p:ph\b[^>]*?(\/?)>/, '<p:ph type="body" sz="half" idx="4294967295"$1>')
   })
   if (rest.length) throw say(`These points stand more than once on slide ${n}, and not each of them is in a column: ${rest.slice(0, 6).map(p => `“${p.t.slice(0, 60)}”`).join(', ')}. Give each as often as it stands there.`)
-  paper.zip.set(part, x.slice(0, s.at) + boxes.join('') + x.slice(s.end)); return `the text of slide ${n} in ${cols.length} columns`
+  paper.zip.set(part, splice(x, [[s.at, s.end, boxes.join('')], ...gone.map(g => [g.at, g.end, ''])].sort((a, b) => a[0] - b[0]))); return `the text of slide ${n} in ${cols.length} columns`
 }
 const boxOfLayout = p => p.box
 const titleOf = (paper, n) => { const x = paper.parts.find(p => p.name === paper.slides[n - 1])?.xml ?? paper.zip.text(paper.slides[n - 1]), t = shapes(x).find(s => s.ph && /title/i.test(type(s)) && type(s) !== 'subTitle'); return t ? all(t.xml, 'a:t').map(e => inner(t.xml, e)).join('').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').slice(0, 60) : '' }
