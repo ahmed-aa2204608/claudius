@@ -67,7 +67,7 @@ import { Field } from './core/field.mjs'
 import { Names, corrected } from './core/names.mjs'
 import { Speech } from './core/speech.mjs'
 import { isNo, isYes } from './panel/talk.js'
-import { home, openLink, runFile } from './core/place.mjs'
+import { home, openLink, opener, runFile } from './core/place.mjs'
 import { MISSING } from './core/os/claude.mjs'
 import { helper, isWindows } from './core/os/win.mjs'
 import { MODELS, PLAIN, Settings, connects } from './core/settings.mjs'
@@ -541,7 +541,7 @@ const server = http.createServer(async (req, res) => {
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Claudius may already be running.` : e.message); app.close(); process.exit(1) })
 server.listen(port, '127.0.0.1', () => {
   save(runFile, { pid: process.pid, port, key })     // lets /claudius find it again
-  console.log(process.argv.includes('--quiet') ? 'Claudius is ready.' : `Claudius is ready: http://localhost:${port}/#${key}`)
+  console.log(process.argv.includes('--quiet') ? 'Claudius is ready.' : `Claudius is ready: ${opener({ port, key })[1][0]}`)
   if (!process.argv.includes('--no-open')) openLink({ port, key })
 })
 let checking = false, askedMac = false
