@@ -134,6 +134,7 @@ test('the long list of apps is made once; after that only what has a window is l
   let l = d.quick([{ pid: 42, app_name: 'notes' }]); assert.deepEqual(on(l), [['notes.exe', 42]]); assert.deepEqual(l.filter(a => !a.running).map(a => a.name), ['Paint']); assert.deepEqual(on(d.quick([{ pid: 42, app_name: 'notes' }, { pid: 50, app_name: 'notes' }, { pid: 51, app_name: 'paint' }])), [['notes.exe', 42], ['notes.exe', 50], ['paint.exe', 51]])
   // The number of Notes now belongs to a program that nobody knows: the list is made anew once, and then it stands there under its own name.
   assert.equal(d.quick([{ pid: 42, app_name: 'cmd' }]), null); l = d.quick([{ pid: 42, app_name: 'cmd' }]); assert.deepEqual(on(l), [['cmd.exe', 42]]); assert.ok(blockedReason(l[0], 'win32'))
+  const more = ['one', 'two', 'three'].map((app_name, i) => ({ pid: 60 + i, app_name })); assert.equal(d.quick(more), null); assert.equal(d.quick(more).filter(a => a.running).length, 3, 'once for all three')
 })
 test('a second copy of the same program in front is not taken for a window that has just opened', async () => {
   const win = (pid, id, title, z) => ({ pid, window_id: id, app_name: 'Rig', title, layer: 0, z_index: z, is_on_screen: true, bounds: { x: 0, y: 0, width: 400, height: 300 } }), all = [win(1, 11, 'Trial window', 1), win(2, 22, 'Person writes here', 2)], pressed = []

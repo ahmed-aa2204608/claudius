@@ -125,13 +125,13 @@ export class Dialect {
   // The whole list takes seconds there, because every installed program is looked up anew. What is installed hardly ever changes, so that is
   // kept, and only what has a window is looked up. Null when the list has to be made anew: at first, and once for a program nobody knows.
   quick(windows) {
-    if (!this.#kept || !windows?.length) return null; const open = new Map()
+    if (!this.#kept || !windows?.length) return null; const open = new Map(); let fresh = false        // all that nobody knows is noted in one go, so the list is made anew once for all of them
     for (const w of windows) {
       if (open.has(w.pid)) continue; const exe = `${bare(base(w.app_name))}.exe`, was = this.#kept.get(ids.get(w.pid)), app = was?.exe === exe ? was : this.#kept.get(exe)        // the number can belong to another program by now
-      if (!app && !this.#odd.has(exe)) { this.#odd.add(exe); return null }
+      if (!app && !this.#odd.has(exe)) { this.#odd.add(exe); fresh = true }
       open.set(w.pid, { ...(app ?? { name: bare(w.app_name), bundle_id: exe, exe }), pid: w.pid, running: true, active: false }); if (app) ids.set(w.pid, app.bundle_id); else ids.delete(w.pid)
     }
-    const there = new Set([...open.values()].map(a => a.bundle_id)); return [...open.values(), ...[...this.#kept.values()].filter(a => !there.has(a.bundle_id) && a.launch_path).map(a => ({ ...a, pid: undefined, running: false, active: false }))]
+    if (fresh) return null; const there = new Set([...open.values()].map(a => a.bundle_id)); return [...open.values(), ...[...this.#kept.values()].filter(a => !there.has(a.bundle_id) && a.launch_path).map(a => ({ ...a, pid: undefined, running: false, active: false }))]
   }
   // The list there holds every process. Those with a window are the open apps; the others count as installed only. windows: null when that could not be asked.
   #known(data, windows) {
