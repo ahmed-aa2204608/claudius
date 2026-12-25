@@ -5,6 +5,6 @@
   "license": "MIT",
   "type": "module",
   "description": "A live, steerable computer helper driven by Claude Code",
-  "scripts": { "start": "node start.mjs", "test": "node --test test/*.test.mjs", "test:page": "node test/page.mjs", "test:live": "node test/live.mjs" },
+  "scripts": { "start": "node start.mjs", "test": "node --test test/*.test.mjs", "test:all": "node test/all.mjs", "test:page": "node test/page.mjs", "test:live": "node test/live.mjs" },
   "engines": { "node": ">=20" }
 }
