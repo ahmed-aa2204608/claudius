@@ -936,6 +936,11 @@ window.native = {
     const some = here => list.filter(l => !!l.here === here).map(l => new Option(l.name, l.id, false, l.id === at)), pack = (words, all) => { const g = document.createElement('optgroup'); g.dataset.words = words; g.label = t(words); g.append(...all); return g }, near = some(true), far = some(false)
     const same = new Option(t('asMac'), '', false, !at); same.dataset.words = 'asMac'; $('speech').replaceChildren(same, ...(near.length ? [pack('onMac', near)] : []), ...(far.length ? [pack('viaApple', far)] : [])); hide('speechRow', false)
   },
+  // The voice file on Windows. While it comes, the line can be put away, and only comes back when the person wants to talk.
+  voice: m => {
+    const get = on => () => toShell({ do: 'voice', on }), again = { go: 'tryAgain', act: get(true) }, n = { missing: { key: 'voiceGet', go: 'getIt', act: get(true) }, getting: { key: 'voiceGetting', args: [`${m.percent}%`], go: 'cancel', act: get(false) }, unpacking: { key: 'voiceUnpacks', ms: 180000 }, here: { key: 'voiceHere', ms: 10000 }, net: { key: 'voiceNet', ...again }, broken: { key: 'voiceBroken', ...again }, room: { key: 'voiceRoom', ...again } }[m.state]; if (!n) return
+    if (m.state === 'getting' && note?.key === n.key) { note = n; return show() } if (m.state === 'unpacking' && !m.asked && note?.key !== 'voiceGetting' || m.state === 'getting' && !m.asked) return; tellThem(n)
+  },
   picked: id => MENU[id]?.(),
   eyes: m => { body.classList.toggle('solid', !!m.solid); body.classList.toggle('sharp', !!m.sharp) }
 }
