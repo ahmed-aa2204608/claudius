@@ -29,14 +29,14 @@ p, h1, h2, ul, ol, blockquote, pre { margin:0; padding:0; } ul, ol { list-style:
 :focus-visible { outline:2px solid var(--leaf); outline-offset:2px; } #text:focus-visible { outline:0; }
 .only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 
-/* The wreath. The page draws its glass too (pane in feel.js), the same in both themes. What lies under it here only shows at the very edge, and while it is pressed. */
+/* The mark: a clear piece of glass with the wreath in it, the same in both themes, and its shadow around it. */
 #tips { direction:ltr; position:absolute; left:50%; top:30px; margin-left:-30px; width:60px; height:60px; padding:2px; border-radius:50%; cursor:grab; z-index:3; } #tips:active { cursor:grabbing; }
-#tips::before { content:""; position:absolute; inset:2px; border-radius:50%; background:#c4623f; box-shadow:var(--shade); }
+#shade { position:absolute; left:-12px; top:-12px; width:84px; height:84px; pointer-events:none; }
 #wreath { position:relative; width:56px; height:56px; display:block; pointer-events:none; transition:transform .18s cubic-bezier(.3,.7,.4,1); } #tips:active #wreath { transform:scale(.96); } #tips.pop { animation:in .3s; } #tips.quietly:focus-visible { outline:0; }
 #roll { display:none; position:absolute; inset:2px; overflow:hidden; } #roll canvas { height:56px; display:block; will-change:transform; } .rolls #roll { display:block; } :is(.rolls,.played) #wreath { visibility:hidden; } @keyframes roll { to { transform:translateX(-100%) } }
 /* At rest the pointer leans on the wreath. It slips into the light when there is work, and comes back out of it. */
-#leaf { position:absolute; left:20px; top:32px; width:32px; height:40px; overflow:visible; pointer-events:none; transform-origin:50% 10%; transform:translate(-6px,-6px) rotate(-.6rad) scale(.15); opacity:0; filter:drop-shadow(0 2.5px 3px #040e0a99); transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .14s; }
-body:is([data-state=ready],[data-state=stopped]):not(.out) #leaf { transform:rotate(-.6rad); opacity:1; transition:transform .42s cubic-bezier(.3,1.42,.5,1),opacity .12s; } body:is([data-state=ready],[data-state=stopped]):not(.out) #tips:hover #leaf { transform:rotate(-.42rad) translateY(-1px); }
+#leaf { position:absolute; left:29px; top:38px; width:32px; height:40px; overflow:visible; pointer-events:none; transform-origin:50% 10%; transform:translate(-15px,-13px) rotate(-.6rad) scale(.1); opacity:0; filter:drop-shadow(0 2.5px 3px #040e0a99); transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .14s; }
+body:is([data-state=ready],[data-state=stopped]):not(.out) #leaf { transform:rotate(-.6rad) scale(.62); opacity:1; transition:transform .42s cubic-bezier(.3,1.42,.5,1),opacity .12s; } body:is([data-state=ready],[data-state=stopped]):not(.out) #tips:hover #leaf { transform:rotate(-.42rad) translateY(-1px) scale(.66); }
 /* One small light for each task in the background, on a circle just outside the disc at the lower left, where neither the leaves
    nor the pointer lie. What it says does not hang on the colour alone: a ring that breathes while it works, full when it is done,
    larger when it needs the person, and square when it is stuck. The place around them that takes a click ends at the disc. */
@@ -48,7 +48,7 @@ body:is([data-state=ready],[data-state=stopped]):not(.out) #leaf { transform:rot
 #ground { position:absolute; left:0; top:0; contain:strict; background:color-mix(in srgb,var(--ground) 95%,transparent); box-shadow:inset 0 .5px 0 .5px var(--shine),inset 0 0 0 .5px var(--edge),0 0 0 .5px #0003,var(--shade); transition:background .14s; } body:not(.paged) #ground { background:color-mix(in srgb,var(--ground) var(--thin),transparent); } body:not(.shell) #ground { background:var(--ground); }
 .dropping #ground { box-shadow:inset 0 0 0 2px var(--leaf),var(--shade); }
 /* In the Mac app the ground, its edge and its shadow are drawn by the app (mac/Look.swift), and it cuts the page to the same shape. */
-.bare #ground, .bare #tips::before { display:none; } .bare #tab { visibility:visible; }
+.bare #ground { display:none; } .bare #tab { visibility:visible; }
 #clip { position:absolute; left:-320px; top:0; width:640px; height:860px; } #pill, #full { position:absolute; top:0; left:50%; translate:-50% 0; }
 #pill, #full { visibility:hidden; opacity:0; transition:opacity .08s,visibility 0s .08s; } [data-kind=pill] #pill, [data-kind=full] #full { visibility:visible; opacity:1; transition:opacity .14s .07s; } [data-kind=full] #full { transition-delay:.06s; } [data-kind=none] :is(#pill,#full) { transition:opacity .05s,visibility 0s .05s; }
 @keyframes in { from { opacity:0 } } @keyframes rise { from { opacity:0; transform:translateY(4px) } }
@@ -162,7 +162,7 @@ select { appearance:none; -webkit-appearance:none; height:28px; border-radius:14
 /* Colours the person asked for: everything else follows from those two. */
 .own { --fill:color-mix(in srgb,var(--ink) 10%,var(--ground)); --fill2:color-mix(in srgb,var(--ink) 20%,var(--ground)); --line:color-mix(in srgb,var(--ink) 24%,var(--ground)); --edge:color-mix(in srgb,var(--ink) 30%,var(--ground)); --ink2:color-mix(in srgb,var(--ink) 80%,var(--ground)); --ink3:color-mix(in srgb,var(--ink) 72%,var(--ground)); --leaf:var(--ink); --onleaf:var(--ground); --done:var(--ink); --ondone:var(--ground); --stop:var(--ink); --key:var(--ink); --onkey:var(--ground); --thin:100%; --raised:color-mix(in srgb,var(--ink) 30%,var(--ground)); --lift:none; --rim:var(--ink); } .own [role=switch]:checked::before { background:var(--ground); } .own #ground { background:var(--ground)!important; }
 /* The person's settings in macOS. The Mac app also sets .solid and .sharp, because its web view does not report them all. */
-.solid #ground { background:var(--ground)!important; } .solid #tips::before { background:#101815!important; }
+.solid #ground { background:var(--ground)!important; }
 .sharp :is([role=switch],.pick [aria-checked=true],.pick [aria-selected=true]) { box-shadow:inset 0 0 0 1px var(--ink); }
 .sharp { --ink2:var(--ink); --ink3:var(--ink); --line:#ffffff3e; --edge:#ffffff66; } .light .sharp { --line:#10181534; --edge:#1018154c; }
 @media (prefers-reduced-transparency:reduce) { #ground { background:var(--ground)!important; } } @media (prefers-contrast:more) { [role=switch], .pick button:is([aria-checked=true],[aria-selected=true]) { box-shadow:inset 0 0 0 1px var(--ink); } body { --ink2:var(--ink); --ink3:var(--ink); --line:#ffffff3e; --edge:#ffffff66; } .light body { --line:#10181534; --edge:#1018154c; } }

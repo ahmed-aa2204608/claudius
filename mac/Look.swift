@@ -447,11 +447,12 @@ final class Ground {
   func put(on w: Wear) { guard w != wear else { return }; wear = w; dressed(); body[5].to = thick; move() }
   private func dressed() {
     CATransaction.begin(); CATransaction.setDisableActions(true); let edge: (Bool) -> CGColor = { [wear] light in light ? Tone.cg("#101815", wear.sharp ? 0.3 : 0.15) : CGColor(gray: 1, alpha: wear.sharp ? 0.4 : 0.28) }
-    for (s, light) in [(disc!, false), (tablet!, wear.light)] {
+    // The mark is a picture with a shadow of its own, and has no round shape. So nothing is drawn under it here.
+    disc.near.shadowOpacity = 0; disc.far.shadowOpacity = 0; disc.rim.isHidden = true; disc.shine.isHidden = true
+    for (s, light) in [(tablet!, wear.light)] {
       if bare != (s.glass == nil) { s.glass?.removeFromSuperview(); s.glass = bare ? nil : Ground.pane(light); if let g = s.glass { host.addSubview(g, positioned: .below, relativeTo: s.colour) }; s.drawn = [] } else if let g = s.glass { Ground.tint(g, light) }
       s.near.shadowOpacity = light ? 0.13 : 0.27; s.far.shadowOpacity = light ? 0.2 : 0.53; s.shine.isHidden = light || wear.own && s === tablet || s === tablet && drop
     }
-    disc.colour.layer?.backgroundColor = Tone.cg("#c4623f"); disc.colour.layer?.borderWidth = 0        // the page draws the glass of the wreath over it
     let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#a2452a" : "#e08668") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
   }
   static var newest: Bool {

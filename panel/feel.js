@@ -1,6 +1,7 @@
 // How Claudius looks and moves. One idea holds it together: a laurel wreath in a
 // piece of glass keeps a small light. The light listens, flies out as the pointer, presses,
 // writes and draws, and comes home again. Nothing here knows about the app.
+import { GLASS } from './glass.js'
 
 export const TONE = {
   ink: '#0d1512', paper: '#f4f7f5',
@@ -25,42 +26,29 @@ export class Spring {
   get still() { return this.at === this.to && this.v === 0 }
 }
 
-// One leaf, from its stem at 0,0 up to its tip at 0,-1.
-function leaf(g, w = 0.3) { g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(w * 0.95, -0.16, w * 1.15, -0.62, 0, -1); g.bezierCurveTo(-w * 1.15, -0.62, -w * 0.95, -0.16, 0, 0) }
-
 // ---------------------------------------------------------------- the glass
-// The mark lies in a round piece of glass. Its colour says at a glance what is the matter: orange as a rule, gold when something
-// waits for the person, green when it is done, grey when it is closed. top, mid, low: the ground from above to below. bend: the
-// shadow where the glass bends the light away. dark, lit: a leaf that rests and one that shines, each from its light half to its dark half.
-const GLASS = {
-  clay: { top: '#efa077', mid: '#da7a52', low: '#c4623a', bend: '#74240a', dark: ['#8a3416', '#6c2710', '#4a1806'], lit: ['#fffdf8', '#fff0df', '#ffd9b8'] },
-  gold: { top: '#ecb648', mid: '#c4841a', low: '#9a5f08', bend: '#5e3600', dark: ['#7d4c04', '#5f3800', '#432600'], lit: ['#ffffff', '#fff7dd', '#ffe9ae'] },
-  fine: { top: '#63c79d', mid: '#2b8a64', low: '#125f42', bend: '#04382a', dark: ['#125a3f', '#0b4730', '#053020'], lit: ['#ffffff', '#e6fff3', '#bdf2d9'] },
-  off: { top: '#a8a09b', mid: '#7d7570', low: '#57504c', bend: '#2b2623', dark: ['#3f3935', '#312c29', '#231f1d'], lit: ['#f4f0ed', '#ddd7d3', '#c2bab5'] }
+// The mark is a clear piece of glass (glass.js, drawn by design/glass.html) with the wreath and the light in it. The colour of the
+// glass says at a glance what is the matter: orange as a rule, gold when something waits for the person, green when it is done,
+// grey when it is closed. The wreath is one dark piece, lighter above and darker below. hot: while Claudius listens.
+const WREATH = {
+  clay: ['#c4592e', '#95320f', '#561505'], hot: ['#ff7a34', '#e2430d', '#ad2701'], gold: ['#9c5c00', '#6e3f00', '#3d2100'], fine: ['#1d7d57', '#0d563b', '#042f1f'], off: ['#6d6561', '#4c4642', '#2b2724']
 }
-const RIM = 0.062, panes = new Map()
-// Drawn once for each colour and size and then kept, because it is far too much work for every picture.
-function pane(tint, px) {
-  const key = `${tint} ${px}`; if (panes.has(key)) return panes.get(key); if (panes.size > 24) panes.clear()
-  const c = document.createElement('canvas'), g = c.getContext('2d'), t = GLASS[tint], W = '#ffffff'; c.width = c.height = px; panes.set(key, c); g.scale(px, px); g.translate(0.5, 0.5)
-  const run = (x0, y0, x1, y1, ...stops) => { const f = g.createLinearGradient(x0, y0, x1, y1); for (const [at, h, a = 1] of stops) f.addColorStop(at, fade(h, a)); return f }, across = (...stops) => run(-0.35, -0.35, 0.35, 0.35, ...stops)
-  const round = (x, y, r0, r1, ...stops) => { const f = g.createRadialGradient(x, y, r0, x, y, r1); for (const [at, h, a = 1] of stops) f.addColorStop(at, fade(h, a)); return f }, all = f => { g.fillStyle = f; g.fillRect(-0.5, -0.5, 1, 1) }, ring = (r, w, f) => { g.beginPath(); g.arc(0, 0, r, 0, TAU); g.lineWidth = w; g.strokeStyle = f; g.stroke() }
-  const edge = 0.5 - 0.5 / px, inner = 0.5 - RIM, fine = max(0.01, 0.9 / px); g.beginPath(); g.arc(0, 0, edge, 0, TAU); g.fillStyle = t.mid; g.fill(); g.globalCompositeOperation = 'source-atop'
-  all(run(0, -0.5, 0, 0.5, [0, t.top], [0.42, t.mid], [1, t.low])); all(round(0, -0.05, 0.31, 0.49, [0, t.bend, 0], [1, t.bend, 0.42])); all(round(0, 0.09, 0.4, 0.53, [0, W, 0], [1, W, 0.42]))
-  // The rim. Thick glass turns what is behind it upside down: light below and darker above.
-  ring(0.5 - RIM / 2, RIM, run(0, -0.5, 0, 0.5, [0, t.mid], [0.6, t.top], [1, blend(t.top, W, 0.5)])); ring(0.5 - RIM / 2, RIM, across([0, W, 0.7], [0.36, W, 0.1], [0.66, W, 0.06], [1, W, 0.6])); all(round(0, 0, inner, 0.5, [0, W, 0], [0.45, W, 0.12], [1, W, 0.75]))
-  ring(inner, fine, across([0, W, 0.95], [0.38, W, 0.4], [0.65, W, 0.3], [1, W, 0.85])); ring(edge - fine * 0.7, fine * 1.4, across([0, W], [0.4, W, 0.72], [0.62, W, 0.66], [1, W]))
-  // Where the light catches it: thick in the middle and running out to both sides.
-  g.lineCap = 'round'; for (const [from, to, w, a] of [[3.45, 4.5, 0.036, 0.95], [0.4, 1.15, 0.028, 0.85]]) for (let i = 1; i <= 8; i++) { const k = i / 8, m = (from + to) / 2, half = (to - from) / 2 * (1 - k * 0.8); g.beginPath(); g.arc(0, 0, 0.5 - RIM * 0.52, m - half, m + half); g.lineWidth = w * (0.2 + 0.8 * k); g.strokeStyle = fade(W, 1 - pow(1 - a, 0.25)); g.stroke() }
-  return c
-}
+// One unit is the radius of the glass. The picture leaves a little room around it.
+const UNIT = 0.5 / 1.03, MIDDLE = -0.05
+// The shadow of the glass, once and for all, on a canvas half as large again as the mark.
+export function shade(g, size) { g.drawImage(GLASS.shade, 0, 0, size, size) }
 
 // ---------------------------------------------------------------- the wreath
-const SIDE = 6
+const SIDE = 5, BLADES = Array.from({ length: SIDE }, (_, n) => {        // one leaf from its stem at 0,0 to its tip at 0,-1: fuller near the stem, with a soft point
+  const t = n / (SIDE - 1), long = mix(0.4, 0.262, pow(t, 1.25)), wide = mix(0.092, 0.066, t), p = new Path2D(), side = k => (wide * pow(sin(PI * pow(k, 0.8)), 0.86) * (1 - 0.1 * k) + 0.007) / long
+  p.moveTo(0, 0.012 / long); for (let i = 1; i < 28; i++) p.lineTo(side(i / 28), -i / 28); p.lineTo(0, -1 - 0.012 / long); for (let i = 27; i > 0; i--) p.lineTo(-side(i / 28), -i / 28); p.closePath()
+  return { path: p, long, at: PI / 2 - mix(0.17, 2.36, t), lean: mix(0.5, 0.44, t) }
+})
 export class Wreath {
-  // open: how far the leaves are spread. lit: how bright the light at home is. bright: how far the leaves shine. away: 1 while the light is out.
+  // open: how far the leaves are spread. lit: how bright the light at home is. bright: 1 when all leaves are there, 0 when only those that
+  // the light passes are. hot: the leaves glow while Claudius listens. away: 1 while the light is out.
   // gold, fine and off are the colour of the glass.
-  open = new Spring(0.2, 0.55, 0.25); lit = new Spring(0, 0.4); bright = new Spring(0, 0.3); away = new Spring(0, 0.3); gold = new Spring(0, 0.4); fine = new Spring(0, 0.4); off = new Spring(1, 0.5); wave = new Spring(0, 0.5); voice = new Spring(0, 0.12); knock = new Spring(0, 0.25, 0.3)
+  open = new Spring(0.2, 0.55, 0.25); lit = new Spring(0, 0.4); bright = new Spring(1, 0.3); hot = new Spring(0, 0.25); away = new Spring(0, 0.3); gold = new Spring(0, 0.4); fine = new Spring(0, 0.4); off = new Spring(1, 0.5); wave = new Spring(0, 0.5); voice = new Spring(0, 0.12); knock = new Spring(0, 0.25, 0.3)
   each = Array.from({ length: SIDE * 2 }, (_, i) => new Spring(0, 0.4 + (i % SIDE) * 0.05, 0.3)); t = 0; mood = 'rest'; calm = false        // calm: the system asks for less movement
   // How far a task with several steps has come: the leaves light up one by one, clockwise from the gap at the top.
   track = new Spring(0, 0.5); fill = Array.from({ length: SIDE * 2 }, () => new Spring(0, 0.5, 0.3)); now = [0, 0]
@@ -72,40 +60,38 @@ export class Wreath {
   // A gold dot in the gap at the top: something is ready to be read.
   seal = new Spring(0, 0.3, 0.2)
   set(mood) {
-    this.mood = mood; const go = (open, lit, bright, wave, { gold = 0, fine = 0, off = 0 } = {}) => { this.open.go(open); this.lit.go(lit); this.bright.go(bright); this.wave.go(wave); this.gold.go(gold); this.fine.go(fine); this.off.go(off) }
-    ;({ closed: () => go(0, 0, 0, 0, { off: 1 }), rest: () => go(0.42, 0.7, 0, 0), listening: () => go(0.8, 1, 1, 0), thinking: () => go(0.62, 0.9, 0, 0.55), working: () => go(0.7, 0.9, 0, 1), asking: () => go(0.8, 1, 1, 0, { gold: 1 }), done: () => go(0.8, 1, 1, 0, { fine: 1 }), paused: () => go(0.1, 0.25, 0, 0, { off: 0.6 }) })[mood]?.()
+    this.mood = mood; const go = (open, lit, bright, wave, { gold = 0, fine = 0, off = 0, hot = 0 } = {}) => { this.hot.go(hot); this.open.go(open); this.lit.go(lit); this.bright.go(bright); this.wave.go(wave); this.gold.go(gold); this.fine.go(fine); this.off.go(off) }
+    ;({ closed: () => go(0, 0, 1, 0, { off: 1 }), rest: () => go(0.42, 0.9, 1, 0), listening: () => go(0.7, 1, 1, 0, { hot: 1 }), thinking: () => go(0.5, 0.9, 0, 0.55), working: () => go(0.6, 0.9, 0, 1), asking: () => go(0.7, 1, 1, 0, { gold: 1 }), done: () => go(0.7, 1, 1, 0, { fine: 1 }), paused: () => go(0.1, 0.25, 0.3, 0, { off: 0.6 }) })[mood]?.()
   }
   // After this many seconds the leaves are back where they were, so one turn can be recorded and played again.
   get beat() { return this.mood === 'asking' ? 1.9 : TAU / 5.2 }
   step(dt, level = 0) {
     this.t = this.calm ? 0.4 : this.t + dt; this.voice.go(this.mood === 'listening' ? level : 0)
     if (this.mood === 'asking' && !this.calm) { const k = this.t % 1.9; this.knock.go(k < 0.12 || (k > 0.28 && k < 0.4) ? 1 : 0) } else this.knock.go(0)
-    for (const s of [this.open, this.lit, this.bright, this.away, this.gold, this.fine, this.off, this.wave, this.voice, this.knock, this.track, this.seal, ...this.fill]) s.step(dt)
+    for (const s of [this.open, this.lit, this.bright, this.hot, this.away, this.gold, this.fine, this.off, this.wave, this.voice, this.knock, this.track, this.seal, ...this.fill]) s.step(dt)
     this.each.forEach((s, i) => { const n = i % SIDE, ripple = this.wave.at * max(0, sin(this.t * 5.2 - n * 0.62)); s.go(this.open.at + this.voice.at * (0.35 + 0.5 * abs(sin(i * 2.4 + this.t * 7))) + ripple * 0.55); s.step(dt) })
   }
-  // Drawn in a square with sides of `size`, its middle at 0,0. `flat` leaves out the glass, for a ground that is there already.
-  draw(g, size, { flat = false } = {}) {
-    const R = size * 0.274, L = size * 0.218, { gold, fine, off } = this, tone = (part, i) => blend(blend(blend(GLASS.clay[part][i], GLASS.gold[part][i], gold.at), GLASS.fine[part][i], fine.at), GLASS.off[part][i], off.at), dark = [0, 1, 2].map(i => tone('dark', i)), lit = [0, 1, 2].map(i => tone('lit', i))
-    const home = 1 - clamp(this.away.at), glow = this.lit.at * home, sway = this.wave.at * home * size * 0.045, turn = this.t * TAU / this.beat, x = cos(turn) * sway, y = sin(turn) * sway        // the glow goes where the light goes
-    g.save()
-    if (!flat) { const px = Math.round(hypot(g.getTransform().a, g.getTransform().b) * size), put = (tint, a) => { if (a > 0.01) { g.globalAlpha = clamp(a); g.drawImage(pane(tint, px), -size / 2, -size / 2, size, size) } }; if (max(gold.at, fine.at, off.at) < 0.995) put('clay', 1); put('gold', gold.at); put('fine', fine.at); put('off', off.at); g.globalAlpha = 1 }
-    if (glow > 0.01) { const r = size * (0.29 + 0.07 * this.voice.at + 0.04 * this.knock.at), f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, fade('#ffeecb', 0.95 * glow)); f.addColorStop(0.5, fade('#ffdca6', 0.5 * glow)); f.addColorStop(1, fade('#ffd39a', 0)); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill() }
+  // Drawn in a square with sides of `size`, its middle at 0,0.
+  draw(g, size) {
+    const u = size * UNIT, big = size < 100 ? 1.12 : 1, { gold, fine, off, hot } = this, ink = i => blend(blend(blend(blend(WREATH.clay[i], WREATH.hot[i], hot.at), WREATH.gold[i], gold.at), WREATH.fine[i], fine.at), WREATH.off[i], off.at), [top, mid, low] = [0, 1, 2].map(ink), at = y => { const k = clamp(0.5 + y * 0.8); return k < 0.5 ? blend(top, mid, k * 2) : blend(mid, low, k * 2 - 1) }
+    const home = 1 - clamp(this.away.at), glow = this.lit.at * home, sway = this.wave.at * home * 0.07, turn = this.t * TAU / this.beat, x = cos(turn) * sway, y = MIDDLE + sin(turn) * sway        // the glow goes where the light goes
+    g.save(); g.imageSmoothingQuality = 'high'
+    const put = (tint, a) => { if (a > 0.01) { g.globalAlpha = clamp(a); g.drawImage(GLASS[tint], -size / 2, -size / 2, size, size) } }; if (max(gold.at, fine.at, off.at) < 0.995) put('clay', 1); put('gold', gold.at); put('fine', fine.at); put('off', off.at); g.globalAlpha = 1; g.scale(u, u)
+    if (glow > 0.01) { const r = 0.42 + 0.16 * this.voice.at + 0.08 * this.knock.at, f = g.createRadialGradient(x, y, 0, x, y, r); for (const [k, a] of [[0, 0.95], [0.3, 0.72], [0.6, 0.27], [1, 0]]) f.addColorStop(k, fade('#fff3d9', a * glow)); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill() }
     const track = clamp(this.track.at), wave = this.wave.at
     for (const side of [1, -1]) {
       for (let n = 0; n < SIDE; n++) {
-        // A leaf shines when its step is done, when the light passes it on its way round (more at a time while it works than while it thinks), or all of them while Claudius listens or asks.
-        const k = side > 0 ? SIDE - 1 - n : SIDE + n, coming = clamp(min(k + 1, this.now[1]) - max(k, this.now[0])) * (0.5 + 0.5 * sin(turn)), behind = ((turn / TAU * SIDE * 2 - k) % (SIDE * 2) + SIDE * 2) % (SIDE * 2), long = 1.2 + 3.2 * wave, passing = clamp(min(behind, long + 1 - behind)) * clamp(wave * 3), on = mix(max(this.bright.at, passing), max(this.fill[k].at, coming), track), [hi, mid, low] = on < 0.005 ? dark : on > 0.995 ? lit : dark.map((c, i) => blend(c, lit[i], on))
-        const s = this.each[(side > 0 ? 0 : SIDE) + n].at, a = PI / 2 - side * (0.24 + n * 0.445), along = a - side * PI / 2, big = 1 - 0.32 * pow(n / (SIDE - 1), 1.6), lean = side * (0.24 + 0.5 * min(s, 1.15))
-        g.save(); g.translate(cos(a) * R, sin(a) * R); g.rotate(along + PI / 2 + lean); const l = L * big * (0.86 + 0.16 * s) * (0.94 + 0.06 * on); g.scale(l, l)
-        leaf(g, 0.31); const f = g.createLinearGradient(-0.3, 0, 0.3, 0); f.addColorStop(0, side > 0 ? hi : mid); f.addColorStop(0.5, side > 0 ? mid : hi); f.addColorStop(0.501, side > 0 ? low : mid); f.addColorStop(1, side > 0 ? blend(low, mid, 0.35) : low); g.fillStyle = f; g.fill()
-        if (on > 0.05) { g.strokeStyle = fade(dark[1], 0.5 * clamp(on)); g.lineWidth = 0.065; g.lineJoin = 'round'; g.stroke() }        // a thin dark edge, so that a bright leaf stands out from the orange
-        g.restore()
+        // A leaf stands out when its step is done, when the light passes it on its way round (more at a time while it works than while it thinks), or all of them at rest and while Claudius listens or asks. The others are only a shadow in the glass.
+        const k = side > 0 ? SIDE - 1 - n : SIDE + n, coming = clamp(min(k + 1, this.now[1]) - max(k, this.now[0])) * (0.5 + 0.5 * sin(turn)), behind = ((turn / TAU * SIDE * 2 - k) % (SIDE * 2) + SIDE * 2) % (SIDE * 2), long = 1.2 + 2.8 * wave, passing = clamp(min(behind, long + 1 - behind)) * clamp(wave * 3), on = mix(max(this.bright.at, passing), max(this.fill[k].at, coming), track)
+        const s = this.each[(side > 0 ? 0 : SIDE) + n].at, b = BLADES[n], a = side > 0 ? b.at : PI - b.at, l = b.long * big * (0.932 + 0.162 * s) * (0.95 + 0.05 * clamp(on)), px = cos(a) * 0.375 * big, py = MIDDLE + (sin(a) * 0.375 - MIDDLE) * big, way = a - side * (PI / 2 - b.lean - 0.45 * (min(s, 1.15) - 0.42))
+        const own = at(py + sin(way) * l / 2), f = g.createLinearGradient(-0.012, 0, 0.012, 0), out = blend(own, top, 0.2), inner = blend(own, low, 0.16); f.addColorStop(0.5, side > 0 ? inner : out); f.addColorStop(0.5, side > 0 ? out : inner)        // the two halves of the leaf, the outer one a little lighter
+        g.save(); g.globalAlpha = mix(0.2, 1, clamp(on)); g.translate(px, py); g.rotate(way + PI / 2); g.scale(l, l); g.fillStyle = f; g.fill(b.path); g.restore()
       }
     }
-    if (this.seal.at > 0.01) { g.fillStyle = dark[2]; g.beginPath(); g.arc(0, -R * 1.06, size * 0.074 * this.seal.at, 0, TAU); g.fill(); light(g, 0, -R * 1.06, size * 0.058 * this.seal.at, clamp(this.seal.at)) }
+    if (this.seal.at > 0.01) { g.fillStyle = low; g.beginPath(); g.arc(0, -0.5, 0.15 * this.seal.at, 0, TAU); g.fill(); light(g, 0, -0.5, 0.118 * this.seal.at, clamp(this.seal.at)) }
     // The light at home. While it is out, only a faint ember marks its place.
-    const r = size * (0.092 + 0.028 * this.voice.at + 0.02 * this.knock.at + 0.006 * sin(turn)) * mix(0.5, 1, clamp(glow * 1.4))
-    if (off.at < 0.98) light(g, x, y, r, mix(0.22, 1, clamp(glow * 1.6)) * (1 - off.at * 0.4))
+    const r = (0.122 + 0.05 * this.voice.at + 0.035 * this.knock.at + 0.01 * sin(turn)) * big * mix(0.6, 1, clamp(glow * 1.4))
+    if (off.at < 0.98) { const a = mix(0.25, 1, clamp(glow * 1.6)) * (1 - off.at * 0.4), f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, fade('#ffffff', a)); f.addColorStop(0.5, fade('#ffffff', a)); f.addColorStop(0.9, fade('#ffe9b8', a)); f.addColorStop(1, fade('#ffe2a4', 0)); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill() }
     g.restore()
   }
 }

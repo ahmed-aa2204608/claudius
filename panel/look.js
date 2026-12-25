@@ -1,10 +1,10 @@
 // How the bar moves: one tablet under the wreath, and the light that writes the answer.
 // The size of the tablet follows the state, never the words. It is told once where to go, and a spring brings it there:
 // here the page draws that, and the Mac app gets the same goal once, for the glass behind it.
-import { Spring, Wreath, clamp } from '/feel.js'
+import { Spring, Wreath, clamp, shade } from '/feel.js'
 
 const $ = id => document.getElementById(id), body = document.body, still = matchMedia('(prefers-reduced-motion:reduce)'), S = 56, TOP = 30, TALL = 860        // S: the size of the wreath. TALL: as high as the tablet's clear ground
-const shell = window.webkit?.messageHandlers?.claudius, wreath = new Wreath(), g = $('wreath').getContext('2d'), px = Math.max(2, devicePixelRatio || 1) * S; $('wreath').width = $('wreath').height = px; body.classList.toggle('shell', !!shell)
+const shell = window.webkit?.messageHandlers?.claudius, wreath = new Wreath(), g = $('wreath').getContext('2d'), px = Math.max(2, devicePixelRatio || 1) * S; $('wreath').width = $('wreath').height = px; body.classList.toggle('shell', !!shell); shade($('shade').getContext('2d'), 168)
 // The Mac app draws the ground of the tablet itself and moves it. Then the page only puts its words in their final place.
 const theirs = !!shell && !!window.claudiusDraws; body.classList.toggle('bare', theirs)
 const move = (at, bounce = 0.06) => new Spring(at, 0.3, bounce), w = move(56), h = move(28), r = move(14, 0), y = move(96, 0), seen = new Spring(0, 0.12), px_ = new Spring(0, 0.26, 0.15), py_ = new Spring(0, 0.26, 0.15), level = new Spring(0, 0.1)

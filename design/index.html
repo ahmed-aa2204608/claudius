@@ -157,8 +157,8 @@ export function frame(dt) {
   const w = stage.clientWidth, h = stage.clientHeight; for (const g of [over, below]) { size(g.canvas, w, h); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, w, h) }
   for (const i of inks) i.draw(below, night() ? 'rgba(10,14,12,.55)' : 'rgba(255,255,255,.8)'); pointer.draw(over, calm())
 }
-// ---- the icon: the wreath in a tile of the same glass. mac/icon.swift draws the same for the Mac
-export async function icon(c, px) { const i = new Image(); i.src = 'icon.svg'; await i.decode(); c.width = c.height = px; c.getContext('2d').drawImage(i, 0, 0, px, px) }
+// ---- the icon, as the Mac app has it (glass.html draws it)
+export async function icon(c, px) { const i = new Image(); i.src = '../mac/icon-1024.png'; await i.decode(); c.width = c.height = px; c.getContext('2d').drawImage(i, 0, 0, px, px) }
 icon($('#icon'), 184)
 Object.assign(window, { act, scenes, frame, wreath, pointer, icon, setMood: mood })
 const tick = t => { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!window.still) frame(dt * speed); requestAnimationFrame(tick) }
