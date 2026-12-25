@@ -162,12 +162,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     _ = done.wait(timeout: .now() + wait + 0.5); return ok
   }
   func answers(_ r: Run) -> Bool { call(r, "/status", "GET", wait: 3) }
-  // The wreath asleep, at the same place and size as the page draws it (Wreath.draw in feel.js, closed). So the disc is not empty before the page is there.
+  // The mark asleep, at the same place and size as the page draws it (Wreath.draw in feel.js, closed). So the disc is not empty before the page is there.
   static let asleep: String = {
-    let R = 56 * 0.315, leaves = [1.0, -1.0].flatMap { side in (0..<6).map { n -> String in
-      let a = Double.pi / 2 - side * (0.24 + Double(n) * 0.445), turn = a - side * .pi / 2 + .pi / 2 + side * 0.24, l = 56 * 0.232 * (1 - 0.32 * pow(Double(n) / 5, 1.6)) * 0.86
-      return "<path transform='translate(\(cos(a) * R) \(sin(a) * R)) rotate(\(turn * 180 / .pi)) scale(\(l))' d='M0 0C.295 -.16 .357 -.62 0 -1C-.357 -.62 -.295 -.16 0 0'/>" } }
-    return "<svg style='position:absolute;left:50%;top:30px;margin-left:-28px' width='56' height='56' viewBox='-28 -28 56 56' fill='#6e7c76' aria-hidden='true'>\(leaves.joined())</svg>"
+    let hem = [-1.0, -0.68, -0.24, 0.24, 0.68, 1].map { f in (f * 0.3, 0.025 - 0.1 * (1 - f * f)) }, top = -0.345, grey = ["#574f4b", "#7f7773", "#a8a19d", "#7f7773", "#574f4b"]
+    let gores = (0..<5).map { k -> String in
+      let (a, b) = hem[k], (d, e) = hem[k + 1], up = 0.05 * min(1, (d - a) / 0.132)
+      return "<path fill='\(grey[k])' d='M\(a) \(b)C\(a) \(b + (top - b) * 0.56) \(a * 0.56) \(top) 0 \(top)C\(d * 0.56) \(top) \(d) \(e + (top - e) * 0.56) \(d) \(e)Q\((a + d) / 2) \((b + e) / 2 - up) \(a) \(b)Z'/>" }
+    return "<svg style='position:absolute;left:50%;top:30px;margin-left:-28px' width='56' height='56' viewBox='-.5 -.5 1 1' aria-hidden='true'><path fill='none' stroke='#7f7773' stroke-width='.03' stroke-linecap='round' d='M-.29 .022L0 .335L.29 .022'/>\(gores.joined())<circle cy='.335' r='.048' fill='#a8a19d'/></svg>"
   }()
   // It could not start: said in the tablet itself in one plain sentence, with a button that tries again. What the log says is for
   // somebody who can use it, so it is copied and not shown.
@@ -267,8 +268,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       self.shift!.step(dt); let k = self.shift!.at; self.panel.setFrameOrigin(NSPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)); if self.shift!.still { self.shift = nil; self.look(); return false }; return true
     }
   }
-  // The middle of the wreath, where the light lives. Counted from the top left of the main display.
-  var nest: CGPoint? { panel.isVisible ? solid.first.map { CGPoint(x: panel.frame.minX + $0.midX, y: mainTop() - panel.frame.maxY + $0.midY) } : nil }
+  // Where the light hangs under the canopy of the mark: 19 points below its middle. Counted from the top left of the main display.
+  var nest: CGPoint? { panel.isVisible ? solid.first.map { CGPoint(x: panel.frame.minX + $0.midX, y: mainTop() - panel.frame.maxY + $0.midY + 19) } : nil }
   func takes(_ p: CGPoint, near: CGFloat = 0) -> Bool { solid.contains { $0.insetBy(dx: -near, dy: -near).contains(p) } || ground.now?.insetBy(dx: -near, dy: -near).contains(p) == true }
   // Only the shapes take the mouse. The rest of the window is not there for it.
   func look() {

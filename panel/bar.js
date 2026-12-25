@@ -373,7 +373,7 @@ build.copies = (text, b) => copy(text, b)
 $('said').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const u = address(a.href); if (!u) return; if (shell) toShell({ do: 'open', url: u.href }); else window.open(u.href, '_blank', 'noopener,noreferrer') })
 $('said').addEventListener('scroll', () => { if (near) touched = true }, { passive: true }); for (const e of ['wheel', 'touchmove', 'pointerdown']) $('said').addEventListener(e, () => { scrolled = true }, { passive: true }); $('said').addEventListener('grew', () => { fit(); soften() }); addEventListener('pointermove', () => { touched = true }, { passive: true })
 
-// ---- the steps of a longer task: the leaves show how many are done, and the list lets you skip one, put it back or add one
+// ---- the steps of a longer task: the gores of the canopy show how many are done, and the list lets you skip one, put it back or add one
 function steps() {
   const { list } = parts, here = list.findIndex(p => p.state === 'open'); $('steps').dir = list.filter(p => rtl(p.text)).length * 2 > list.length ? 'rtl' : list.length ? 'ltr' : root.dir
   const now_ = $('list').children[at_], track = here !== at_ && shownPage === 'steps' && now_ ? inView(now_) : shownPage !== 'steps'; at_ = here
@@ -667,7 +667,7 @@ function mended({ was, text }) {
   for (const x of [...entries].reverse()) { const i = x.then.lastIndexOf(was); if (i >= 0) x.then[i] = text; else if (x.ask === was) x.ask = text; else continue; if (x === (viewing ?? entry)) heading(); break }
   if (note?.key === 'changed' && note.args[0] === cut(was, 60)) note.args = [cut(text, 60)]; if (page === 'history') past_()
 }
-// How far a longer task is, for somebody who cannot see the leaves: at a quarter, half and three quarters, and never often.
+// How far a longer task is, for somebody who cannot see the canopy: at a quarter, half and three quarters, and never often.
 let far = { at: -1e9, k: 0 }
 function howFar() { const k = parts.all > 3 ? Math.floor(parts.done * 4 / parts.all) : 0; if (!live || !busy() || k <= far.k || k > 3 || now() - far.at < 30000) return; far = { at: now(), k }; announce(t('of', parts.done, parts.all)) }
 function stateIs(s) {
