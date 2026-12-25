@@ -34,7 +34,8 @@ const atFront = async w => { const [x, y, wide] = await rig('rect', { hwnd: w.hw
 const into = async name => { const [x, y, w, h] = target.spots[name]; await atFront(target); await rig('click', { x: Math.round(x + w / 2), y: Math.round(y + h / 2) }); await wait(150) }
 const gone = pid => { try { process.kill(pid, 0); return false } catch { return true } }
 // What each question to the driver took, for each part.
-const times = new Map(), plain_ = driver.call.bind(driver); driver.call = async (n, a) => { const t = Date.now(); try { return await plain_(n, a) } finally { const l = times.get(n) ?? []; l.push(Date.now() - t); times.set(n, l) } }, spent = () => { tell('time (with waiting in line):', [...times].map(([n, l]) => `${n} ${l.length}x ${Math.round(l.reduce((a, b) => a + b) / l.length)} ms`).join(', ')); times.clear() }
+const times = new Map(), plain_ = driver.call.bind(driver), spent = () => { tell('time (with waiting in line):', [...times].map(([n, l]) => `${n} ${l.length}x ${Math.round(l.reduce((a, b) => a + b) / l.length)} ms`).join(', ')); times.clear() }
+driver.call = async (n, a) => { const t = Date.now(); try { return await plain_(n, a) } finally { const l = times.get(n) ?? []; l.push(Date.now() - t); times.set(n, l) } }
 const part = async (n, f) => { if (only && !n.includes(only)) return; spent(); console.log(`\n${n}`); still = 99999; target.fresh(); person.fresh(); try { await f() } catch (e) { ok(`${n}: ${e.message}`, false, e.stack?.split('\n')[1]) } }
 
 try {

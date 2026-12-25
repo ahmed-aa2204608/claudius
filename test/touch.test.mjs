@@ -180,3 +180,8 @@ test('click with a name that nothing has and a point goes to the point, and stil
   const d = drawing({ controls: [button('Send', 200, 200)], reply: 'no' }); await d.look(); const r = await d.act({ do: 'click', name: 'Name Box', x: 60, y: 99 }); assert.equal(r.status, 'done', r.note); assert.deepEqual(d.log, ['back click 60,99'])
   await d.act({ do: 'click', name: 'Name Box', x: 220, y: 210 }); assert.equal(d.asked.length, 1); assert.equal(d.log.length, 0)
 })
+test('on Windows a known button under a point is pressed by itself, once, also when nothing changes to the eye', async () => {
+  const save = { ...button('Save', 200, 200), actions: ['AXPress'] }, press = async more => { const d = drawing({ deaf: true, controls: [save], ...more }); await d.look(); const r = await d.act({ do: 'click_at', x: 220, y: 210 }); assert.equal(r.status, 'done', r.note); return d.log }
+  assert.deepEqual(await press({ system: 'win32' }), ['back click  s:1']); assert.equal((await press({ system: 'darwin' }))[0], 'back click 220,210')
+  const e = drawing({ deaf: true, controls: [save], system: 'win32' }); await e.look(); await e.act({ do: 'click_at', x: 500, y: 400 }); assert.equal(e.log[0], 'back click 500,400')        // where nothing is known, the place itself is pressed
+})
