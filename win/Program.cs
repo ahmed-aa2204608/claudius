@@ -1,5 +1,6 @@
 // Claudius.exe          the bar (one copy only: a second start shows the first one)
 // Claudius.exe helper   questions about the system over stdin and stdout (Helper.cs)
+// Claudius.exe eartest a sound file instead of the microphone (voice/EarTest.cs)
 // Claudius.exe quit     closes a running bar politely
 using System;
 using System.Linq;
@@ -13,6 +14,7 @@ static class Program {
   [STAThread] static int Main(string[] args) {
     var what = args.Length > 0 ? args[0] : "";
     if (what == "helper") return Helper.Run();
+    if (what == "eartest") return EarTest.Run(args[1..]);
     if (what == "quit") return Quit();
     using var one = new Mutex(true, MUTEX, out var first);
     if (!first) { Signal(SHOW); return 0; }

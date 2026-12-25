@@ -61,6 +61,7 @@ sealed class Bar : Form {
     var saved = Shell.Read<JsonObject>("shell.json"); along = saved?["along"]?.GetValue<double>() ?? 0.5; down = saved?["down"]?.GetValue<double>() ?? 0;
     if (Environment.GetEnvironmentVariable("CLAUDIUS_ALONG") is string a && double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { along = v; down = 0; }
     Tray(); tick.Tick += (_, _) => Tick(); tick.Start();
+    ear = new Ear((name, all) => { try { BeginInvoke(() => Js(name, all)); } catch (InvalidOperationException) { } });
     Light.Now = new Light { Nest = Nest, Changed = on => Js("light", on) }; Board.Now = new Board { Light = Light.Now, Wipe = () => Js("wipe") };
     SystemEvents.DisplaySettingsChanged += (_, _) => BeginInvoke(() => { Place(); Board.Now.Moved(); });
     SystemEvents.UserPreferenceChanged += (_, _) => BeginInvoke(() => TellEyes());
@@ -163,6 +164,7 @@ sealed class Bar : Form {
   // ---- messages from the page. Only Claudius's own page can load, so only it can send them.
   void Heard(CoreWebView2WebMessageReceivedEventArgs e) {
     if (!Ours(e.Source)) return; JsonObject b; try { b = JsonNode.Parse(e.WebMessageAsJson) as JsonObject; } catch { return; } if (b == null) return;
+    try { using var d = JsonDocument.Parse(e.WebMessageAsJson); if (ear.Do(d.RootElement.Clone())) return; } catch (Exception x) { Shell.Log($"ear: {x.Message}"); }        // listen, patience, speech, keepQuiet, voice
     string S(string k) => b[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null; bool T(string k) => b[k] is JsonValue v && v.TryGetValue<bool>(out var x) && x; double? D(string k) => b[k] is JsonValue v && v.TryGetValue<double>(out var x) ? x : null;
     switch (S("do")) {
       case "_keys": Take(); break;
@@ -175,13 +177,10 @@ sealed class Bar : Form {
       case "grab": grab = (Cursor.Position, Spot().Location); Shell.Log("grab"); break;
       case "move": Drag(); break;
       case "drop": grab = null; Save(); Look(); Shell.Log($"drop along={along:0.000} down={down:0}"); break;
-      case "keepQuiet": Voice.Ear?.KeepQuiet(); break;
-      case "listen": if (T("cut")) Voice.Ear?.Drop(); else if (T("on")) Voice.Ear?.Start(); else Voice.Ear?.Finish(T("send")); break;
       case "dictate": dictating = T("on"); break;
-      case "patience": if (D("seconds") is double s) Voice.Patience = s; break;
       case "raised": if (taken || Environment.TickCount64 - keyLost < 1500) { foreach (var d in new[] { 100, 400 }) Task.Delay(d).ContinueWith(_ => BeginInvoke(() => { if (shown) Take(); })); } break;
       case "counts": counts = T("on"); break;
-      case "hello": told = null; counts = false; takesFiles = false; Place(); TellKeys(); TellEyes(); Js("room", (int)Math.Min(screen.WorkingArea.Height / K - 12, Room.Height - EDGE - 24)); Voice.Tell(this); TellLogin(); if (taken) Js("focus"); Attend(); break;
+      case "hello": told = null; counts = false; takesFiles = false; Place(); TellKeys(); TellEyes(); Js("room", (int)Math.Min(screen.WorkingArea.Height / K - 12, Room.Height - EDGE - 24)); TellLogin(); if (taken) Js("focus"); Attend(); break;
       case "marks": Board.Now.Show(b["marks"] as JsonArray); break;
       case "point": if (T("gone")) Light.Now.Leave(); else if (D("x") is double x && D("y") is double y) Light.Now.Go(x, y, D("ms") ?? 0, S("press"), T("hidden")); break;
       case "colours": Board.Now.Colours(S("back"), S("text")); break;
@@ -194,7 +193,6 @@ sealed class Bar : Form {
       case "menu": Menu(b["items"] as JsonArray); break;
       case "names": if (b["words"] is JsonObject ws) { words = ws.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? ""); TrayMenu(); } break;
       case "files": takesFiles = T("on"); break;
-      case "speech": if (S("id") is string l) { Save(("speech", l)); Voice.Language = l; } break;
       case "open": Open(S("url")); break;
       case "privacy": Open("ms-settings:privacy-microphone", settings: true); break;
       case "login": Login(T("on")); break;
@@ -288,7 +286,8 @@ sealed class Bar : Form {
   }
   void GiveBack() { if (!taken) return; taken = false; NoActivate(true); if (GetForegroundWindow() == Handle && before != IntPtr.Zero) SetForegroundWindow(before); keyLost = Environment.TickCount64; Shell.Log($"give back front-is-before={GetForegroundWindow() == before}"); }
   void Attend() { var on = shown && (taken || inside) || talking; if (on != told) { told = on; Js("attending", on); } }
-  public void Quit() { leaving = true; tray.Visible = false; foreach (var id in new[] { 1, 2 }) UnregisterHotKey(Handle, id); Application.ExitThread(); }
+  Ear ear;
+  public void Quit() { leaving = true; ear?.Dispose(); tray.Visible = false; foreach (var id in new[] { 1, 2 }) UnregisterHotKey(Handle, id); Application.ExitThread(); }
 
   // ---- shortcuts that work in any app. The first free one of these shows and hides the bar.
   static readonly (uint mods, uint vk, string name)[] HOT = { (0x2 | 0x1, 0x20, "Ctrl+Alt+Space"), (0x2 | 0x4, 0x20, "Ctrl+Shift+Space"), (0x1 | 0x4, 0x20, "Alt+Shift+Space") };
@@ -329,7 +328,7 @@ sealed class Bar : Form {
   }
   void StopTask() {
     Shell.Log("stop");
-    if (talking) { talking = false; held = Pressed.Over; Voice.Ear?.LetGo(false); }
+    if (talking) { talking = false; held = Pressed.Over; ear.LetGo(false); }
     Js("stop");
     if (run is Run r) Task.Run(async () => { try { using var q = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{r.port}/stop"); q.Headers.Add("x-claudius-key", r.key); await http.SendAsync(q); } catch { } });
   }
@@ -340,10 +339,11 @@ sealed class Bar : Form {
   void TalkKey() {
     bool r = (GetAsyncKeyState(0xA3) & 0x8000) != 0, others = (GetAsyncKeyState(0xA2) & 0x8000) != 0 || (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x5B) & 0x8000) != 0;
     var now = Environment.TickCount64; if (!r) fresh = true;
-    if (held == Pressed.No) { if (!r || others || !fresh || MouseButtons != MouseButtons.None) return; held = Pressed.Down; heldAt = now; Voice.Ear?.Press(); Attend(); return; }
-    if (!r) { var was = held; held = Pressed.No; fresh = true; Shell.Log($"talk let go was={was}"); if (was == Pressed.Talking) { talking = false; Voice.Ear?.LetGo(true); } else if (was == Pressed.Down) Voice.Ear?.LetGo(false); Attend(); return; }
-    if (held != Pressed.Over && (others || Input.OtherKey() || MouseButtons != MouseButtons.None)) { var was = held; held = Pressed.Over; fresh = false; if (was == Pressed.Talking) talking = false; Voice.Ear?.LetGo(false); Attend(); return; }
-    if (held == Pressed.Down && now - heldAt >= 400) { held = Pressed.Talking; talking = true; Shell.Log("talk held"); Voice.Ear?.Hold(); if (!shown) Show(typing: false); Attend(); }
+    if (held == Pressed.No) { if (!r || others || !fresh || MouseButtons != MouseButtons.None) return; held = Pressed.Down; heldAt = now; ear.Press(); Attend(); return; }
+    if (!r) { var was = held; held = Pressed.No; fresh = true; Shell.Log($"talk let go was={was}"); if (was == Pressed.Talking) { talking = false; ear.LetGo(true); } else if (was == Pressed.Down) ear.LetGo(false); Attend(); return; }
+    if (held != Pressed.Over && (others || Input.OtherKey() || MouseButtons != MouseButtons.None)) { var was = held; held = Pressed.Over; fresh = false; if (was == Pressed.Talking) talking = false; ear.LetGo(false); Attend(); return; }
+    if (held == Pressed.Talking && now - heldAt > 120000) ear.Full();
+    if (held == Pressed.Down && now - heldAt >= 400) { held = Pressed.Talking; talking = true; Shell.Log("talk held"); ear.Hold(); if (!shown) Show(typing: false); Attend(); }
   }
 
   void Tick() {
@@ -382,11 +382,5 @@ sealed class Bar : Form {
   protected override void OnFormClosing(FormClosingEventArgs e) { if (!leaving && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide_(); return; } tray.Visible = false; base.OnFormClosing(e); }
 }
 
-// Placeholder until win/voice/ is connected.
 // Is any key down besides the modifiers? Then Right Ctrl was part of a shortcut such as Ctrl+C, and nothing is heard.
 static class Input { public static bool OtherKey() { for (int vk = 0x08; vk <= 0xFE; vk++) { if (vk is >= 0x10 and <= 0x12 or >= 0xA0 and <= 0xA5 or 0x5B or 0x5C) continue; if ((GetAsyncKeyState(vk) & 0x8000) != 0) return true; } return false; } }
-static class Voice {
-  public static Ear Ear; public static double Patience = 1.2; public static string Language = "";
-  public static void Tell(Bar b) { }
-}
-sealed class Ear { public void KeepQuiet() { } public void Drop() { } public void Start() { } public void Finish(bool send) { } public void Press() { } public void Hold() { } public void LetGo(bool send) { } }

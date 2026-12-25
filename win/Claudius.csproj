@@ -1,13 +1,15 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- The Windows shell of Claudius: the bar, and a helper mode for questions about the system. Build: node win/build.mjs -->
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Windows shell of Claudius: the bar, the voice, and a helper mode for questions about the system. Build: node win/build.mjs -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net9.0-windows10.0.22621.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <RollForward>Major</RollForward>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
     <UseWindowsForms>true</UseWindowsForms>
     <UseWPF>true</UseWPF>
-    <Nullable>disable</Nullable>
+    <Nullable>annotations</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -18,12 +20,15 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>CA1416;WFAC010</NoWarn>
+    <NoWarn>CA1416;WFAC010;WFO1000</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <None Include="..\mac\asleep.png" Link="asleep.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <!-- the voice (win/voice): speech model, and bzip2 for unpacking it -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
+    <PackageReference Include="SharpZipLib" Version="1.4.2" />
   </ItemGroup>
 </Project>
