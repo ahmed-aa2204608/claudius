@@ -60,6 +60,8 @@ internal sealed class Model
         var t = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         jobs.Add(() => { try { t.SetResult(f()); } catch (Exception e) { t.SetException(e); } }); return t.Task;
     }
+    // The model takes two to three seconds to load, so it is loaded as soon as somebody may be about to talk. What goes wrong here is said when they do.
+    public void Warm() { if (Here) jobs.Add(() => { try { Reader(); } catch { } }); }
     internal OnlineRecognizer Reader()
     {
         used = Environment.TickCount64; if (recogniser != null) return recogniser;
