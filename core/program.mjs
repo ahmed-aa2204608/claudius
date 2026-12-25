@@ -17,8 +17,11 @@ function command() {
   return ['/usr/bin/sandbox-exec', ['-p', `(version 1)(allow default)(deny network*)(deny file-write*)(deny process-fork)(deny process-exec*)(allow process-exec* (literal ${q(node)}))(deny file-read* (subpath ${q(home)}))(allow file-read* (subpath ${q(path.dirname(path.dirname(node)))}) (literal ${q(room)}))(allow file-read-metadata ${up(room)} ${up(node)})(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))`, node, ...args]]
 }
 
+// On Windows there is no second wall, and Node says itself that its own is none against a program that means harm. So there they do not run.
+export const OFF = 'Small programs cannot run on Windows, because nothing there would keep them away from the files and the network. Do the steps one by one with your other tools.'
 // api: what the program may ask for, by name. moved: has anything on the page changed since this was last asked? ready: waits while paused; false once the work must end.
-export async function runProgram({ code, memory = {}, data = {}, seconds = 120, api, ready, moved = async () => false, say = () => {} }) {
+export async function runProgram({ code, memory = {}, data = {}, seconds = 120, api, ready, moved = async () => false, say = () => {}, system = process.platform }) {
+  if (system === 'win32') return { status: 'failed', error: OFF, steps: 0, seconds: 0, memory }
   const [file, args] = command(), child = spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env: {}, cwd: '/' }), t0 = Date.now()
   // The same press again and again while all that the program looks at stays as it is: its plan may be wrong, and it would never
   // notice. But perhaps it only looks for an error. So then the page itself is compared, twice.

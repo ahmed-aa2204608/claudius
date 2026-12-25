@@ -1,9 +1,7 @@
 // Makes small files for the tests of core/files.mjs: PDFs, Office files and pictures, without any library.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
+import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
+import { Zip } from '../core/zip.mjs'
 
 // A PDF with one text for each page. A page without a text gets only a drawn box, like a scan.
 export function pdf(file, pages) {
@@ -12,9 +10,7 @@ export function pdf(file, pages) {
   let out = '%PDF-1.4\n'; const at = []; parts.forEach((p, i) => { if (!i) return; at.push(out.length); out += `${i} 0 obj\n${p}\nendobj\n` }); const x = out.length
   writeFileSync(file, `${out}xref\n0 ${parts.length}\n0000000000 65535 f \n${at.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer << /Size ${parts.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`, 'latin1')
 }
-export function zipped(file, parts) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'qh-zip-')); try { for (const [n, t] of Object.entries(parts)) { mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); writeFileSync(path.join(dir, n), t) } execFileSync('/usr/bin/zip', ['-q', '-r', file, '.'], { cwd: dir }) } finally { rmSync(dir, { recursive: true, force: true }) }
-}
+export function zipped(file, parts) { const z = new Zip(); for (const [n, t] of Object.entries(parts)) z.set(n, t); writeFileSync(file, z.save()) }
 export const word = (file, body) => zipped(file, { 'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>${body}</w:body></w:document>` })
 export const line = t => `<w:p><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`
 export function slides(file, pages, notes = {}) {
