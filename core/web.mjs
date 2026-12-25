@@ -160,7 +160,7 @@ export class Web extends EventEmitter {
     if (!p?.code) return { error: 'There is no program yet. Send code.' }
     if (data && typeof data === 'object') p.data = data
     if (save && !code && !again) { this.shelf.keep({ site, name: clip(save, 60), code: p.code, data: p.data, memory: p.memory }); return { kept: save } }
-    this.last = p; const epoch = hands.epoch, web = this.own ? 'mine' : 'apart', ctx = { ready: () => hands.ready(epoch), still: () => hands.epoch === epoch && !hands.paused && !hands.pendingSteers.size }
+    this.last = p; const epoch = hands.epoch, web = this.own ? 'mine' : 'apart', ctx = { ready: () => hands.ready(epoch), still: () => hands.epoch === epoch && !hands.paused && !hands.pendingSteers.size, vain: new Set() }
     if (!this.view) await this.#read(); this.tool = this.stood = this.first = null; this.flat = false
     let going = null; const step = s => going = (async () => { const r = await this.perform({ ...s, web }, ctx); if (!r.ok) throw new Error(r.message) })()
     const here = async () => { const w = await this.#where(); if (w.dialog) throw new Error('The page shows a message.'); if (!this.approved.has(siteOf(w.url))) throw new Error('The page moved to another site.'); return w }
@@ -174,6 +174,8 @@ export class Web extends EventEmitter {
       hover: (x, y) => { num(x, y); return step({ do: 'hover', x, y }) },
       scroll: (direction, amount = 1, x, y) => step({ do: 'scroll', direction, amount, ...(x !== undefined && { x, y }) }),
       type: (name, text) => step({ do: 'set', name: String(name), text: String(text) }),
+      // Is there such a control, or such words? Answers at once, and waits only for a page that is on its way.
+      has: async name => { await this.#arrive(ctx.still); await here(); await this.#read(); await here(); const s = { do: 'click', name: String(name) }; return !aim(s, this.view).missing || !!await this.#written(s.name, 'any') },
       wait: ms => new Promise(r => setTimeout(r, Math.min(Math.max(Number(ms) || 0, 0), 60000))),
       read: async sel => {
         await here(); const { ratio, sx, sy } = this.shot ?? { ratio: 1, sx: 0, sy: 0 }, r = await this.#cdp('Runtime.evaluate', { expression: `(${READ})(${JSON.stringify(String(sel))},500)`, returnByValue: true })
@@ -568,6 +570,8 @@ export class Web extends EventEmitter {
       if (!found.missing) break
       const w = await this.#written(step.name, ['click', 'type', 'set', 'choose'].includes(step.do) ? 'press' : 'any'); if (w) { found = w; break }
       const now = r.shown.join('¦'); if (now !== last) { last = now; since = Date.now() }
+      // A program that asks for the same name before every step, for a pop-up that seldom comes, does not wait for it in full each time.
+      if (ctx.vain?.has(step.name) && step.within === undefined && Date.now() - since >= 300 && !this.driver.going(this.tab) && !await this.#page(BUSY)) break
       if (step.within > 5 || Date.now() - since < 500 || this.driver.going(this.tab) || await this.#page(BUSY)) continue
       // Perhaps it is only further down in a list that holds just the rows in view. A person would scroll there.
       if (!combed && !more.sought && step.name && CLICKS.has(step.do) && await this.#page(MORE)) { combed = true; if (await this.#seek(step.name, ctx)) return this.#step(step, ctx, { ...more, sought: true }) }
@@ -575,6 +579,7 @@ export class Web extends EventEmitter {
       // pages show no sign of it that could be read.
       if (step.within === undefined && Date.now() - (this.did ?? 0) > 5000) break
     }
+    if (step.name && ctx.vain) if (!found.missing) ctx.vain.delete(step.name); else if (Date.now() - since >= 300 && !this.driver.going(this.tab)) ctx.vain.add(step.name)
     if (found.wrong || found.missing) {
       const list = found.missing && await this.#page(MORE)
       return { ok: false, message: (found.wrong ?? found.missing) + (step.within > 5 && found.missing ? ` It did not come within ${step.within} s.` : '') + (list ? ` The list ${list.name ? `“${clip(list.name, 60)}” ` : ''}on this page holds more than it shows: a scroll step with until finds words in it.` : '') }

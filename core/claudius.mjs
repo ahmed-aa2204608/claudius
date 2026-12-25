@@ -18,6 +18,8 @@ import { LiveSession } from './session.mjs'
 import { Task } from './task.mjs'
 import { changes } from './words.mjs'
 
+// A longer job is broken into its parts at the start, in the same round as the first step.
+const SEVERAL = '(From Claudius: this seems to have several parts. If so, write them down with parts, in the same message as your first step, and mark them done together with the steps that follow. When one is difficult, do the others and come back to it. It is over when each is done.)'
 const DEAF = 8000, pictured = r => !!(r?.now?.image ?? r?.image ?? r?.images?.length)
 // The main task is one of these. A helper is another, with a job and a name of its own. attended: somebody sees its
 // questions at once. seen: a bar is connected that can show them. session: more for its Claude session, such as built-in tools or a folder to work in (see session.mjs).
@@ -30,7 +32,7 @@ export class Claudius extends EventEmitter {
     this.options = { model, effort, command, cwd: os.tmpdir(), ...session }; this.goals = new Goals(); this.extras = [...extras, this.goals]; this.instructions = instructions; this.suggest = suggest; this.news = ''; this.free = free
     // What was tried in this job, and a second look at the end, so that it is not given up early (see persist.mjs).
     this.ledger = new Ledger({ lessons: () => this.#tools().some(t => t.name === 'lesson') }); this.hands.before = s => { this.agreed = false; return this.ledger.stop(s) }; this.hands.after = (s, r) => this.#after(s, r)
-    this.judge = new Judge({ make: text => new LiveSession({ command, model: 'haiku', effort: 'low', cwd: os.tmpdir(), systemPrompt: text, allow: [] }) }); this.goals.on('change', v => v.list.length && this.task.went({ parts: v.list }))
+    this.judge = new Judge({ make: text => new LiveSession({ command, model: 'haiku', effort: 'low', cwd: os.tmpdir(), systemPrompt: text, allow: [] }) }); this.goals.moves = () => this.ledger.moves; this.goals.steps = () => this.ledger.count; this.goals.shared = this.ledger; this.goals.on('change', v => { this.ledger.parts = v.list; if (v.list.length) this.task.went({ parts: v.list }) })
     this.token = randomBytes(24).toString('hex')
     // Steps that Claude is still writing begin at once, unless the person has just said something.
     this.early = new Early({ begin: (name, args) => this.#do(name, args), may: () => !this.halted && !this.hands.pendingSteers.size })
@@ -58,29 +60,33 @@ export class Claudius extends EventEmitter {
       // An honest “it did not work” counts more than the sentence that was written with a step before it.
       if (this.ledger.heard(this.words) && /[\p{L}\p{N}]/u.test(this.words)) this.owed = null
       const show = m.checked ? null : this.ledger.box(this.words ?? '', this.closed); if (show) return this.#goOn(show.send)
-      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) ? null : this.goals.unfinished(); if (more) return this.#goOn(more)
-      const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) return this.#goOn(v.send)
-      if (v?.judge) return this.#check(v.judge, m)
+      const sure = !m.checked && this.goals.open > 0 && !this.goals.torn && this.ledger.proven(this.words)
+      const more = sure || this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) || this.ledger.theirs(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
+      const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) { if (v.review) this.judge.warm(); return this.#goOn(v.send) }
+      if (v?.judge) return this.#check(v.judge, m, sure)
+      if (sure) { const open = this.goals.unfinished(); if (open) return this.#goOn(open) }
       if (this.ledger.skipped.length) { this.emit('leftOut', this.ledger.skipped); this.ledger.skipped = [] }
       this.lines = []; this.task.end(); this.driver.finish?.(); this.session.rest()
     })
-    this.hands.on('state', s => { const m = this.parked; if (s === 'paused' || !m) return; this.parked = null; if (s === 'running') setImmediate(() => { if (!this.session.busy && !this.halted && !this.hands.paused) this.session.emit('turnEnd', m) }) })
-    this.session.on('message', () => { this.words = '' }); this.session.on('words', w => { this.words += w })
+    this.hands.on('state', s => { if ((s === 'paused') !== !!this.still) { this.still = s === 'paused'; this.ledger[this.still ? 'hold' : 'go']() } const m = this.parked; if (s === 'paused' || !m) return; this.parked = null; if (s === 'running') setImmediate(() => { if (!this.session.busy && !this.halted && !this.hands.paused) this.session.emit('turnEnd', m) }) })
+    this.session.on('message', () => { this.ledger.along(this.words); this.words = '' }); this.session.on('words', w => { this.words += w })
     this.session.on('tidied', () => { this.remind = this.session.busy })
     // Claude is gone. Nobody would read what the hands still do, so they stop, and nothing waits for an answer any more.
     for (const e of ['closed', 'problem']) this.session.on(e, () => { this.early.lose(); this.owed = this.checking = null; this.closed = false; this.unread.clear(); this.goals.clear(); this.hands.stop(); this.#dropQuestions() })
     this.session.start()
   }
 
-  #goOn(text) { this.emit('goingOn'); this.session.say(text) }
+  // What it said just now stands. A sentence written with an earlier step must not come after it, should a dash be all that follows.
+  #goOn(text) { if (/[\p{L}\p{N}]/u.test(this.words ?? '')) this.owed = null; this.emit('goingOn'); this.session.say(text) }
   // Code cannot tell whether this is finished. While a quick Claude looks at it, the turn counts as not over yet. If it is, the end
   // of the turn is told once more, marked as checked.
-  #check(facts, m) {
+  // sure: parts of its list are not ticked off, and the file says whether they are done.
+  #check(facts, m, sure = false) {
     const mine = this.checking = {}, t0 = Date.now(); this.session.busy = true
-    this.judge.ask(facts).catch(() => null).then(async word => {
+    this.judge.ask(facts, this.ledger.big ? 20000 : undefined).catch(() => null).then(async word => {
       if (this.checking === mine && this.hands.paused && !this.halted) await this.hands.ready()        // they paused meanwhile: what comes of it waits for Resume
-      if (this.checking !== mine) return; this.checking = null; this.session.busy = false; this.ledger.word = word; const back = this.halted || this.hands.paused ? null : this.ledger.back(word); this.emit('judged', { word, ms: Date.now() - t0 })
-      if (back) return this.#goOn(back.send); this.session.emit('turnEnd', { ...m, checked: true })
+      if (this.checking !== mine) return; this.checking = null; this.session.busy = false; this.ledger.word = word; const back = this.halted || this.hands.paused ? null : this.ledger.back(word, this.judge.missing); this.emit('judged', { word, missing: this.judge.missing, ms: Date.now() - t0 })
+      if (back) return this.#goOn(back.send); if (sure && !this.halted && !this.hands.paused) { if (word === 'DONE') this.goals.settle(); else { const open = this.goals.unfinished(); if (open) return this.#goOn(open) } } this.session.emit('turnEnd', { ...m, checked: true })
     })
   }
   // After each step. What was sent, paid or deleted is written down at once, so that it is not lost with Claude or with this program.
@@ -90,7 +96,8 @@ export class Claudius extends EventEmitter {
   #bridge(socket) {
     let trusted = false
     socket.on('error', () => {})
-    readline.createInterface({ input: socket }).on('line', async line => {
+    // When Claude is gone while an answer to it is under way, the error comes out here as well, and nobody may fall over it.
+    readline.createInterface({ input: socket }).on('error', () => {}).on('line', async line => {
       let m; try { m = JSON.parse(line) } catch { return socket.destroy() }
       if (!trusted) {
         const a = Buffer.from(String(m.token ?? '')), b = Buffer.from(this.token)
@@ -142,9 +149,9 @@ export class Claudius extends EventEmitter {
   // Shows the last sentence of the task now, if nothing speaks against it.
   #close(text, result, epoch, name, args) {
     if (!text || /^[-–—\s]*$/.test(text)) return
-    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : undone(text) && !this.ledger.refused ? 'your own sentence says that something is left to do. Unless they told you to stop there, or only they may do it, do it now: before a risky press they are asked by itself' : unsure(result, { asked: this.asked && !(this.free() && result.sent), open: this.goals.open, wants: this.wants, text, name, args, only: this.only })
+    const why = this.hands.epoch !== epoch || this.halted || this.hands.pendingSteers.size ? 'the user said something new or stopped' : undone(text) && !this.ledger.refused ? 'your own sentence says that something is left to do. Unless they told you to stop there, or only they may do it, do it now: before a risky press they are asked by itself' : this.ledger.big && !this.ledger.judged && !this.ledger.deeds.length ? 'this job has several parts. Compare their words with what is done, and do what is missing. When all of it is there' : unsure(result, { asked: this.asked && !(this.free() && result.sent), open: this.goals.open, wants: this.wants, text, name, args, only: this.only })
     if (why === LOOK) { result.closing = pictured(result) ? 'Not shown yet, because only the picture can tell whether this is true. Look at it. If all is as you wrote, answer with only a dash, and your sentence is shown. If not, put it right, or say plainly what did not work.' : 'Not shown, because only a picture can tell whether this is true. Look once with picture: true, then go on or tell the user yourself.'; return }
-    if (why) { result.closing = `Not shown, because ${why}. Read the result, then go on or tell the user yourself.`; return }
+    if (why) { result.closing = `Not shown, because ${why}${why.endsWith('is there') ? ', tell the user yourself.' : '. Read the result, then go on or tell the user yourself.'}`; return }
     result.shown = 'The user has just read your closing sentence. If the result is as it should be, answer with only a dash: -' + (this.suggest ? ' Then the line with ».' : '')
     this.owed = null; this.closed = true; this.emit('closing', text.slice(0, 900))
   }
@@ -170,8 +177,8 @@ export class Claudius extends EventEmitter {
     // So nothing runs out into a yes now: the hands give back, Claude reads it, and asks for the step again if it still holds.
     if (ms && this.unread.size) { for (const id of this.unread) this.hands.steer(id, true); return Promise.resolve('interrupted') }
     return new Promise(resolve => {
-      const id = randomBytes(8).toString('hex')
-      this.questions.set(id, resolve); this.emit('ask', { id, job: this.job, name: this.name, ...question, ms })
+      const id = randomBytes(8).toString('hex'); this.ledger.hold()        // how long they think about it is no time of the job
+      this.questions.set(id, r => { this.ledger.go(); resolve(r) }); this.emit('ask', { id, job: this.job, name: this.name, ...question, ms })
       // The countdown waits while everything stands still, for example while the person is talking. It also waits for its
       // turn: only one question is shown at a time, and none may run out before the person has seen it. Nor does it run while no bar is connected that could show it.
       if (ms) { let end = Date.now() + ms; const t = setInterval(() => {
@@ -205,6 +212,7 @@ export class Claudius extends EventEmitter {
     if (did) text += `\n(From Claudius: done already. ${did} Do not do it again.)`
     if (seen) text += `\n(From Claudius: ${seen.note})`
     if (also) text += `\n(From Claudius: also heard. ${also})`
+    if (!steering && this.ledger.big) text += `\n${SEVERAL}`
     const news = this.#news({ open, said, done }), id = this.session.say(news ? `${news}\n\n${text}` : text, seen?.image)
     if (aside) this.unread.add(id); else if (busy) this.hands.steer(id)
     this.#dropQuestions()       // new words replace an open question

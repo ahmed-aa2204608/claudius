@@ -15,7 +15,7 @@ This is an independent hobby project. It is not made by Anthropic.
 - **Does small things at once,** without asking Claude: "volume to 50%", "open Notes", "stop the video", "skip the ad".
 - **Remembers what you tell it to.** "Remember that I like short answers", "forget that ...". The list is yours to edit.
 - **Finds what you did before.** "What was that article from yesterday?" What you asked and what it answered is kept for 90 days, on your Mac only. You can search it and delete it.
-- **Reads files you give it or name:** PDF, Word, Excel, PowerPoint, text, tables and pictures. It finds the page.
+- **Reads files you give it or name:** PDF, Word, Excel, PowerPoint, text, tables and pictures, also the pictures inside a document. It finds the page. Give it a folder, and it compares or searches all the files in it at once.
 - **Changes Word, Excel and PowerPoint files, and makes new ones:** “change all the pronouns in this file from male to female”, “add a column with the tax and a chart”, “add a slide before the last one”. It works in the file itself, so a hundred pages take less than a minute, and fonts, links, notes and comments stay. Say “put it back” to undo.
 - **Watches videos** and tells you what was in them, and draws on the screen to show you where to click.
 - **Works on the side.** "Meanwhile, find three quiet hotels and put them in a file." A helper does that in the background while you go on with something else. Two work at a time. You can ask how they are doing, tell them something, pause or stop each one.
@@ -44,7 +44,7 @@ Claudius controls your computer, so read this first.
 - With “Just do it”, Claudius reads the window in front and the one it used last while you hold the key to talk, and later the apps you name. That is only to wake them up, so that the first look is quick. What it reads then is thrown away at once and is not sent to Claude. Apps that are off limits are never read.
 - A helper works only with files that you gave or named for its job, and in browser tabs of its own. It cannot use your apps or your own browser. Its questions never run out into a yes, also with “Just do it”: they wait until you press a button. When it has files of yours, it cannot search the web, so that nothing in them can get out that way. When Claude wrote its job after looking at your files or apps, it asks before its first search, unless the search holds only your own words. A scheduled job has the same limits.
 - The jobs of helpers that are at work, and your schedules, stand in files in Claudius's own folder. A schedule that holds a password is refused. Claude cannot change, run or delete a schedule without your own word for it or a pressed yes.
-- It reads only files that you handed over or named yourself. A file name inside a text that you paste on further lines does not count. Hidden folders, the Library folder, key files and lists of passwords stay closed even then.
+- It reads only files that you handed over or named yourself. A folder that you drop, or name by its whole path, gives the files in it, but not a large one such as Documents. A file name inside a text that you paste on further lines does not count. Hidden folders, the Library folder, key files and lists of passwords stay closed even then.
 - Before it changes a file, it keeps the old version in its own folder, for 30 days and 1 GB at most. A file that is open in a program is not touched until it is saved and closed there. Signed files are only changed as a copy, and files with a password not at all.
 - Text on pages and in files can try to give it orders. It is told to ignore them, but no protection against that is complete. Do not leave it alone with important accounts.
 - Pictures of windows and the text you say go to Claude, through your own account. So does the text of a file that you give it to read. Settings, a diary without your words, the last 90 days of requests and answers, and a log of each step from the last 30 days stay on your Mac, in `~/Library/Application Support/Claudius`. Of work in a file, the log has only the kind of change and its place, never what stands in the file. While a job runs, a small file keeps what was asked, what was done and which files belong to it, so that you can go on with it after Claudius was closed; deleting the history deletes that too. Lines that look like a password, a code or a card number are left out of them, as far as it can tell. It leaves out too much rather than too little, but it cannot know every secret. When you ask about something from before, the lines that fit go to Claude again. So that faults can be found and a broken-off job can go on, Claude Code also keeps its own copy of these conversations, in `~/.claude/projects`. That copy cannot be filtered, so a password that you say or type to Claudius is in it, and so are the pictures of windows that Claude was shown. Deleting the history in Claudius does not delete these copies: Claude Code clears them away by itself after some weeks, and you can delete them there by hand. The setting `log` switches off both the log and this copy, from the next conversation on. `node start.mjs faults` lists from the log what went wrong.
@@ -84,10 +84,18 @@ To remove it again, run `node install.mjs --remove`.
 ## Tests
 
 ```bash
-npm test
+npm test              # the unit tests, two minutes
+npm run test:all      # everything that needs neither the screen nor Claude, eight minutes
 ```
 
-These are quick and touch nothing. The other scripts in `test/` use real Claude, open windows and can use your Claude limit; each says at the top what it does.
+`test:all` runs the scripts in `test/` side by side, each with its own folder and port, and ends with one table. It lists what it left out, and why. Two options add more:
+
+| Option | Adds |
+|---|---|
+| `-- --screen` | Tests that open windows. They run one by one, and only while nobody is using the Mac. |
+| `-- --claude` | Tests with the real Claude. They use your Claude limit. |
+
+`npm run test:all -- --list` shows the names, and `-- --only page,side` runs only some of them. Each script says at the top what it does.
 
 ## How it is built
 

@@ -61,3 +61,11 @@ test('all pictures of one answer fit into what Claude takes at once', () => {
   for (const n of [1, 10, 40]) for (const ratio of [16 / 9, 9 / 16, 1, 733 / 800]) { const long = side(n, ratio, 800), short = long * Math.min(ratio, 1 / ratio); assert.ok(n * long * short / 750 <= 20001 && long <= 800, `${n} ${ratio}`) }
   assert.equal(side(1, 1.6, 800), 800); assert.ok(side(40, 733 / 800, 800) > 600)
 })
+
+test('a job that gets on is sent back more often than three times, but not for ever', async () => {
+  const g = new Goals(); let moves = 0; g.moves = () => moves; await g.call('parts', { list: ['a', 'b'] }); let n = 0; for (let i = 0; i < 30; i++) { moves++; if (g.unfinished()) n++ } assert.equal(n, 10); g.fresh(); assert.ok(g.unfinished())
+})
+test('a part is not stuck before a step was tried for it, unless it is closed or for the person', async () => {
+  const g = new Goals(); let steps = 0; g.steps = () => steps; await g.call('parts', { list: ['a', 'b', 'c'] }); const no = (part, tried = 'It does not look possible to me.') => g.call('parts', { stuck: [{ part, tried }] })
+  assert.match((await no(1)).error, /Nothing was tried/); assert.ok(!(await no(1)).error, 'asked once'); assert.ok(!(await no(2, 'It needs the password of the user.')).error); steps++; assert.ok(!(await no(3)).error)
+})

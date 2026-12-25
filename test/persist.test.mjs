@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-persist-')); process.env.CLAUDIUS_HOME = home; test.after(() => rmSync(home, { recursive: true, force: true }))
-const { Ledger, reasonOf, sounds, undone } = await import('../core/persist.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Hands } = await import('../core/hands.mjs'), { Task } = await import('../core/task.mjs'), { Lesson } = await import('../core/lesson.mjs'), { Log, faults, read } = await import('../core/log.mjs')
+const { Judge, Ledger, big, reasonOf, sounds, undone } = await import('../core/persist.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Hands } = await import('../core/hands.mjs'), { Task } = await import('../core/task.mjs'), { Lesson } = await import('../core/lesson.mjs'), { Log, faults, read } = await import('../core/log.mjs')
 const wait = ms => new Promise(r => setTimeout(r, ms)), job = (text, more) => { const l = new Ledger(more); l.begin(text); return l }, act = (l, steps, r) => { l.took('web_act', { steps }, r); return r }, page = (title, controls = '', address = 'http://a.example/') => ({ status: 'done', now: { page: title, address, controls } })
 const missing = { status: 'failed', note: 'There is no control called “Buy” here.', now: { page: 'Shop', address: 'http://a.example/', controls: '' } }
 
@@ -135,4 +135,98 @@ test('a file that only the person has may be asked for, but not when it was give
   assert.equal(job('Change the prices in my file').verdict({ said: ask }), null); assert.equal(failed(job('Change the prices in my file')).verdict({ said: ask }), null)
   assert.ok(failed(job('Change the prices in my file', { given: () => true })).verdict({ said: ask })?.send); assert.ok(failed(job('Find the mug')).verdict({ said: 'I could not find it. Could you open the file?' })?.send)
   assert.ok(failed(job('Write to Ann')).verdict({ said: 'There are two. Which one do you mean?' })?.judge)
+})
+
+// ---- longer jobs
+const LONG = 'Make a short presentation from this report: a title, one slide for each chapter with three points, the picture from chapter two, and a last slide with next steps.'
+test('a job with several parts is told from a short one', () => {
+  for (const t of [LONG, 'There are some files twice in this folder. Keep the newest of each and throw the others away.', 'Collect everything I still have to buy from my notes into one new note called Shopping, nothing twice.', 'The total in this budget can’t be right. Find out why and repair it. Then save the file.', 'I start at the station and need the post office, the bakery and the library. Put pins on them in the order that makes the shortest way.']) assert.ok(big(t), t)
+  for (const t of ['Open Notes', 'Set a timer for ten minutes and play some music', 'Change the price of the lamp to 49. Then save the file.', 'Hey, can you please open my notes and, um, tell me what I wrote about the trip to Italy last week', 'What is the nearest bakery to me? The map is at http://town.localhost:4', 'Close every tab', 'Which place did we agree on for the summer party, and who hasn’t answered yet?', 'I was at the market this morning and it was full of people, noise and very good cheese']) assert.ok(!big(t), t)
+})
+test('a longer job is compared with the request before it ends: one look, then the quick check, and what is missing goes back', () => {
+  const l = job(LONG); act(l, [{ do: 'click', name: 'Add slide' }], page('Deck')); const v = l.verdict({ said: 'The deck is made.' }); assert.ok(v.review); assert.match(v.send, /^\(From Claudius, not from the user/); assert.equal(l.sent, 0)
+  l.took('web_look', {}, page('Deck').now); const w = l.verdict({ said: 'The deck has six slides.' }); assert.match(w.judge, /several parts/); assert.match(l.back('GO', 'the picture from chapter two').send, /missing: “the picture from chapter two”/)
+  act(l, [{ do: 'click', name: 'Insert picture' }], page('Deck')); assert.match(l.verdict({ said: 'Now all is there.' }).judge, /Insert picture/); assert.equal(l.verdict({ said: 'Now all is there.' }), null, 'looked at once for each round of work')
+  const s = job('Press Sale'); act(s, [{ do: 'click', name: 'Sale' }], page('Sale')); assert.equal(s.verdict({ said: 'Done.' }), null, 'a short one ends as before')
+  const d = job(LONG); act(d, [{ do: 'click', name: 'Add slide' }], page('Deck')); d.no({ kind: 'step', title: 'Press “Save”?' }); assert.equal(d.verdict({ said: 'I left it.' }), null, 'a no ends it')
+})
+test('a long job that gets on is not cut, and one that does not is', () => {
+  const l = job(LONG); let n = 0; for (let i = 0; i < 60; i++) { act(l, [{ do: 'click', name: `x${i}` }], page('p', '', `http://s${i}.example/`)); act(l, [{ do: 'click', name: 'Buy' }], { ...missing }); if (l.verdict({ said: 'I could not find it.' })?.send) n++ } assert.equal(n, 10)
+  const m = job(LONG); act(m, [{ do: 'click', name: 'a' }], page('p')); n = 0; for (let i = 0; i < 20; i++) { act(m, [{ do: 'click', name: 'Buy' }], { ...missing }); if (m.verdict({ said: 'I could not find it.' })?.send) n++ } assert.equal(n, 5)
+  let now = 0; const r = job(LONG, { now: () => now }); for (let i = 0; i < 40; i++) { now += 60000; r.took('read_file', { file: `f${i}` }, { text: 'x' }) } act(r, [{ do: 'click', name: 'Buy' }], { ...missing }); assert.ok(r.verdict({ said: 'I could not find it.' })?.send, 'forty minutes of reading are no standstill'); now += 7200000; assert.equal(r.verdict({ said: 'I could not find it.' }), null, 'after two hours it is over')
+})
+test('a dash does not end a job whose own words said that it was not done, twice at most', () => {
+  const l = job('Find the mug'), said = 'I could not find it.'; act(l, [{ do: 'click', name: 'Buy' }], { ...missing }); l.heard(said); assert.ok(l.verdict({ said }).send); l.heard('-'); const v = l.verdict({ said: '-' }); assert.match(v.judge, /LAST WORDS: I could not find it\./); assert.match(l.back('GO').send, /did no step since/); assert.ok(l.verdict({ said: '-' }).judge); assert.equal(l.verdict({ said: '-' }), null)
+})
+test('a question goes to the person only after it looked for the answer itself, but at once when only they decide', () => {
+  const ask = (request, said) => { const l = job(request); act(l, [{ do: 'click', name: 'Use my location' }], page('Map')); l.verdict({ said }); return l }
+  const l = ask('What is the nearest bakery to me?', 'The map could not get your location. Tell me your street and I’ll find it.'); assert.match(l.back('ASK').send, /See first whether it stands somewhere already.*Never guess it/); assert.equal(l.back('ASK'), null, 'the second time they are asked')
+  for (const [r, s] of [['Write to Ann that I am late', 'I could not find Ann. Whom do you mean?'], ['Find the bill', 'I could not tell. Which one do you mean?'], ['Tidy the folder', 'I could not tell whether to delete it. Tell me.'], ['Open the bank', 'I could not go on. Tell me when you have typed your password.']]) assert.equal(ask(r, s).back('ASK'), null, r)
+})
+test('the quick check says what is missing, and an answer of one word still counts', async () => {
+  const answer = text => new Judge({ make: () => Object.assign(new EventEmitter(), { alive: true, start() {}, close() {}, say() { setImmediate(() => { this.emit('words', text); this.emit('turnEnd') }) } }) })
+  for (const [t, word, missing] of [['GO: the last two files', 'GO', 'the last two files'], ['GO', 'GO', ''], ['DONE', 'DONE', ''], ['DONE: all of it', 'DONE', ''], ['hm', null, '']]) { const j = answer(t); assert.equal(await j.ask('x'), word); assert.equal(j.missing, missing); j.close() }
+})
+
+test('the check hears what was said on the way, and the same complaint twice does not hold up a job that is done', () => {
+  const l = job(LONG); act(l, [{ do: 'click', name: 'Add slide' }], page('Deck')); l.along('The two have the same text.'); assert.match(l.facts('All is there.'), /ON THE WAY: The two have the same text\./)
+  l.heard('All is there.'); assert.ok(l.back('GO', 'proof that the first slide was compared')); assert.equal(l.back('GO', 'proof that the first slide was compared with it'), null); assert.ok(l.back('GO', 'the picture from chapter two'), 'something else is')
+  l.heard('I could not find the picture.'); assert.ok(l.back('GO', 'the picture from chapter two'), 'and so is what it says itself was not done')
+})
+
+test('sent back because of an open part, a dash alone does not end a longer job without the check', () => {
+  const l = job(LONG); act(l, [{ do: 'click', name: 'Add slide' }], page('Deck')); l.took('web_look', {}, page('Deck').now); l.heard('One slide is made.'); l.heard('-'); assert.match(l.verdict({ said: '-', parts: 3 }).judge, /LAST WORDS: One slide is made\./)
+})
+
+test('reading a file after it was sent back is a step, so the check looks once more', () => {
+  const l = job(LONG); l.took('change_file', { file: 'f2', steps: [{ do: 'slide' }] }, { status: 'done', written: true }); l.took('outline_file', { file: 'f2' }, { slides: 6 }); l.heard('Six slides are made.'); assert.ok(l.verdict({ said: 'Six slides are made.' }).judge); assert.ok(l.back('GO', 'the picture from chapter two'))
+  l.took('read_file', { file: 'f1' }, { text: 'x' }); const said = 'The picture is still missing. Send me the image.'; l.heard(said); assert.match(l.verdict({ said }).judge, /worked: read on f1/)
+})
+
+// ---- what a review of the longer jobs found
+const CHANGE = 'Go through all the files, fix every total, rename them, and write a summary of each into the notes', ready = l => { l.heard('Ready.'); return l.verdict({ said: 'Ready.' }) }, did = (l, name) => act(l, [{ do: 'click', name }], page('Deck'))
+test('after something was sent, only what sends nothing is finished, and a second one waits for a pressed yes', () => {
+  const send = (l, title) => { l.agree({ title, kind: 'step' }); l.went({ do: 'click', name: 'Send' }, { ok: true, message: 'Pressed Send' }, true) }, l = job('Collect the three prices, compare them, and send a message about all of them to Ann'); send(l, 'Send the message to Ann?'); did(l, 'Next')
+  assert.match(l.verdict({ said: 'I sent it to Ann.' }).judge, /not sent again/); assert.match(l.back('GO', 'the third price in the message').send, /Send the message to Ann”\. Send, post or pay nothing more now, also not a corrected one.*tell them plainly/)
+  l.went({ do: 'type', name: 'Note', text: 'Prices 1, 2, 3' }, { ok: true, message: 'typed' }); for (const title of ['Send the message to Ann?', 'Sends the corrected message to Ann?', 'Post it on the board?']) assert.match(l.twice({ kind: 'step', title }), /already in this job/, title)
+  assert.equal(l.twice({ kind: 'step', title: 'Deletes the draft of the message?' }), null); assert.match(l.twice({ kind: 'step', title: 'Pay 12 euros?' }), /already in this job/, 'sending and paying are one kind'); l.more('Send her the third one too'); assert.equal(l.twice({ kind: 'step', title: 'Send the message to Ann?' }), null, 'they have spoken')
+  const d = job('Throw away the copies'); for (let i = 0; i < 2; i++) { assert.equal(d.twice({ kind: 'step', title: `Moves copy ${i} to the trash?` }), null); send(d, `Moves copy ${i} to the trash?`) } assert.doesNotMatch(d.back('GO', 'the last copy').send, /nothing more now/)
+})
+test('what only the person can say goes to them at once, also while parts are open', async () => {
+  const c = new Claudius({ driver: Object.assign(new EventEmitter(), { tools: [] }) }), l = c.ledger; l.begin(CHANGE); await c.goals.call('parts', { list: ['numbers', 'mail'] })
+  for (const t of ['The numbers are in. Which Sara should I send the mail to, Sara Klein or Sara Lund?', 'Do you agree to the terms?', 'Two are left. What colour do you want?', 'Should I cancel the subscription?']) assert.ok(l.theirs(t), t)
+  for (const t of ['The first is done. Shall I go on with the second?', 'One more bit is done.', 'I sent it. What is left is the table.']) assert.ok(!l.theirs(t), t)
+})
+test('only a question for a fact that stands somewhere is sent back', () => {
+  const asked = said => { const l = job(CHANGE); did(l, 'a'); l.heard(said); l.verdict({ said }); return l.back('ASK') }
+  for (const t of ['I could not find it. Which account should I use?', 'I can’t tell which Sara it is. Should I take Sara Klein?', 'I have not pressed it yet: shall I submit the application?', 'I could not decide: should I cancel the subscription?', 'I have not accepted yet. Do you agree to the terms?', 'I could not go on. Shall I register you?', 'I could not tell. Should I call them?', 'I could not choose. What colour do you want?', 'I could not go on. Is that all right?']) assert.equal(asked(t), null, t)
+  for (const t of ['I could not find the start. What is your address?', 'I could not see it. Where is the folder?', 'I could not find out the date. Can you tell me the date of the party?']) assert.match(asked(t).send, /See first whether it stands somewhere/, t)
+})
+test('what is left of a complaint is not the same complaint, but the same without a step is', () => {
+  for (const [a, b] of [['totals in the files March, April and June', 'totals in the file June'], ['the picture on slide 3 and slide 5', 'the picture on slide 5'], ['the summary for each of the notes', 'summary for the last two notes']]) {
+    const l = job(CHANGE); did(l, 'a'); ready(l); ready(l); assert.ok(l.back('GO', a)); did(l, 'b'); ready(l); assert.ok(l.back('GO', b), b); l.heard('Ready.'); assert.equal(l.back('GO', b), null, 'without a step') }
+  const l = job(CHANGE); did(l, 'a'); l.heard('Ready.'); assert.ok(l.back('GO', 'the picture on slide 3')); did(l, 'b'); l.heard('Ready.'); assert.equal(l.back('GO', 'the picture on slide 3'), null, 'word for word the same, although it did something')
+})
+test('short requests and questions are no big jobs, in three languages', () => {
+  for (const t of ['Open Spotify, turn the volume down a bit and then play the next song in my list please', 'Look up when the shop opens on Saturday, and tell me if it is open on every holiday', 'Read this page and tell me in one sentence what it says about the refund, the price and delivery.', 'Can you tell me what all of these buttons do, and which one I should turn on first?', 'Why did you change that? I only wanted to know what every sheet is for, short answer please.', 'What is the difference between a debit card, a credit card and a charge card, and which one is safest?', 'Search for a pasta recipe with tomatoes, garlic and basil, and open the first one you find.',
+    'Öffne Spotify, mach die Musik ein bisschen leiser und spiel dann bitte das nächste Lied in der Liste', 'Kannst du mir sagen, wann der Bäcker aufmacht, und ob er an jedem Feiertag offen ist?', 'افتح سبوتيفاي واخفض الصوت قليلا ثم شغل الأغنية التالية في قائمتي من فضلك', 'ما هو أقرب مخبز إلى بيتي وهل هو مفتوح في كل أيام الأسبوع القادم؟']) assert.ok(!big(t), t)
+  for (const t of [CHANGE, 'Put the numbers into the table, sort it by date, add a chart and write a heading above it', 'Öffne alle Dateien im Ordner, sammle die Zahlen, schreibe sie in eine neue Tabelle, sortiere sie nach Datum und lösche doppelte Zeilen', 'Mach aus dem Bericht eine kurze Präsentation: eine Titelfolie, eine Folie für jedes Kapitel mit drei Punkten, und danach eine Folie mit den nächsten Schritten.', 'افتح كل الملفات في المجلد واجمع الأرقام من كل ملف ثم ضعها في جدول جديد واحفظه وأرسل لي ملخصا قصيرا عن كل شهر', 'اجمع كل الأسعار من الملفات، ورتبها حسب التاريخ، ثم اكتب ملخصا لكل شهر في ملف جديد']) assert.ok(big(t), t)
+})
+test('a job that never satisfies the check ends soon, parts and check share one count, and a part that is done counts as getting on', async () => {
+  let l = job(CHANGE), n = 0; for (let r = 0; r < 60; r++) { did(l, `x${r}`); const v = ready(l); if (!v) break; if (v.judge && !l.back('GO', ['picture', 'heading', 'footer', 'colour', 'margin'][r % 5] + ` thing ${r}`)) break; n++ } assert.ok(n <= 7, `${n}`)
+  const c = new Claudius({ driver: Object.assign(new EventEmitter(), { tools: [] }) }), g = c.goals; l = c.ledger; l.begin(CHANGE); await g.call('parts', { list: Array.from({ length: 30 }, (_, i) => `part ${i}`) }); n = 0
+  for (let i = 1; i <= 30; i++) { await g.call('parts', { done: [i] }); if (g.unfinished()) n++ } assert.equal(n, 10, 'with a part done each time'); assert.ok(l.spent); assert.equal(l.verdict({ said: 'I could not do it.' }), null)
+  l.begin(CHANGE); g.clear(); await g.call('parts', { list: ['a', 'b'] }); n = 0; for (let i = 0; i < 20; i++) { did(l, `y${i}`); if (g.unfinished()) n++; if (l.back('GO', `thing ${i}`)) n++; if (l.spent) break } assert.ok(n <= 10, `${n}`)
+})
+test('two hours count for open parts as well, but not what was paused, and new words begin them anew', async () => {
+  let now = 0; const c = new Claudius({ driver: Object.assign(new EventEmitter(), { tools: [] }) }), l = c.ledger; l.now = () => now; l.begin(CHANGE); await c.goals.call('parts', { list: ['a'] }); assert.ok(c.goals.unfinished()); now = 7300000; assert.equal(c.goals.unfinished(), null)
+  l.more('and now also do the second folder'); c.goals.fresh(); did(l, 'a'); assert.ok(!l.spent); assert.ok(l.verdict({ said: 'I did the first file only, not the others.' }))
+  const j = job(CHANGE, { now: () => now }); did(j, 'a'); j.hold(); j.hold(); now += 9000000; j.go(); assert.ok(!j.spent, 'still held'); j.go(); assert.ok(!j.spent); assert.ok(j.verdict({ said: 'I could not do the rest.' })); now += 7300000; assert.ok(j.spent)
+})
+test('after hundreds of steps the check still looks', () => {
+  const l = job(CHANGE); for (let i = 0; i < 190; i++) did(l, `s${i}`); ready(l); assert.ok(ready(l).judge); l.back('GO', 'the chart'); for (let i = 0; i < 20; i++) did(l, `t${i}`); assert.ok(l.tries.length < 200); assert.match(ready(l).judge, /STEPS \(210\)/)
+})
+test('a question for a fact is not turned into a lesson, and a lesson that does not work is not asked for again and again', () => {
+  const l = job('What is the nearest bakery to me?', { lessons: () => true }); act(l, [{ do: 'click', name: 'Use my location' }], page('Map')); const said = 'I could not get your location. Could you tell me your street?'; l.heard(said); assert.ok(l.verdict({ said }).judge); assert.doesNotMatch(l.back('ASK').send, /with lesson/); assert.equal(l.back('ASK'), null)
+  assert.match(l.back('SHOW').send, /call lesson now/); l.took('lesson', { steps: [] }, { error: 'Not yet. This is a robot check.' }); for (let i = 0; i < 2; i++) { assert.ok(l.lessons()); l.took('lesson', { steps: [] }, { error: 'It could not be shown.' }) } assert.ok(!l.lessons()); l.begin('x'); assert.ok(l.lessons())
 })

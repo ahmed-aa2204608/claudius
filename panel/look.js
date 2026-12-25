@@ -1,10 +1,10 @@
 // How the bar moves: one tablet under the wreath, and the light that writes the answer.
 // The size of the tablet follows the state, never the words. It is told once where to go, and a spring brings it there:
 // here the page draws that, and the Mac app gets the same goal once, for the glass behind it.
-import { Spring, Wreath, clamp } from '/feel.js'
+import { Spring, Wreath, clamp, shade } from '/feel.js'
 
 const $ = id => document.getElementById(id), body = document.body, still = matchMedia('(prefers-reduced-motion:reduce)'), S = 56, TOP = 30, TALL = 860        // S: the size of the wreath. TALL: as high as the tablet's clear ground
-const shell = window.webkit?.messageHandlers?.claudius, wreath = new Wreath(), g = $('wreath').getContext('2d'), px = Math.max(2, devicePixelRatio || 1) * S; $('wreath').width = $('wreath').height = px; body.classList.toggle('shell', !!shell)
+const shell = window.webkit?.messageHandlers?.claudius, wreath = new Wreath(), g = $('wreath').getContext('2d'), px = Math.max(2, devicePixelRatio || 1) * S; $('wreath').width = $('wreath').height = px; body.classList.toggle('shell', !!shell); shade($('shade').getContext('2d'), 168)
 // The Mac app draws the ground of the tablet itself and moves it. Then the page only puts its words in their final place.
 const theirs = !!shell && !!window.claudiusDraws; body.classList.toggle('bare', theirs)
 const move = (at, bounce = 0.06) => new Spring(at, 0.3, bounce), w = move(56), h = move(28), r = move(14, 0), y = move(96, 0), seen = new Spring(0, 0.12), px_ = new Spring(0, 0.26, 0.15), py_ = new Spring(0, 0.26, 0.15), level = new Spring(0, 0.1)
@@ -42,7 +42,7 @@ function tell() {
 export const repeat = tell
 
 // ---- the wreath
-export function mood(m) { clearTimeout(shut); if (m === 'stopped') { m = 'closed'; shut = setTimeout(() => mood('rest'), 900) } if (m !== wreath.mood) { wreath.set(m); wake(900) } }
+export function mood(m) { clearTimeout(shut); if (m === 'stopped') { m = 'closed'; shut = setTimeout(() => mood('rest'), 900) } if (m !== wreath.mood) { wreath.calm = still.matches; wreath.set(m); wake(900) } }
 export function progress(done, all) { const key = `${done}/${all}`; if (count) return void (count.after = [done, all]); if (key !== wreath.key) { wreath.key = key; wreath.progress(done, all); wake(900) } }
 export function seal(on) { if (wreath.seal.to !== +on) { wreath.seal.go(+on); wake(600) } }
 export function voice(v) { if (level.to !== clamp(v)) { level.go(clamp(v)); wake(300) } }
@@ -78,7 +78,7 @@ function writing(dt) {
 export function last(part) { if (job?.part === part) job.last = true }
 
 // ---- one loop, which stops when nothing moves.
-const quiet = [w, h, r, y, seen, level, wreath.open, wreath.away, wreath.off, wreath.track, wreath.seal, ...wreath.fill]
+const quiet = [w, h, r, y, seen, level, wreath.open, wreath.away, wreath.off, wreath.gold, wreath.fine, wreath.track, wreath.seal, ...wreath.fill]
 let drawn = ''
 function draw() {        // the ground and the clip follow the same spring, and nothing in the page is laid out again for it
   if (theirs) return

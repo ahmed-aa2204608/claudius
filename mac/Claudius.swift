@@ -162,12 +162,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     _ = done.wait(timeout: .now() + wait + 0.5); return ok
   }
   func answers(_ r: Run) -> Bool { call(r, "/status", "GET", wait: 3) }
-  // The wreath asleep, at the same place and size as the page draws it (Wreath.draw in feel.js, closed). So the disc is not empty before the page is there.
+  // The mark in its grey glass, at the same place and size as the page draws it. So the place is not empty before the page is there.
   static let asleep: String = {
-    let R = 56 * 0.315, leaves = [1.0, -1.0].flatMap { side in (0..<6).map { n -> String in
-      let a = Double.pi / 2 - side * (0.24 + Double(n) * 0.445), turn = a - side * .pi / 2 + .pi / 2 + side * 0.24, l = 56 * 0.232 * (1 - 0.32 * pow(Double(n) / 5, 1.6)) * 0.86
-      return "<path transform='translate(\(cos(a) * R) \(sin(a) * R)) rotate(\(turn * 180 / .pi)) scale(\(l))' d='M0 0C.295 -.16 .357 -.62 0 -1C-.357 -.62 -.295 -.16 0 0'/>" } }
-    return "<svg style='position:absolute;left:50%;top:30px;margin-left:-28px' width='56' height='56' viewBox='-28 -28 56 56' fill='#6e7c76' aria-hidden='true'>\(leaves.joined())</svg>"
+    guard let at = Bundle.main.url(forResource: "asleep", withExtension: "png"), let d = try? Data(contentsOf: at) else { return "" }
+    return "<img alt='' draggable='false' style='position:absolute;left:50%;top:32px;margin-left:-28px' width='56' height='56' src='data:image/png;base64,\(d.base64EncodedString())'>"
   }()
   // It could not start: said in the tablet itself in one plain sentence, with a button that tries again. What the log says is for
   // somebody who can use it, so it is copied and not shown.

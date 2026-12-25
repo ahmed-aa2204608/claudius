@@ -20,7 +20,7 @@ export function told(name, args = {}, result = {}) {
   return { what: clip(what, 240) || 'change', place: file }
 }
 // How much was done, for the check at the end of a turn. Only what comes before the examples.
-export const amount = r => clip([...(Array.isArray(r.did) ? r.did : []).slice(0, 4).map(d => clip(String(d).split(/, such as |: “/)[0], 90)), r.left_on_purpose && `${r.left_on_purpose.places?.length ?? 'some'} places left on purpose, as is right`, r.not_decided && `${r.not_decided.places?.length ?? 'some'} places not decided`].filter(Boolean).join('; '), 400)
+export const amount = r => clip([...(Array.isArray(r.did) ? r.did : []).slice(0, 10).map(d => clip(String(d).split(/, such as |: “/)[0], 90)), r.left_on_purpose && `${r.left_on_purpose.places?.length ?? 'some'} places left on purpose, as is right`, r.not_decided && `${r.not_decided.places?.length ?? 'some'} places not decided`].filter(Boolean).join('; '), 700)
 
 // Why it did not work. The first that fits counts.
 const WHY = [

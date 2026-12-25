@@ -14,7 +14,7 @@ const enter = vm.runInContext(`'use strict'; (post => {
   // without a word. So the first use of it says what is missing.
   const late = (name, p) => { const no = () => { throw new E(name + ' needs await in front of it: await ' + name + '(…).') }; return new Proxy(p, { get: (t, k) => k === 'then' || k === 'catch' || k === 'finally' ? t[k].bind(t) : typeof k === 'symbol' && k !== Symbol.iterator && k !== Symbol.toPrimitive ? t[k] : no(), ownKeys: no, has: no }) }
   let acts = 0, first = null; const act = (call, a) => { acts++; return first ? first.then(() => ask(call, a)) : ask(call, a) }        // no move before the board was seen as it is
-  const api = { key: (...a) => act('key', a), click: (...a) => act('click', a), type: (...a) => act('type', a), drag: (...a) => act('drag', a), path: (...a) => act('path', a), scroll: (...a) => act('scroll', a), hover: (...a) => act('hover', a), read: (...a) => late('read', ask('read', a)), cells: (...a) => late('cells', ask('cells', a)), wait: ms => ask('wait', [ms]), say: t => { send({ say: String(t) }) } }
+  const api = { key: (...a) => act('key', a), click: (...a) => act('click', a), type: (...a) => act('type', a), drag: (...a) => act('drag', a), path: (...a) => act('path', a), scroll: (...a) => act('scroll', a), hover: (...a) => act('hover', a), read: (...a) => late('read', ask('read', a)), cells: (...a) => late('cells', ask('cells', a)), has: (...a) => ask('has', a), wait: ms => ask('wait', [ms]), say: t => { send({ say: String(t) }) } }
   // Looks ahead: your moves, then what luck may add, deeper and deeper until the time is up.
   api.best = (state, { moves, play, chance, score, id = s => text(s), ms = 25 }) => {
     const end = Date.now() + ms, LATE = {}; let seen, n = 0

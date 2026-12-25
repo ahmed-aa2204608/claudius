@@ -5,7 +5,7 @@
 // Its version is therefore the one in which this folder last changed.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,7 +26,8 @@ const info = { ClaudiusSource: mark, CFBundleIdentifier: id, CFBundleName: 'Clau
 rmSync(app, { recursive: true, force: true }); mkdirSync(path.join(inside, 'MacOS'), { recursive: true }); mkdirSync(path.join(inside, 'Resources'))
 writeFileSync(path.join(inside, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${value(info)}</plist>\n`)
 const icons = path.join(mkdtempSync(path.join(os.tmpdir(), 'qh-icon-')), 'Claudius.iconset'); mkdirSync(icons)
-run('swift', path.join(here, 'icon.swift'), icons); run('iconutil', '-c', 'icns', icons, '-o', path.join(inside, 'Resources', 'Claudius.icns')); rmSync(path.dirname(icons), { recursive: true, force: true })
+for (const [name, px] of [16, 32, 128, 256, 512].flatMap(n => [[`${n}x${n}`, n], [`${n}x${n}@2x`, n * 2]])) copyFileSync(path.join(here, `icon-${px}.png`), path.join(icons, `icon_${name}.png`)); copyFileSync(path.join(here, 'asleep.png'), path.join(inside, 'Resources', 'asleep.png'))
+run('iconutil', '-c', 'icns', icons, '-o', path.join(inside, 'Resources', 'Claudius.icns')); rmSync(path.dirname(icons), { recursive: true, force: true })
 const shim = path.join(mkdtempSync(path.join(os.tmpdir(), 'qh-safe-')), 'Safe.o'); run('clang', '-c', '-fobjc-arc', '-fobjc-arc-exceptions', '-mmacosx-version-min=14.0', path.join(here, 'Safe.m'), '-o', shim)
 run('swiftc', shim, '-import-objc-header', path.join(here, 'Safe.h'), '-parse-as-library', '-O', '-swift-version', '5', '-target', `${process.arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macosx14.0`, ...(test ? ['-D', 'TESTING'] : []), path.join(here, 'Claudius.swift'), path.join(here, 'Look.swift'), path.join(here, 'Ear.swift'), path.join(here, 'Dictate.swift'), path.join(here, 'Probe.swift'), '-o', path.join(inside, 'MacOS', 'Claudius'))
 run('codesign', '--force', '--sign', '-', '--identifier', id, app); run('codesign', '--verify', '--strict', app)
