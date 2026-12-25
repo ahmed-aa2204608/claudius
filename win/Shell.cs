@@ -58,7 +58,8 @@ sealed class Bar : Form {
     var saved = Shell.Read<JsonObject>("shell.json"); along = saved?["along"]?.GetValue<double>() ?? 0.5; down = saved?["down"]?.GetValue<double>() ?? 0;
     if (Environment.GetEnvironmentVariable("CLAUDIUS_ALONG") is string a && double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { along = v; down = 0; }
     Tray(); tick.Tick += (_, _) => Tick(); tick.Start();
-    SystemEvents.DisplaySettingsChanged += (_, _) => BeginInvoke(() => Place());
+    Light.Now = new Light { Nest = Nest, Changed = on => Js("light", on) }; Board.Now = new Board { Light = Light.Now, Wipe = () => Js("wipe") };
+    SystemEvents.DisplaySettingsChanged += (_, _) => BeginInvoke(() => { Place(); Board.Now.Moved(); });
     SystemEvents.UserPreferenceChanged += (_, _) => BeginInvoke(() => TellEyes());
   }
   protected override bool ShowWithoutActivation => true;
@@ -85,7 +86,31 @@ sealed class Bar : Form {
     c.NewWindowRequested += (_, e) => { e.Handled = true; Open(e.Uri); };
     c.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(Connect); };
     c.PermissionRequested += (_, e) => { e.State = e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny; };
+    if (Sheet.Keep) Demo();
     ready = true; Show(typing: Environment.GetEnvironmentVariable("CLAUDIUS_NOFOCUS") == null); Connect();
+  }
+
+  // For tests: the light flies, presses and draws on the main display, and a picture of only our drawings is saved.
+  async void Demo() {
+    await Task.Delay(2500); var v = Screen.PrimaryScreen.Bounds; float W = v.Width, H = v.Height;
+    var path = Environment.GetEnvironmentVariable("CLAUDIUS_LOOKDEMO"); var frames = new List<(string, Bitmap, Point)>();
+    void Grab(string name, Sheet s) { if (s?.Last != null) frames.Add((name, (Bitmap)s.Last.Clone(), s.LastAt)); }
+    var light = typeof(Light).GetField("panel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    Light.Now.Go(W * 0.3, H * 0.45, 500, "click", false); await Task.Delay(560); Grab("light-pointer", light.GetValue(Light.Now) as Sheet);
+    Light.Now.Go(W * 0.62, H * 0.6, 420, "type", false); await Task.Delay(200); Grab("light-flying", light.GetValue(Light.Now) as Sheet); await Task.Delay(400);
+    Light.Now.Leave(); await Task.Delay(1600);
+    Board.Now.Show(JsonNode.Parse($"[{{\"shape\":\"circle\",\"x\":{W * 0.25},\"y\":{H * 0.3},\"w\":{W * 0.12},\"h\":{H * 0.06},\"text\":\"This button saves the file\",\"colour\":\"#f0733a\"}},{{\"shape\":\"arrow\",\"x\":{W * 0.6},\"y\":{H * 0.55},\"w\":80,\"h\":30,\"text\":\"Then press here\",\"colour\":\"#12a273\"}},{{\"shape\":\"underline\",\"x\":{W * 0.4},\"y\":{H * 0.75},\"w\":{W * 0.15},\"h\":24,\"colour\":\"#ffc857\"}}]") as JsonArray);
+    await Task.Delay(1400); Grab("light-drawing", light.GetValue(Light.Now) as Sheet); await Task.Delay(3500);
+    var board = typeof(Board).GetField("sheets", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(Board.Now) as System.Collections.IList;
+    var cross = typeof(Board).GetField("cross", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(Board.Now) as Sheet;
+    using var all = new Bitmap(v.Width, v.Height); using (var g = Graphics.FromImage(all)) {
+      using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, v.Width, v.Height), Color.FromArgb(214, 220, 226), Color.FromArgb(70, 82, 96), 35f)) g.FillRectangle(bg, 0, 0, v.Width, v.Height);
+      foreach (var o in board) { var t = o.GetType(); var sh = t.GetField("Item1").GetValue(o) as Sheet; if (sh?.Last != null && sh.Seen) g.DrawImage(sh.Last, sh.LastAt.X - v.Left, sh.LastAt.Y - v.Top); }
+      if (cross?.Last != null) g.DrawImage(cross.Last, cross.LastAt.X - v.Left, cross.LastAt.Y - v.Top);
+      foreach (var (n, b, at) in frames) g.DrawImage(b, at.X - v.Left, at.Y - v.Top);
+    }
+    all.Save(path, System.Drawing.Imaging.ImageFormat.Png); foreach (var (_, b, _) in frames) b.Dispose();
+    Board.Now.Show(new JsonArray());
   }
 
   // ---- the service: found by running.json, or started by setup.json, as on the Mac.
@@ -154,9 +179,9 @@ sealed class Bar : Form {
       case "raised": if (taken || Environment.TickCount64 - keyLost < 1500) { foreach (var d in new[] { 100, 400 }) Task.Delay(d).ContinueWith(_ => BeginInvoke(() => { if (shown) Take(); })); } break;
       case "counts": counts = T("on"); break;
       case "hello": told = null; counts = false; takesFiles = false; Place(); TellKeys(); TellEyes(); Js("room", (int)Math.Min(screen.WorkingArea.Height / K - 12, Room.Height - EDGE - 24)); Voice.Tell(this); TellLogin(); if (taken) Js("focus"); Attend(); break;
-      case "marks": Board.Show(this, b["marks"] as JsonArray); break;
-      case "point": if (T("gone")) Light.Leave(); else if (D("x") is double x && D("y") is double y) Light.Go(this, x, y, D("ms") ?? 0, S("press"), T("hidden")); break;
-      case "colours": Board.Colours(S("back"), S("text")); break;
+      case "marks": Board.Now.Show(b["marks"] as JsonArray); break;
+      case "point": if (T("gone")) Light.Now.Leave(); else if (D("x") is double x && D("y") is double y) Light.Now.Go(x, y, D("ms") ?? 0, S("press"), T("hidden")); break;
+      case "colours": Board.Now.Colours(S("back"), S("text")); break;
       case "busy": Escape(T("on")); break;
       case "escaped": escUsed = Environment.TickCount64; escLast = 0; break;
       case "shortcut": learning = true; break;
@@ -193,6 +218,9 @@ sealed class Bar : Form {
     var o = Shell.Read<JsonObject>("shell.json") ?? new JsonObject(); o["along"] = along; o["down"] = down; foreach (var (k, v) in more) o[k] = v is null ? null : JsonValue.Create(v);
     try { File.WriteAllText(Path.Combine(Shell.Home, "shell.json"), o.ToJsonString()); } catch { }
   }
+
+  // The middle of the wreath, where the light lives, in pixels of the desktop. null when the bar is hidden.
+  PointF? Nest() => shown && solid.Length > 0 ? new PointF(Left + (solid[0].X + solid[0].Width / 2) * K, Top + (solid[0].Y + solid[0].Height / 2) * K) : null;
 
   // ---- where it sits, in pixels of the screen. Spot is what can be seen of it; the window around it is larger.
   float K => DeviceDpi / 96f;
@@ -349,9 +377,7 @@ sealed class Bar : Form {
   protected override void OnFormClosing(FormClosingEventArgs e) { if (!leaving && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide_(); return; } tray.Visible = false; base.OnFormClosing(e); }
 }
 
-// Placeholders until their own parts are done: the pointer light and the drawings on the screen (Board), and the voice.
-static class Board { public static void Show(Bar b, JsonArray marks) { } public static void Colours(string back, string ink) { } }
-static class Light { public static void Go(Bar b, double x, double y, double ms, string press, bool hidden) { } public static void Leave() { } }
+// Placeholder until win/voice/ is connected.
 // Is any key down besides the modifiers? Then Right Ctrl was part of a shortcut such as Ctrl+C, and nothing is heard.
 static class Input { public static bool OtherKey() { for (int vk = 0x08; vk <= 0xFE; vk++) { if (vk is >= 0x10 and <= 0x12 or >= 0xA0 and <= 0xA5 or 0x5B or 0x5C) continue; if ((GetAsyncKeyState(vk) & 0x8000) != 0) return true; } return false; } }
 static class Voice {
