@@ -22,6 +22,7 @@ import { sample, side } from './watch.mjs'
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const CLICKS = new Set(['click', 'click_at', 'double_click', 'right_click']), WRITES = new Set(['type', 'set']), POINTS = new Set([...CLICKS, 'hover', 'drag', 'scroll'])
 const MODS = { cmd: 'cmd', command: 'cmd', meta: 'cmd', shift: 'shift', alt: 'option', option: 'option', opt: 'option', ctrl: 'ctrl', control: 'ctrl' }, KEYS = { enter: 'return', esc: 'escape', backspace: 'delete', delete: 'forwarddelete', ' ': 'space' }
+if (process.platform === 'win32') Object.assign(KEYS, { backspace: 'backspace', delete: 'delete' })        // on a Mac the key called delete is the one that goes back
 // With cmd or ctrl held, a key goes to the browser first: it could close the tab or open another. These are meant for the page.
 const FOR_PAGE = /^(a|b|c|i|k|u|v|x|z|return|enter|backspace|delete|up|down|left|right|\\|;)$/
 const CUT = 'The user stopped this or said something new. Read it before going on.', MOVED = 'The page changed while the question was open, so nothing was done. Look at it again.', ELSEWHERE = 'The page moved to another site. Look at it before going on.', TURNED = 'The page has changed. Look again.'

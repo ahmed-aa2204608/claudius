@@ -1,5 +1,6 @@
 // Safety rules. They run in code on every action, whatever the model decides.
 import { DECLINE } from './overlay.mjs'
+import { realKeys } from './os/winkeys.mjs'
 
 // “bank” in a name means money: mybank, xyz-bank, Commerzbank. Except in these words and places. They count only as whole
 // words, because Volkswagenbank ends in “genbank” too. Food and blood banks alone are often written onto the name of a town.
@@ -15,11 +16,24 @@ const BLOCKED = [
   [{ test: s => bank(s) }, 'it handles money'],
   [/\b(bank|banking|wallet|coinbase|binance|kraken|metamask|ledger live|trezor|revolut|paypal|robinhood|etoro|trading ?212|tradingview|metatrader|interactive ?brokers)\b/i, 'it handles money']
 ]
+// The same on Windows. What an app is called there depends on the language, its program file does not, so both count. whole: the
+// name is an ordinary word, so all of it has to be this.
+const whole = (...names) => ({ test: s => new RegExp(`^(?:${names.join('|')})$`, 'i').test(s) })
+const BLOCKED_WIN = [
+  [/credential manager|credwiz|roboform|keeper ?password|passwordsafe|pwsafe/i, 'it holds passwords'], [whole('keeper', 'keeper desktop'), 'it holds passwords'],
+  [whole('consent', 'credentialuibroker', 'logonui', 'lockapp', 'smartscreen', 'user account control', 'windows sicherheit', 'windows security prompt'), 'Windows itself is asking the user something there'],
+  [/immersivecontrolpanel|sechealthui|securityhealth|windows ?security|windows ?defender|registry editor|task manager|group policy|local security policy|computer management|control panel/i, 'it can change security settings'],
+  [whole('(?:windows |system ?)?settings', 'services', 'regedit', 'regedt32', 'taskmgr', 'mmc', 'gpedit', 'secpol', 'control', 'msconfig', 'system configuration', 'useraccountcontrolsettings', 'netplwiz', 'optionalfeatures', 'event viewer', 'device manager', 'task scheduler'), 'it can change security settings'],
+  [/windowsterminal|windows terminal|powershell|pwsh|command prompt|visual studio|windows subsystem|autohotkey|power ?automate/i, 'it can run commands'],
+  [whole('cmd', 'terminal', 'wt', 'conhost', 'openconsole', 'run', 'code(?: - insiders)?', 'devenv', '(?:idea|pycharm|webstorm|phpstorm|clion|goland|rider|rubymine|datagrip|studio)(?:64)?', 'bash', 'wsl', 'wslhost', 'ubuntu.*', 'debian', 'mintty', 'git bash', 'conemu(?:64)?', 'cmder', 'tabby', 'hyper', 'putty', 'mobaxterm', 'wscript', 'cscript', 'mshta', 'pad\\.console\\.host'), 'it can run commands'],
+  [/msedge|microsoft edge|internet explorer|iexplore/i, 'the web tools have their own browser for websites'], [whole('arc'), 'the web tools have their own browser for websites']
+]
 // The user's own browser may be watched after they say yes, never used.
 export const watchOnly = app => blockedReason(app) === 'the web tools have their own browser for websites'
 // Where not even a picture is taken when the user points at something.
 export const unseen = app => /passwords|money|asking the user/.test(blockedReason(app) ?? '')
-export function blockedReason(app) {
+export function blockedReason(app, system = process.platform) {
+  if (system === 'win32') { const all = [app.bundle_id, app.name, app.exe].filter(Boolean).map(s => String(s).trim().replace(/\.(?:exe|msc|cpl)$/i, '')), hit = BLOCKED_WIN.find(([re]) => all.some(s => re.test(s))); if (hit) return hit[1] }
   const id = `${app.bundle_id ?? ''} ${app.name ?? ''}`
   return BLOCKED.find(([re]) => re.test(id))?.[1] ?? null
 }
@@ -71,13 +85,13 @@ const plainOk = label => OK.test(flat(label).replace(/[^\p{L}\p{N}]+$/u, ''))
 // Rings somebody at once.
 const CALLS = /^(?:start |new |make )?(?:an? )?(?:(?:video|audio|voice|phone|facetime)(?: video| audio)? )?(?:call|huddle)(?: now)?$|^(?:dial|anrufen|appeler|llamar|позвонить|اتصال|اتصل|通話|呼叫)$/iu
 // In a shop the price itself is the button.
-const STORE = /^com\.apple\.(?:appstore|itunes|music|tv|ibooksx|books)/i, GET = /^(?:get|laden|obtenir|obtener|получить|تنزيل|获取|入手)$/iu, PRICED = /[$€£¥₹]\s?\d|\d\s?(?:[€£₹]|(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))/iu
+const STORE = /^com\.apple\.(?:appstore|itunes|music|tv|ibooksx|books)|^microsoft\.windowsstore|^winstore\.app/i, GET = /^(?:get|laden|obtenir|obtener|получить|تنزيل|获取|入手)$/iu, PRICED = /[$€£¥₹]\s?\d|\d\s?(?:[€£₹]|(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))/iu
 
-const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex|wechat|weixin|naver\.line|line\.me|^line$|chat\.google|google[. ]chat|skype|viber|kakaotalk|zulip|feishu|larksuite|dingtalk|threema|beeper|im\.riot|chatwork/i
+const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex|wechat|weixin|naver\.line|line\.me|^line$|chat\.google|google[. ]chat|skype|viber|kakaotalk|zulip|feishu|larksuite|dingtalk|threema|beeper|im\.riot|chatwork|^olk\b/i
 const MODS = { command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', control: 'ctrl', option: 'alt' }
 // One name for each key. A line break as a letter presses Return just as its name does, and so does the key beside the numbers.
 export const plainKeys = keys => (keys ?? []).flatMap(k => { k = String(k); return /^[^+\s]+(?:\+[^+\s]+)+$/.test(k) ? k.split('+') : k }).map(k => { const t = k.trim(); return t ? /^(?:num(?:pad)?|k(?:ey)?p(?:ad)?)[\s_-]*(?:enter|return)$/i.test(t) || /^[⏎↩↵]$/.test(t) ? 'return' : t : /[\r\n]/.test(k) ? 'return' : k === '\t' ? 'tab' : 'space' })
-const chord = keys => plainKeys(keys).map(k => MODS[k.toLowerCase()] ?? k.toLowerCase())
+const chord = (keys, system) => (system === 'win32' && realKeys(plainKeys(keys)).keys) || plainKeys(keys).map(k => MODS[k.toLowerCase()] ?? k.toLowerCase())
 
 // Apps in which Return sends something to someone.
 export const messages = app => MESSAGING.test(`${app.bundle_id ?? ''} ${app.name ?? ''}`)
@@ -98,7 +112,9 @@ const GAME = /^(?:re)?start|^reset|^quit|^leave/i
 // Returns a short description of what needs the user's yes, or null.
 // view: the words around the control, and whether they are a question of their own. hint: what a button without a name is called
 // inside. focus: the name of the button that Return or the space bar would press. buttons: the names in the pop-up in front.
-export function needsYes(step, label, app, view = { text: '', dialog: false }) {
+// system: on Windows cmd means ctrl, and other keys delete and quit.
+const FILES = /^(?:file |windows )?explorer(?:\.exe)?$/i
+export function needsYes(step, label, app, view = { text: '', dialog: false }, system = process.platform) {
   const messaging = messages(app), shop = STORE.test(app.bundle_id ?? '')
   if (step.risky) return step.risky
   if (step.do === 'click') {
@@ -116,7 +132,14 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }) {
   // too, as in Delete › Rows. In an app that sends messages, dots at the end are not relied on.
   if (step.do === 'menu') { const path = (step.path ?? []).map(String), item = path.at(-1) ?? ''; if ((messaging || !onlyOpens(item)) && [item, ...path.slice(1, -1)].some(p => RISKY.test(p))) return `Choose “${path.join(' › ')}”` }
   if (step.do === 'key') {
-    const k = chord(step.keys ?? []), main = k.at(-1), cmd = k.includes('cmd')
+    const win = system === 'win32', k = chord(step.keys ?? [], system), main = k.at(-1), cmd = k.includes(win ? 'ctrl' : 'cmd')
+    if (win) {
+      const files = [app.bundle_id, app.name, app.exe].some(s => FILES.test(s ?? ''))
+      if (main === 'delete' && (k.includes('shift') || files || messaging) || files && cmd && main === 'd') return 'Delete with the keyboard'
+      if (files && ['return', 'enter'].includes(main)) return 'Press Return, which may open or start something'        // the address line there starts programs
+      if (messaging && k.includes('alt') && main === 's') return 'Send the message'
+      if (k.includes('alt') && main === 'f4') return `Quit ${app.name}`
+    }
     if (messaging && ['return', 'enter'].includes(main)) return 'Press Return, which may send the message'
     if (messaging && cmd && k.includes('shift') && main === 'd') return 'Send the message'
     if (presses(step) && view.focus && !GAME.test(flat(view.focus)) && needsYes({ do: 'click' }, view.focus, app, view)) return `Press ${enters(step) ? 'Return' : 'Space'}, which presses “${view.focus}”`
@@ -129,7 +152,7 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }) {
   return null
 }
 
-export const isSecret = el => /secure|password|passcode/i.test(`${el?.role ?? ''} ${el?.subrole ?? ''} ${el?.label ?? ''}`)
+export const isSecret = el => !!el?.is_password || /secure|password|passcode/i.test(`${el?.role ?? ''} ${el?.subrole ?? ''} ${el?.label ?? ''}`)
 
 // Websites -----------------------------------------------------------------
 const SITES = [
