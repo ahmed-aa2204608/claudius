@@ -19,7 +19,7 @@ const call = (name, args) => new Promise(r => { const id = next++; open.set(id, 
 const ev = event => say({ type: 'stream_event', event }), text = async t => { ev({ type: 'message_start' }); ev({ type: 'content_block_start', content_block: { type: 'text' } }); for (const w of t.match(/\S+\s*/g) ?? []) { ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: w } }); await wait(3) } ev({ type: 'content_block_stop' }) }
 const result = (more = {}) => say({ type: 'result', subtype: 'success', is_error: false, duration_ms: 100, ...more })
 
-let tired = false, begs = 0
+let tired = false, begs = 0, partly = 0
 say({ type: 'system', subtype: 'init', session_id: `s-${process.pid}` }); log({ began: a.includes('--resume') ? a[a.indexOf('--resume') + 1] : 'new', kept: !a.includes('--no-session-persistence') })
 
 async function turn() {
@@ -57,6 +57,8 @@ async function turn() {
     if (/\bfall\b/.test(job)) process.exit(1); const b = /\bbreak (\d+)/.exec(job); if (b && n >= Number(b[1])) try { writeFileSync(path.join(process.env.FAKE_WORLD, 'broke'), '', { flag: 'wx' }); process.exit(1) } catch {}
     if (cut.on) return; read()
   }
+  // Writes down six parts, does one of them in each turn and ends as if that were all.
+  if (/\bpartly\b/.test(job) && !partly) { partly = 1; await call('parts', { list: ['a', 'b', 'c', 'd', 'e', 'f'] }) } if (partly && partly < 7) { await call('act', { app: 'Board', steps: [{ do: 'click', name: 'Add' }] }); await call('parts', { done: [partly] }); await text(`That is part ${partly++}.`); if (!cut.on) end(); return }
   // Finds nothing, and says so in other words each time.
   if (/\bbegs\b/.test(job)) begs ||= 1; if (begs) { await call('act', { app: 'Board', steps: [{ do: 'click', name: `Nowhere ${begs}` }] }); await text(`I could not find it, try ${begs++}. Shall I look elsewhere?`); if (!cut.on) end(); return }
   await text(`Done ${seen.map(i => `#${i}`).join(' ')}.`); if (!cut.on) end()        // what came during these words is read in the next turn
