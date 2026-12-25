@@ -44,7 +44,7 @@ static class Helper {
         catch (Exception e) { r = new JsonObject { ["id"] = id?.DeepClone(), ["ok"] = false, ["why"] = e.Message }; }
         Say(r);
       }
-      if (ask is "apps" or "holders" or "shrink" or "launch" or "password" or "volume" or "running") new Thread(Answer) { IsBackground = true }.Start(); else Answer();
+      if (ask is "apps" or "holders" or "shrink" or "launch" or "password" or "focus" or "volume" or "running") new Thread(Answer) { IsBackground = true }.Start(); else Answer();
     }
     return 0;
   }
@@ -61,6 +61,7 @@ static class Helper {
       case "watch": { var on = B(q, "on") ?? throw new Exception("watch needs on"); watching = on; return new JsonObject { ["on"] = on }; }
       case "age": return new JsonObject { ["ms"] = Age((uint)(I(q, "pid") ?? throw new Exception("age needs pid"))) };
       case "password": return Password();
+      case "focus": return Focus();
       case "holders": return new JsonObject { ["list"] = Holders(S(q, "path") ?? throw new Exception("holders needs path")) };
       case "port": return Port(I(q, "port") ?? throw new Exception("port needs port"));
       case "places": return Places();
@@ -109,6 +110,28 @@ static class Helper {
     bool on; int pid; try { on = e.Current.IsPassword; pid = e.Current.ProcessId; } catch (System.Windows.Automation.ElementNotAvailableException) { return new JsonObject { ["on"] = false, ["pid"] = null }; }
     return new JsonObject { ["on"] = on, ["pid"] = pid };
   }
+  // The element that has the keyboard, by UI Automation. Its value only when it is not a password.
+  static JsonObject Focus() {
+    var e = System.Windows.Automation.AutomationElement.FocusedElement; if (e is null) throw new Exception("nothing has the focus");
+    try {
+      var c = e.Current; var r = c.BoundingRectangle; string value = null;
+      if (!c.IsPassword && e.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out var v)) { value = ((System.Windows.Automation.ValuePattern)v).Current.Value; if (value?.Length > 2000) value = value[..2000]; }
+      var h = (IntPtr)c.NativeWindowHandle; if (h == IntPtr.Zero) h = GetForegroundWindow(); var top = GetAncestor(h, 2 /* GA_ROOT */);
+      return new JsonObject { ["pid"] = c.ProcessId, ["hwnd"] = (long)(top == IntPtr.Zero ? h : top), ["role"] = c.ControlType?.ProgrammaticName?.Replace("ControlType.", "").ToLowerInvariant(), ["name"] = c.Name, ["value"] = value,
+        ["rect"] = r.IsEmpty || double.IsInfinity(r.Width) ? null : new JsonArray((int)Math.Round(r.X), (int)Math.Round(r.Y), (int)Math.Round(r.Width), (int)Math.Round(r.Height)), ["password"] = c.IsPassword };
+    } catch (System.Windows.Automation.ElementNotAvailableException) { throw new Exception("the focused element went away"); }
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  // The command line of a program, which Windows gives since 8.1 without reading its memory.
+  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, IntPtr info, int size, out int need);
+  internal static string CommandLine(uint pid) {
+    var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid); if (h == IntPtr.Zero) return null;
+    try {
+      NtQueryInformationProcess(h, 60, IntPtr.Zero, 0, out var need); if (need <= 0 || need > 1 << 20) return null; var b = Marshal.AllocHGlobal(need);
+      try { if (NtQueryInformationProcess(h, 60, b, need, out _) != 0) return null; var len = Marshal.ReadInt16(b); var at = Marshal.ReadIntPtr(b, IntPtr.Size); return Marshal.PtrToStringUni(at, len / 2); } finally { Marshal.FreeHGlobal(b); }
+    } finally { CloseHandle(h); }
+  }
+
   static JsonArray Holders(string path) {
     path = Path.GetFullPath(path); if (!File.Exists(path) && !Directory.Exists(path)) throw new Exception("there is no such file");
     if (RmStartSession(out var s, 0, new StringBuilder(64)) != 0) throw new Exception("Restart Manager did not start");
@@ -176,7 +199,9 @@ static class Helper {
       if ((GetWindowLong(h, -20) & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return true; if (Cloaked(h)) return true;
       var pid = PidOf(h); if (!seen.Add(pid)) return true; var path = ProcessPath(pid); string name = null;
       try { if (path != null) name = FileVersionInfo.GetVersionInfo(path).FileDescription; } catch { }
-      list.Add(new JsonObject { ["pid"] = pid, ["exe"] = Exe(path), ["path"] = path, ["name"] = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path ?? "") : name.Trim() });
+      var o = new JsonObject { ["pid"] = pid, ["exe"] = Exe(path), ["path"] = path, ["name"] = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path ?? "") : name.Trim() };
+      if (CommandLine(pid)?.Contains("--user-data-dir", StringComparison.OrdinalIgnoreCase) == true) o["own"] = true;        // a browser with a profile of its own, such as Claudius's
+      list.Add(o);
       return true;
     }, IntPtr.Zero);
     return list;

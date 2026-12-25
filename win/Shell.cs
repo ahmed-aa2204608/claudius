@@ -80,6 +80,8 @@ sealed class Bar : Form {
       addEventListener('keydown', e => { if (e.key === 'Escape') chrome.webview.postMessage({ do: '_esc' }) }, true) }");
     c.WebMessageReceived += (_, e) => Heard(e);
     c.NavigationStarting += (_, e) => Going(e);
+    // For tests: a picture of the page alone, nothing of what lies behind it.
+    if (Environment.GetEnvironmentVariable("CLAUDIUS_SHOT") is { Length: > 0 } shot) c.NavigationCompleted += async (_, _) => { if (!Ours(c.Source)) return; await Task.Delay(4000); using var f = File.Create(shot); await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); };
     c.NewWindowRequested += (_, e) => { e.Handled = true; Open(e.Uri); };
     c.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(Connect); };
     c.PermissionRequested += (_, e) => { e.State = e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny; };
@@ -151,7 +153,7 @@ sealed class Bar : Form {
       case "patience": if (D("seconds") is double s) Voice.Patience = s; break;
       case "raised": if (taken || Environment.TickCount64 - keyLost < 1500) { foreach (var d in new[] { 100, 400 }) Task.Delay(d).ContinueWith(_ => BeginInvoke(() => { if (shown) Take(); })); } break;
       case "counts": counts = T("on"); break;
-      case "hello": told = null; counts = false; takesFiles = false; Place(); TellKeys(); TellEyes(); Js("room", (int)Math.Min(screen.WorkingArea.Height / K - 12, Room.Height - EDGE - 24)); Voice.Tell(this); if (taken) Js("focus"); Attend(); break;
+      case "hello": told = null; counts = false; takesFiles = false; Place(); TellKeys(); TellEyes(); Js("room", (int)Math.Min(screen.WorkingArea.Height / K - 12, Room.Height - EDGE - 24)); Voice.Tell(this); TellLogin(); if (taken) Js("focus"); Attend(); break;
       case "marks": Board.Show(this, b["marks"] as JsonArray); break;
       case "point": if (T("gone")) Light.Leave(); else if (D("x") is double x && D("y") is double y) Light.Go(this, x, y, D("ms") ?? 0, S("press"), T("hidden")); break;
       case "colours": Board.Colours(S("back"), S("text")); break;
@@ -181,6 +183,7 @@ sealed class Bar : Form {
     try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { }
   }
   public string opened;
+  void TellLogin() { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"); Js("login", k?.GetValue("Claudius") != null); }
   void Login(bool on) {
     using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
     if (on) k.SetValue("Claudius", $"\"{Application.ExecutablePath}\""); else k.DeleteValue("Claudius", false);
