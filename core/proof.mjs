@@ -5,6 +5,7 @@ import * as table from './table.mjs'
 import * as text from './word.mjs'
 import { overview } from './parts-of-text.mjs'
 import { OLD_WORDS } from './persist.mjs'
+import { holder } from './xml.mjs'
 
 const MOST = 6500, short = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }, cut = s => s.length > MOST ? `${s.slice(0, MOST)}\n(Cut here.)` : s
 const sentences = t => (t.match(/[.!?؟…](?=\s|$)/g) ?? []).length || (t.trim() ? 1 : 0)
@@ -15,10 +16,17 @@ function slides(doc) {
   for (const [a, b] of [[240, 400], [110, 160], [60, 70]]) { const s = rows.map(r => `${r.head}${r.rest.map(p => `\n   - ${short(p.text, a)}`).join('')}${r.notes ? `\n   Notes: ${short(r.notes, b)}` : ''}`).join('\n'); if (s.length <= MOST) return `${rows.length} slides, in this order:\n${s}` }
   return `${rows.length} slides, in this order:\n${rows.map(r => r.head).join('\n')}`
 }
+// What stands beside the text of the pages: the words at the top and the bottom, and the notes with their number.
+function edges(doc) {
+  const of = w => doc.parts.filter(p => p.where === w), words = (w, n) => [...new Set(of(w).map(p => p.list.map(q => q.text.trim()).filter(Boolean).join(' / ')).filter(Boolean))].slice(0, 4).map(t => `“${short(t, n)}”`).join(', '), out = []
+  for (const [w, name] of [['header', 'At the top of the pages (header)'], ['footer', 'At the bottom of the pages (footer)']]) out.push(`${name}: ${words(w, 120) || 'no text'}`)
+  for (const w of ['footnote', 'endnote']) { const by = new Map(); for (const part of of(w)) for (const p of part.list) if (p.text.trim()) { const k = `${part.name} ${holder(part.xml, `w:${w}`, p.at)?.at}`; by.set(k, [by.get(k), p.text.trim()].filter(Boolean).join(' ')) } if (by.size) out.push(`${by.size} ${w}${by.size === 1 ? '' : 's'}: ${[...by.values()].slice(0, 12).map(t => `“${short(t, 60)}”`).join(', ')}${by.size > 12 ? ' …' : ''}`) }
+  return out.join('\n')
+}
 function pages(doc) {
   const l = doc.parts[0].list, out = [], size = l.reduce((n, p) => n + p.text.length, 0), say = (p, n) => `[${p.no}]${text.styleOf(doc, p) && text.styleOf(doc, p) !== 'Normal' ? ` (${text.styleOf(doc, p)})` : ''} ${short(p.text, n)}`, full = l.filter(p => p.text.trim() && !p.cell)
-  if (size < 3500) return `${overview(doc)}\nThe whole text:\n${l.filter(p => p.text.trim()).map(p => `[${p.no}]${p.cell ? ' in a table:' : ''}${say(p, 600).replace(/^\[\d+\]/, '')}`).join('\n')}`
-  const some = full.length > 60 ? [...full.slice(0, 6), null, ...full.slice(-6)] : full; for (const p of some) out.push(p ? say(p, full.length > 60 ? 100 : 70) : '…'); return `${l.length} paragraphs.\n${overview(doc)}\nLines, cut short:\n${out.join('\n')}`
+  if (size < 3500) return `${edges(doc)}\n${overview(doc)}\nThe whole text:\n${l.filter(p => p.text.trim()).map(p => `[${p.no}]${p.cell ? ' in a table:' : ''}${say(p, 600).replace(/^\[\d+\]/, '')}`).join('\n')}`
+  const some = full.length > 60 ? [...full.slice(0, 6), null, ...full.slice(-6)] : full; for (const p of some) out.push(p ? say(p, full.length > 60 ? 100 : 70) : '…'); return `${l.length} paragraphs.\n${edges(doc)}\n${overview(doc)}\nLines, cut short:\n${out.join('\n')}`
 }
 // After one name was put in place of another: where does a part of the old one still stand? “Smith Tools” to “Miller Tools” leaves “at
 // Smith they know” as it was, and only a person or Claude can tell which of these are meant. Numbers of four digits and more count too.
@@ -39,6 +47,15 @@ export function leftOver(doc, steps, pairs = []) {
   for (const [w, n] of fell) { if (n < 3 || words.has(w.toLowerCase())) continue; if (quotes.has(w)) { words.set(w, new RegExp(`(\\S+\\s+)?\\S*${exact(w)}\\S*(\\s+\\S+)?`, 'gu')); continue } const left = there.get(w) ?? 0; if (left && (tokens(said).has(w) || !there.has(w.toLowerCase()) && left <= n * 3)) words.set(w, new RegExp(`(\\S+\\s+)?(?:\\S*[^\\p{L}\\p{N}\\s])?(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])\\S*(\\s+\\S+)?`, 'gu')) }
   const out = []; for (const re of words.values()) { const seen = new Map(); for (const t of texts) for (const m of t.matchAll(re)) { const k = short(m[0].slice((m[1] ?? '').length), 40).replace(/[.,;:!?)]+$/, ''), a = seen.get(k) ?? { n: 0, eg: short(t.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20), 90) }; a.n++; seen.set(k, a) } if (seen.size) out.push([...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, a]) => `“${k}” ${a.n} ${a.n === 1 ? 'time' : 'times'} (…${a.eg}…)`).join('; ')) }
   return out.length ? `${OLD_WORDS} parts of what was replaced still stand in the file: ${out.slice(0, 8).join('; ')}. Judge each: change it if it was meant too, or tell the user which were left and why.\n` : ''
+}
+// A number was changed in a row of a table. Where does the old one still stand in the text, together with the name of that row?
+// was: [{ name, was, now }], the texts of such cells before and after. The number counts as a whole, and the name as whole words.
+const NUM = /(?<![\p{L}\p{N}]|\p{N}[.,])\p{N}+(?:[.,]\p{N}+)*(?![\p{L}\p{N}]|[.,]\p{N})/gu, nums = t => new Set(t.match(NUM) ?? []), bare = n => n.replace(/[.,]0{1,2}$/, '')
+export function oldValues(doc, was) {
+  const texts = textsOf(doc).map(t => ({ ...t, n: new Set([...nums(t.text)].map(bare)) })), out = [], seen = new Set()
+  for (const c of was) { if ((c.name.match(/\p{L}/gu) ?? []).length < 3) continue; const now = new Set([...nums(c.now)].map(bare)), name = new RegExp(`(?<![\\p{L}\\p{N}])${c.name.trim().split(/\s+/).map(exact).join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu')
+    for (const n of nums(c.was)) { if (now.has(bare(n))) continue; for (const t of texts) { const k = `${bare(n)}|${c.name}|${t.place}|${t.text}`; if (seen.has(k) || !t.n.has(bare(n)) || !name.test(t.text)) continue; seen.add(k); out.push(`old value ${n} of ${short(c.name, 40)} still stands in ${t.place}: “${short(t.text, 110)}”`) } } }
+  return out.length ? `${OLD_WORDS} ${out.slice(0, 12).join('; ')}${out.length > 12 ? `; and ${out.length - 12} more` : ''}. Judge each: change it if it was meant too, or tell the user which were left and why.\n` : ''
 }
 // Every text of the file with its place, and which of those that went away stand nowhere in it now, also not inside of a longer one.
 export const textsOf = doc => doc.list('all').filter(p => /\p{L}/u.test(p.text)).map(p => ({ text: p.text.trim(), place: p.slide ? `${p.where === 'notes' ? 'the notes of ' : ''}slide ${p.slide}` : p.where === 'body' ? `paragraph ${p.no}` : `the ${p.where}` }))
