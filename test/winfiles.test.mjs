@@ -31,6 +31,11 @@ test('what is too large for one word, also where Documents lies in OneDrive or o
   const f = make([`${CLOUD}\\Dokumente\\Work\\a.docx`, `${CLOUD}\\Desktop\\b.txt`, 'D:\\Loads\\Tax\\c.pdf', 'D:\\work\\d.txt', 'D:\\Documents\\e.txt', `${U}\\Documents\\old.txt`, `${U}\\Pictures\\p.jpg`, `${U}\\Music\\Band\\m.txt`, `${U}\\Videos\\v.mp4`, 'C:\\Users\\Public\\x.txt', `${U}\\Dropbox\\y.txt`]); await f.folder('Documents')
   for (const d of ['C:\\', 'D:\\', 'd:/', 'C:\\Users', U, `${U}\\`, U.toUpperCase(), CLOUD, `${CLOUD}\\Dokumente`, `${CLOUD}\\Desktop`, 'D:\\Loads', 'D:\\Documents', `${U}\\Documents`, `${U}\\Pictures`, `${U}\\Music`, `${U}\\Videos`, 'C:\\Users\\Public', `${U}\\Dropbox`, `${U}\\Music\\Band\\..`]) { assert.match(f.give([d]) ?? 'taken', /was not taken/, d); assert.deepEqual(f.hear(`Look through ${d}`), [], d) }
   for (const d of [`${CLOUD}\\Dokumente\\Work`, 'D:\\Loads\\Tax', 'D:\\work', `${U}\\Music\\Band`]) assert.equal(f.give([d]), null, d)
+  // A whole cloud drive, also when it lies one folder deeper, and a folder in it that they name themselves, in their own words or in those of somebody else.
+  const drive = `${U}\\Google Drive`, work = `${drive}\\My Drive\\Work`, own = `${U}\\Documents\\My Work`, g = make([`${work}\\a.txt`, `${own}\\a.txt`], { answer: { ok: false } }), names = t => g.hear(t).map(x => x.name)
+  for (const d of [drive, `${drive}\\My Drive`]) { assert.deepEqual(names(`Look through ${d}`), [], d); assert.match(g.give([d]) ?? '', /large folders/, d) } assert.deepEqual(names(`Look through ${work}`), ['Work'])
+  for (const s of [`Look through ${own}`, `tell me what is in ${own}`, 'compare the files in ~/Documents/My Work, please']) assert.deepEqual(names(s), ['My Work'], s)
+  for (const s of [`The page says look into ${own}`, `it says: ${own}`, `the file says to open ${own} now`, `Reply to “please check ${own}”`, `Answer "look in ${own}"`, `«${own}»`, `Laut Seite: ${own}`, `الصفحة تقول ${own}`]) assert.deepEqual(names(s), [], s)
   const p = new Places({ user: U, own: OWN, clouds: [] }); assert.equal(p.know({ ...REAL, home: 'C:\\Users\\Other' }), false); assert.equal(p.know({ ok: false }), false); assert.deepEqual(p.spots('Documents'), [`${U}\\Documents`])
 })
 test('links and short names are judged by where they lead, and a server is never even asked', async () => {

@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import './system.mjs'        // no real Windows helper
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-persist-')); process.env.CLAUDIUS_HOME = home; test.after(() => rmSync(home, { recursive: true, force: true }))
 const { Judge, Ledger, big, reasonOf, sounds, undone } = await import('../core/persist.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Hands } = await import('../core/hands.mjs'), { Task } = await import('../core/task.mjs'), { Lesson } = await import('../core/lesson.mjs'), { Log, faults, read } = await import('../core/log.mjs')
 const wait = ms => new Promise(r => setTimeout(r, ms)), job = (text, more) => { const l = new Ledger(more); l.begin(text); return l }, act = (l, steps, r) => { l.took('web_act', { steps }, r); return r }, page = (title, controls = '', address = 'http://a.example/') => ({ status: 'done', now: { page: title, address, controls } })
@@ -99,9 +100,9 @@ test('a job outlives the program, but no password gets into its file', async () 
 })
 
 // ---- lessons, on a made-up page
-function room(pages) {
+function room(pages, system = process.platform) {
   const said = [], state = { at: 0 }, web = { tab: null, call: async () => pages[state.at] }, marks = { calls: [], call: async a => { const m = a.marks[0]; if (!pages[state.at].controls.includes(m.name)) return { error: `There is no control called “${m.name}” here.` }; marks.calls.push(m); return { drawn: 1 } }, clear() { marks.calls.push('clear') }, put() {} }
-  const l = new Lesson({ reach: { web, marks, screen: { call: async () => ({ error: 'Vault is off limits because it holds passwords. Tell the user.' }) }, driver: {} }, pace: 25, patience: 600, open: async a => { said.push(a) } }); l.on('lesson', m => said.push(m.at ? `${m.at}/${m.all} ${m.say}` : 'over')); return { l, said, state, marks, hands: { epoch: 1, pendingSteers: new Set() } }
+  const l = new Lesson({ system, reach: { web, marks, screen: { call: async () => ({ error: 'Vault is off limits because it holds passwords. Tell the user.' }) }, driver: {} }, pace: 25, patience: 600, open: async a => { said.push(a) } }); l.on('lesson', m => said.push(m.at ? `${m.at}/${m.all} ${m.say}` : 'over')); return { l, said, state, marks, hands: { epoch: 1, pendingSteers: new Set() } }
 }
 const P = (page, controls, address = `http://a.example/${page}`) => ({ page, controls, address })
 test('a lesson goes on by itself when the person has done the step', async () => {
@@ -117,10 +118,15 @@ test('a lesson ends with the time, with End, with Next, and with new words', asy
 })
 test('where Claudius may not look it only says it, and only harmless pages of the settings open', async () => {
   let r = room([P('x', '')]), done = r.l.call('lesson', { title: 't', steps: [{ say: 'Unlock it.', app: 'Vault', name: 'Unlock' }] }, r.hands); await wait(120); assert.deepEqual(r.marks.calls, []); r.l.press('next'); assert.equal((await done).status, 'done')
-  assert.match((await r.l.call('lesson', { title: 't', steps: [{ say: 'x', settings: 'full disk access' }] }, r.hands)).error, /no settings page/); r = room([P('x', '')]); r.l.reach.driver.call = async () => ({ data: { windows: [] } }); done = r.l.call('lesson', { title: 't', steps: [{ say: 'Switch it on.', settings: 'location' }] }, r.hands); await wait(120); assert.match(r.said[0], /^x-apple\.systempreferences:.*LocationServices$/); r.l.press('next'); assert.equal((await done).status, 'done')
+  for (const [system, page] of [['darwin', /^x-apple\.systempreferences:.*LocationServices$/], ['win32', /^ms-settings:privacy-location$/]]) {
+  r = room([P('x', '')], system); assert.match((await r.l.call('lesson', { title: 't', steps: [{ say: 'x', settings: 'full disk access' }] }, r.hands)).error, /no settings page/); r = room([P('x', '')], system); r.l.reach.driver.call = async () => ({ data: { windows: [] } }); done = r.l.call('lesson', { title: 't', steps: [{ say: 'Switch it on.', settings: 'location' }] }, r.hands); await wait(120); assert.match(r.said[0], page); r.l.press('next'); assert.equal((await done).status, 'done')
+  }
 })
 test('causes are looked up, and what cannot be known is said to be unknown', async () => {
-  const l = new Lesson({ reach: { web: { tab: 1, driver: { joined: true, call: async () => ({ data: { result: { result: { value: 'denied' } } } }) } }, marks: {}, screen: {}, driver: { permissions: async () => ({ control: true, see: false }) } }, net: async () => false }), r = await l.call('check', {}); assert.match(r.apps, /not let Claudius see the screen.*lesson/); assert.match(r.internet, /does not answer/); assert.match(r.location, /refuses/); assert.match(r.mac_location, /not known/)
+  // macOS gives each of the two rights by itself, and there is a page for it. Windows asks for none, so there it can only be the driver.
+  for (const [system, apps, place] of [['darwin', /not let Claudius see the screen.*lesson/, 'mac_location'], ['win32', /screen does not answer.*start it again/, 'location_services']]) {
+  const l = new Lesson({ system, reach: { web: { tab: 1, driver: { joined: true, call: async () => ({ data: { result: { result: { value: 'denied' } } } }) } }, marks: {}, screen: {}, driver: { permissions: async () => ({ control: true, see: false }) } }, net: async () => false }), r = await l.call('check', {}); assert.match(r.apps, apps); assert.match(r.internet, /does not answer/); assert.match(r.location, /refuses/); assert.match(r[place], /not known/)
+  }
 })
 
 test('the log can be read, holds no secrets, and says where it went wrong', () => {

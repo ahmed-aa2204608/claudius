@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Hands } from '../core/hands.mjs'
 import { Numbers } from '../core/numbers.mjs'
 import { Screen } from '../core/screen.mjs'
+import './system.mjs'        // no real Windows helper
 
 const b = (label, more = {}) => ({ role: 'AXButton', label, parent_index: 0, ...more })
 const index = list => [{ role: 'AXWindow', label: 'W' }, ...list].map((e, i) => ({ ...e, element_index: i, element_token: `s:${i}` }))

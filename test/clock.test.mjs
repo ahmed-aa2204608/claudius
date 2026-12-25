@@ -1,11 +1,12 @@
 // Schedules: the times, also over a change of the clocks and of the time zone, the question before one is made, and what happens to
 // what was missed. With a pretend clock.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { Clock, following, moment, plan, saying, wished } from '../core/clock.mjs'
+import { onlyMine } from './system.mjs'
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'qh-clock-')), MIN = 60000, HOUR = 60 * MIN, tz = process.env.TZ; test.after(() => { rmSync(dir, { recursive: true, force: true }); if (tz) process.env.TZ = tz; else delete process.env.TZ })
 const inZone = (z, f) => { const was = process.env.TZ; process.env.TZ = z; try { return f() } finally { if (was) process.env.TZ = was; else delete process.env.TZ } }, at = (...a) => +new Date(...a), wall = t => new Date(t).toLocaleString('sv').slice(0, 16)
@@ -32,7 +33,7 @@ test('when the clocks change, it stays the same hour on the wall, once a day', (
 }))
 test('it runs when its time comes, and once', async () => {
   const { c, w, go, file } = make(); const r = await c.add({ name: 'News', task: 'Look for news about bees.', days: ['every day'], at: '09:00' }); assert.ok(r.made, r.error); go(HOUR - 10000); assert.deepEqual(w.due, []); go(20000); assert.deepEqual(w.due, ['News']); go(20 * HOUR, MIN); assert.equal(w.due.length, 1); go(4 * HOUR, MIN); assert.equal(w.due.length, 2)
-  assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(c.view[0].state, 'on'); assert.equal(c.view[0].last.state, 'working'); c.ended(r.made.id, 'done'); assert.equal(c.view[0].last.state, 'done')
+  onlyMine(file); assert.equal(c.view[0].state, 'on'); assert.equal(c.view[0].last.state, 'working'); c.ended(r.made.id, 'done'); assert.equal(c.view[0].last.state, 'done')
 })
 test('a single one is gone after its time', async () => {
   const { c, w, go } = make(); await c.add({ task: 'Look at the page once more.', in_minutes: 20 }); go(19 * MIN); assert.equal(w.due.length, 0); go(MIN + 6000); assert.equal(w.due.length, 1); assert.equal(c.list.length, 0); go(HOUR); assert.equal(w.due.length, 1)

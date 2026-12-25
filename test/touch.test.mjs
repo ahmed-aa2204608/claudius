@@ -4,9 +4,10 @@ import { Hands } from '../core/hands.mjs'
 import { toPng } from '../core/play.mjs'
 import { Screen } from '../core/screen.mjs'
 import { differ, legs, plainly, strokes } from '../core/touch.mjs'
+import './system.mjs'        // no real Windows helper
 
 // A drawing program that is only a picture. deaf: what reaches it in the background does nothing, and nobody says so. refuses: the driver says so.
-function drawing({ deaf = false, refuses = false, still = false, app = { name: 'Sketch', bundle_id: 'org.example.sketch' }, controls = [], quiet = async () => 1e6, reply = 'yes', seen = [], noText = false, onText = () => {}, age = async () => Infinity, pointer = { x: 5, y: 5 } } = {}) {
+function drawing({ deaf = false, refuses = false, still = false, app = { name: 'Sketch', bundle_id: 'org.example.sketch' }, controls = [], quiet = async () => 1e6, reply = 'yes', seen = [], noText = false, onText = () => {}, age = async () => Infinity, pointer = { x: 5, y: 5 }, system = process.platform } = {}) {
   const log = [], asked = [], bounds = { x: 100, y: 50, width: 800, height: 600 }; let marks = 0, front = 9
   const elements = () => [{ role: 'AXWindow', label: 'W', frame: { x: 100, y: 50, w: 800, h: 600 } }, ...controls].map((e, i) => ({ ...e, element_index: i, element_token: `s:${i}` }))
   const image = () => { const b = Buffer.alloc(80 * 60 * 3, 255); for (let i = 0; i < marks * 60; i++) b[(i + 800) * 3] = 0; return { data: toPng(80, 60, b).toString('base64'), mimeType: 'image/png' } }
@@ -24,7 +25,7 @@ function drawing({ deaf = false, refuses = false, still = false, app = { name: '
     if (!still && !(back && deaf)) marks += a.steps.length
     return { ok: true, data: { steps: a.steps.map(() => ({ ok: true })) }, text: '' }
   } }
-  const screen = new Screen({ driver, idle: quiet, age, ask: async q => { if (q.kind !== 'app') asked.push(q.title); return q.kind === 'app' ? 'yes' : reply } }), hands = new Hands(screen)
+  const screen = new Screen({ driver, system, idle: quiet, age, ask: async q => { if (q.kind !== 'app') asked.push(q.title); return q.kind === 'app' ? 'yes' : reply } }), hands = new Hands(screen)
   return { screen, log, asked, bounds, look: () => screen.call('look', { app: app.name, picture: true }, hands), act: async (...steps) => { log.length = 0; return screen.call('act', { app: app.name, steps }, hands) } }
 }
 const f = (x, y, w = 80, h = 30) => ({ x: 100 + x, y: 50 + y, w, h }), button = (label, x, y, role = 'AXButton') => ({ role, label, parent_index: 0, frame: f(x, y) })
@@ -101,10 +102,13 @@ test('new words go to the end of the paragraph that was named, and it is said wh
   const c = part('First paragraph here', 100), e = part('Last one', 300), g = drawing({ controls: [c, e], onText: s => { if (s.tool === 'type_text') put(e, s.args.text) } }); await g.look(); r = await g.act({ do: 'type', name: 'First paragraph here', text: ' and more' }); assert.equal(r.status, 'failed'); assert.match(r.note, /went into “Last one and more”/)
 })
 test('where an app does not say which field has the cursor, text goes there key by key, but only after a press at that point', async () => {
-  const d = drawing({ noText: true }); await d.look(); let r = await d.act({ do: 'type', text: '45' }); assert.equal(r.status, 'failed'); assert.match(r.note, /Give the field itself/); assert.ok(!d.log.some(l => /press_key/.test(l)))
-  r = await d.act({ do: 'click_at', x: 300, y: 200 }, { do: 'type', text: '4.5' }); assert.equal(r.status, 'done', r.note); assert.deepEqual(d.log, ['back click 300,200', 'back type_text 4.5', 'back press_key 4', 'back press_key .', 'back press_key 5'])
+  // On Windows a sign has no key that is the same on every keyboard, so there the whole text goes to the point that was pressed.
+  for (const system of ['darwin', 'win32']) {
+  const d = drawing({ noText: true, system }); await d.look(); let r = await d.act({ do: 'type', text: '45' }); assert.equal(r.status, 'failed'); assert.match(r.note, /Give the field itself/); assert.ok(!d.log.some(l => /press_key/.test(l)))
+  r = await d.act({ do: 'click_at', x: 300, y: 200 }, { do: 'type', text: '4.5' }); assert.equal(r.status, 'done', r.note); assert.deepEqual(d.log, ['back click 300,200', 'back type_text 4.5', ...system === 'win32' ? ['back type_text 300,2004.5'] : ['back press_key 4', 'back press_key .', 'back press_key 5']])
   r = await d.act({ do: 'set', x: 300, y: 200, text: '7' }); assert.equal(r.status, 'done', r.note); assert.deepEqual(d.log.slice(0, 2), ['back click 300,200', 'back click 300,200 x3']); assert.equal(d.log.at(-1), 'back press_key 7')
-  const e = drawing({ noText: true, controls: [button('Next', 200, 200)] }); await e.look(); r = await e.act({ do: 'click_at', x: 220, y: 210 }, { do: 'type', text: 'a b' }); assert.equal(r.status, 'failed'); assert.ok(!e.log.some(l => /press_key/.test(l)))
+  const e = drawing({ noText: true, system, controls: [button('Next', 200, 200)] }); await e.look(); r = await e.act({ do: 'click_at', x: 220, y: 210 }, { do: 'type', text: 'a b' }); assert.equal(r.status, 'failed'); assert.ok(!e.log.some(l => /press_key/.test(l)))
+  }
 })
 test('text as single keys, and the driver’s words made plain', () => {
   assert.deepEqual(strokes('aB+').map(k => k.args), [{ key: 'a' }, { key: 'b', modifiers: ['shift'] }, { key: '=', modifiers: ['shift'] }]); assert.equal(strokes('é'), null); assert.equal(strokes('a\n'), null)
@@ -145,7 +149,7 @@ test('keys that are held go in front where a window draws itself, plain keys do 
 })
 
 test('⌘A after a press in a window that draws itself comes with a word about set', async () => {
-  const d = drawing(); await d.look(); assert.ok(!(await d.act({ do: 'key', keys: ['cmd', 'a'] })).hint); assert.match((await d.act({ do: 'click_at', x: 300, y: 200 }, { do: 'key', keys: ['cmd', 'a'] })).hint, /use set with its x and y/)
+  for (const [system, says] of [['darwin', /^⌘A may.*use set with its x and y/], ['win32', /^Ctrl\+A may.*use set with its x and y/]]) { const d = drawing({ system }); await d.look(); assert.ok(!(await d.act({ do: 'key', keys: ['cmd', 'a'] })).hint); assert.match((await d.act({ do: 'click_at', x: 300, y: 200 }, { do: 'key', keys: ['cmd', 'a'] })).hint, says) }
 })
 
 test('text that only the picture shows counts as typed, and is not typed again', async () => {
