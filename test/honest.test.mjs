@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
-const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qh-honest-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
+const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-honest-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none.exe'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
 const { Claudius } = await import('../core/claudius.mjs'), { Ledger } = await import('../core/persist.mjs'), { unsure } = await import('../core/closing.mjs'), { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), fresh = await import('../core/fresh.mjs')
 const { Screen } = await import('../core/screen.mjs'), { Hands } = await import('../core/hands.mjs'), { onlyColour, png, toPng } = await import('../core/play.mjs')
 

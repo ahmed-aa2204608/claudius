@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { DRIVER, Setup } from '../core/os/setup.mjs'
 
 const sum = d => createHash('sha256').update(d).digest('hex')
-function world(t, { shell = true, dotnet = true, signed = 'Valid|CN=Someone', claude = { file: 'c', first: [], at: 'C:\\claude' }, link = true, env = {} } = {}) {
+function world(t, { shell = true, dotnet = true, signed = 'Valid|CN="Cua AI, Inc.", O="Cua AI, Inc."', claude = { file: 'c', first: [], at: 'C:\\claude' }, link = true, env = {} } = {}) {
   const base = mkdtempSync(path.join(os.tmpdir(), 'qh-setup-')); t.after(() => rmSync(base, { recursive: true, force: true }))
   const at = (...p) => path.join(base, ...p), put = (f, text) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), text) }, did = [], said = []
   for (const f of ['core/a.mjs', 'panel/bar.html', 'start.mjs', 'launch.mjs', 'install.mjs', 'win/Claudius.csproj']) put(`source/${f}`, 'one'); put('source/package.json', '{"version":"1.0.0"}'); put('source/command.md', 'node "${CLAUDE_SKILL_DIR}/app/launch.mjs" start')

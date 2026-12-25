@@ -24,7 +24,7 @@ export const amount = r => clip([...(Array.isArray(r.did) ? r.did : []).slice(0,
 
 // Why it did not work. The first that fits counts.
 const WHY = [
-  ['private', /(?:is|are) protected against|file is locked|macOS does not let/i],        // only their own hand can change that
+  ['private', /(?:is|are) protected against|file is locked|(?:macOS|Windows) does not let/i],        // only their own hand can change that
   ['closed', /stays closed|has not given you|cannot be read: |is not made: |protected with a password|not given to you by the user|did not speak of a document/i],        // a rule, or their own lock: nobody looks for a way around it
   ['away', /open on another computer/i], ['open', /” is open in /i], ['signed', /is signed/i],
   ['again', /in the meantime|Claude could not|took too long|did not answer|could not be seen/i],
@@ -34,7 +34,7 @@ export const whyNot = text => WHY.find(([, re]) => re.test(text))?.[0] ?? 'step'
 export const SAID = { closed: 'it stays closed', private: 'only for the user', away: 'open on another computer', open: 'open in a program', signed: 'it is signed', again: 'it broke off', app: 'only the app can do it', step: 'the step did not fit' }
 const LOOK = 'outline_file, for the numbers and names as they are now', SMALL = 'fewer steps in one call', OTHER = 'another kind of step that leads to the same'
 export const ways = why => ({
-  open: ['what the answer said: close its window with Cmd+W, save there only if it asks, and send the same call again', 'copy: true, which leaves the open one alone'], signed: ['copy: true'], again: ['the same call once more', LOOK, SMALL], app: ['this one step in the app itself, and the others with change_file after its window is closed', OTHER]
+  open: [`what the answer said: close its window with ${process.platform === 'win32' ? 'Ctrl' : 'Cmd'}+W, save there only if it asks, and send the same call again`, 'copy: true, which leaves the open one alone'], signed: ['copy: true'], again: ['the same call once more', LOOK, SMALL], app: ['this one step in the app itself, and the others with change_file after its window is closed', OTHER]
 })[why] ?? [LOOK, OTHER, SMALL, 'the app itself, closed again afterwards']
 
 // A sentence of the tools without what it quotes from the file: names of columns and sheets, words, values, formulas. The name of

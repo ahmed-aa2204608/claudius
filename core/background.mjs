@@ -41,7 +41,7 @@ export class Background {
       if (j.state !== 'stopped') send('note', { text: `“${j.name}” ${j.state === 'done' ? 'is done' : 'did not work out'}. ${clip(j.result, 260)}` }); if (j.plan) clock.ended(j.plan, j.state)
     })
     clock.on('due', s => { note('schedule', 'its time has come'); const r = jobs.start({ name: s.name, task: s.task, files: s.files, sites: s.sites, plan: s.id }); if (r.error) { clock.unable(s); send('note', { text: `“${s.name}” could not begin: ${r.error} Then say “run ${s.name}”.` }) } else if (r.job.state === 'waiting') send('note', { text: `“${s.name}” waits until a helper is free.` }) })
-    clock.on('missed', (l, closed) => { if (!closed) send('note', { text: `The Mac was asleep, so this did not run: ${this.#missed(l)}` }); else this.gone = l })
+    clock.on('missed', (l, closed) => { if (!closed) send('note', { text: `The ${process.platform === 'win32' ? 'computer' : 'Mac'} was asleep, so this did not run: ${this.#missed(l)}` }); else this.gone = l })
     clock.on('stuck', s => { const j = jobs.open.find(j => j.plan === s.id); send('note', { text: `“${s.name}” did not begin again, because the last one ${j ? HOW[j.state] : 'is still at work'}.` }) })
     clock.on('tired', s => send('note', { text: `“${s.name}” failed three times in a row, so I paused it. Say “resume ${s.name}” to try again.` }))
     clock.start(); const cut = jobs.left, said = [this.gone && `While I was closed, this did not run: ${this.#missed(this.gone)}`, cut.length && `${called(cut)} ${cut.length > 1 ? 'were' : 'was'} at work in the background when I was closed. Say “go on with ${cut[0].name}” if you still want it.`].filter(Boolean).join('\n')

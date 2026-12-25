@@ -50,7 +50,7 @@ export class Reach extends EventEmitter {
   // Where the next page opens, and why, if that is not the usual place.
   async #choose(fast) {
     if (this.usual === 'mine') return ['mine', '']; if (this.where() !== 'theirs') return ['apart', '']
-    this.alone = !await this.everyday(); if (this.alone) return ['apart', 'Your own browser was not found, so this opens in the Claudius browser.']
+    const b = await this.everyday(); this.alone = !b || !!b.only; if (this.alone) return ['apart', b ? 'On Windows a page in your own browser can only be opened, not worked in, so this opens in the Claudius browser.' : 'Your own browser was not found, so this opens in the Claudius browser.']
     // A browser whose pages could not be read a moment ago cannot be read now either. It is tried again later.
     if (this.deaf && Date.now() - this.deaf < 1800000) return ['apart', DEAF]
     return fast ? ['apart', 'This needs quick hands, such as a game or a drawing, so it opens in the Claudius browser.'] : ['theirs', '']
@@ -163,7 +163,7 @@ export class Reach extends EventEmitter {
   // “Open Chrome and go to the map” often begins with the app. A browser is worked in with the web tools, so it is opened and its
   // page is read with those. Nothing here is a refusal, or else Claude tells the person that it may not use their browser.
   async #asApp(name, hands, said) {
-    const b = this.where() === 'theirs' ? await this.everyday() : null, epoch = hands.epoch; if (!b) return { error: 'Websites have tools of their own. Go on with web_open and an address: it opens in the Claudius browser.' }
+    const b = this.where() === 'theirs' ? await this.everyday() : null, epoch = hands.epoch; if (!b || b.only) return { error: 'Websites have tools of their own. Go on with web_open and an address: it opens in the Claudius browser.' }
     // Another browser than their usual one is only opened. Its pages cannot be worked in, and that is said, not passed over.
     const other = otherThan(said, b); if (other) {
       const only = `Websites are read and worked in only in ${b.name}, the browser that the user uses every day, not in ${other}.`; if (name !== 'open_app') return { error: `${only} Go on with web_open, which opens there, and tell the user so in one line.` }
@@ -183,7 +183,7 @@ export class Reach extends EventEmitter {
       if (r.unread) { this.deaf = Date.now(); this.#take('apart', DEAF); const a = await this.web.call(name, rest, hands); return a.error ? a : { ...a, opened: 'In the separate Claudius browser, because the page could not be read in the user’s own one, where it is open too. The user was told why.' } }
       return why && !r.error ? { ...r, opened: 'In the separate Claudius browser, in a window that the user can see. They may not be signed in there. The user was told why.' } : r
     }
-    if (this.lane === 'theirs' && !await this.everyday()) this.alone = true
+    if (this.lane === 'theirs') { const b = await this.everyday(); if (!b || b.only) this.alone = true }
     this.recent = this.web
     if (name === TABS.name) { if (this.lane === 'apart') { if (this.usual === 'apart') return { error: OFF }; this.#take(this.usual) } return this.web.call(name, args, hands) }
     // Programs, and jumping through a video, need a browser that Claudius runs itself. The same page is opened there.

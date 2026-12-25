@@ -77,6 +77,7 @@ export class Setup {
     }
     const s = String(this.#powershell('$s = Get-AuthenticodeSignature -LiteralPath $env:CLAUDIUS_FILE; "$($s.Status)|$($s.SignerCertificate.Subject)"', { CLAUDIUS_FILE: exe }).stdout ?? '').trim()
     if (!s.startsWith('Valid|')) stop(`The screen driver is not validly signed (${s.split('|')[0] || 'no answer'}), so it is not used.`)
+    if (!/(?:^|[,="\s])Cua AI, Inc\./.test(s)) stop('The screen driver is signed by somebody else than its makers, so it is not used.')
     this.signer = s.slice(6); writeFileSync(path.join(out, note), `${sum(readFileSync(exe))}\n`)
   }
 

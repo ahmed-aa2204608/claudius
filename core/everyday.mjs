@@ -44,7 +44,7 @@ const FAMILY = /^(?:chrome|msedge|brave|vivaldi)\.exe$/i, slashed = p => String(
 export async function windowsBrowser({ windows = helper, own = ownBrowsers } = {}) {
   const d = await windows.ask('browser'); if (!d.ok || !d.path) return null
   const exe = String(d.exe || path.win32.basename(d.path)).toLowerCase(), start = async () => (await windows.ask('launch', { path: d.path })).ok === true
-  const b = { bundle_id: exe, name: d.name || path.win32.basename(d.path, '.exe'), known: FAMILY.test(exe), pid: undefined,
+  const b = { bundle_id: exe, name: d.name || path.win32.basename(d.path, '.exe'), known: FAMILY.test(exe), pid: undefined, only: true,        // only: it can be opened, but its pages cannot be worked in, because the driver does not say there what has the focus
     open: async url => { const r = await windows.ask('open', { url }); if (!r.ok) throw new Error(r.why ?? 'It did not open.') },
     // Asked anew each time, because numbers are used again quickly. Claudius's separate browser can be the same program. When there
     // is still more than one, for example that of another tool, nobody can say which is theirs, and then it counts as closed.

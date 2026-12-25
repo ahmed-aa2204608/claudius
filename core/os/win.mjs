@@ -21,6 +21,7 @@ export class Helper extends EventEmitter {
     if (this.up) return true
     const now = Date.now(); this.#falls = this.#falls.filter(t => now - t < 60000); if (this.closed || !this.there() || this.#falls.length >= 5) return false
     this.#falls.push(now); const [file, args] = this.command(), child = this.child = spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    child.unref(); child.stdin.unref?.(); child.stdout.unref?.()        // a test, or the starter, may end although the helper is still there: it ends by itself then
     const gone = () => { for (const [id, w] of this.#waiting) if (w.child === child) { this.#waiting.delete(id); w.done({ ok: false, why: 'The helper stopped.' }) } }
     child.on('error', gone); child.on('exit', gone); child.stdin.on('error', () => {})
     readline.createInterface({ input: child.stdout }).on('line', l => {

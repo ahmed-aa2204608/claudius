@@ -104,7 +104,7 @@ export class Web extends EventEmitter {
         direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'number', description: 'For scroll: how many screens. Over a map: turns of the wheel, up zooms in, about one step of zoom each.' },
         accept: { type: 'boolean', description: 'For dialog.' },
         risky: { type: 'string', description: 'Say here what this step sends, pays, publishes, deletes or cannot undo. The user is asked first.' } } } } } } },
-    PROGRAM,
+    ...(process.platform === 'win32' ? [] : [PROGRAM]),        // there the second wall around such a program does not exist
     { name: 'watch_video', description: 'Watch the video on the page that is open. You get pictures from moments spread over it, each with its time, and the words spoken when it has captions. It jumps through the video, so a long one takes seconds. Call again with a shorter from and to for a closer look. Set live to watch for some seconds as things happen: a live stream, a game, an animation.',
       inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'Such as 1:20. Default: the start.' }, to: { type: 'string', description: 'Default: the end.' }, pictures: { type: 'integer', description: 'Up to 40. Default: one about every 7 seconds.' }, live: { type: 'integer', description: 'Seconds, up to 60.' } } } },
     { name: 'watch_file', description: 'Watch a video file on this computer in the same way.', inputSchema: { type: 'object', required: ['file'], properties: { file: { type: 'string', description: 'Full path. Only a file the user named.' }, from: { type: 'string' }, to: { type: 'string' }, pictures: { type: 'integer' } } } }
