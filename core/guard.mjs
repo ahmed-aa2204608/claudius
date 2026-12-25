@@ -26,6 +26,12 @@ const BLOCKED_WIN = [
   [whole('(?:windows |system ?)?settings', 'services', 'regedit', 'regedt32', 'taskmgr', 'mmc', 'gpedit', 'secpol', 'control', 'msconfig', 'system configuration', 'useraccountcontrolsettings', 'netplwiz', 'optionalfeatures', 'event viewer', 'device manager', 'task scheduler'), 'it can change security settings'],
   [/windowsterminal|windows terminal|powershell|pwsh|command prompt|visual studio|windows subsystem|autohotkey|power ?automate/i, 'it can run commands'],
   [whole('cmd', 'terminal', 'wt', 'conhost', 'openconsole', 'run', 'code(?: - insiders)?', 'devenv', '(?:idea|pycharm|webstorm|phpstorm|clion|goland|rider|rubymine|datagrip|studio)(?:64)?', 'bash', 'wsl', 'wslhost', 'ubuntu.*', 'debian', 'mintty', 'git bash', 'conemu(?:64)?', 'cmder', 'tabby', 'hyper', 'putty', 'mobaxterm', 'wscript', 'cscript', 'mshta', 'pad\\.console\\.host'), 'it can run commands'],
+  [whole('git-bash', 'git-cmd', '(?:vs)?codium', 'windsurf', 'rustrover(?:64)?'), 'it can run commands'],
+  // Boxes and pages of the Explorer that have only their title: the one that starts programs, the Control Panel and the place for passwords.
+  [whole('ausführen', 'exécuter', 'ejecutar', 'выполнить', 'تشغيل', 'esegui', 'executar', 'uitvoeren', 'çalıştır', '运行', '執行', 'ファイル名を指定して実行', '실행', 'windows tools', 'administrative tools', 'windows-tools'), 'it can run commands'],
+  [/systemsteuerung|panneau de configuration|panel de control|панель управления|لوحة التحكم|pannello di controllo|painel de control[eo]|configuratiescherm|denetim masası|控制面板|控制台|コントロール ?パネル|제어판/i, 'it can change security settings'],
+  [whole('programs and features', 'user accounts', 'system and security', 'network connections', 'network and sharing center', 'programme und features', 'benutzerkonten', 'system und sicherheit', 'netzwerkverbindungen'), 'it can change security settings'],
+  [/anmeldeinformationsverwaltung|gestionnaire d['’]identification|administrador de credenciales|диспетчер учетных данных|凭据管理器|認證管理員|資格情報マネージャー|자격 증명 관리자/i, 'it holds passwords'],
   [/msedge|microsoft edge|internet explorer|iexplore/i, 'the web tools have their own browser for websites'], [whole('arc'), 'the web tools have their own browser for websites']
 ]
 // The user's own browser may be watched after they say yes, never used.
@@ -87,7 +93,7 @@ const CALLS = /^(?:start |new |make )?(?:an? )?(?:(?:video|audio|voice|phone|fac
 // In a shop the price itself is the button.
 const STORE = /^com\.apple\.(?:appstore|itunes|music|tv|ibooksx|books)|^microsoft\.windowsstore|^winstore\.app/i, GET = /^(?:get|laden|obtenir|obtener|получить|تنزيل|获取|入手)$/iu, PRICED = /[$€£¥₹]\s?\d|\d\s?(?:[€£₹]|(?:usd|eur|gbp|qar|sar|aed|chf)(?!\p{L}))/iu
 
-const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex|wechat|weixin|naver\.line|line\.me|^line$|chat\.google|google[. ]chat|skype|viber|kakaotalk|zulip|feishu|larksuite|dingtalk|threema|beeper|im\.riot|chatwork|^olk\b/i
+const MESSAGING = /mail|outlook|messages|mobilesms|whatsapp|telegram|slack|mattermost|rocket\.?chat|teams|discord|signal|messenger|zoom|facetime|spark|thunderbird|webex|wechat|weixin|naver\.line|line\.me|^line$|chat\.google|google[. ]chat|skype|viber|kakaotalk|zulip|feishu|larksuite|dingtalk|threema|beeper|im\.riot|chatwork|^olk\b|yourphone|phone ?link|phoneexperiencehost|smartphone-link|windowscommunicationsapps|(?:^|\s)(?:line|element)\.exe/i
 const MODS = { command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', control: 'ctrl', option: 'alt' }
 // One name for each key. A line break as a letter presses Return just as its name does, and so does the key beside the numbers.
 export const plainKeys = keys => (keys ?? []).flatMap(k => { k = String(k); return /^[^+\s]+(?:\+[^+\s]+)+$/.test(k) ? k.split('+') : k }).map(k => { const t = k.trim(); return t ? /^(?:num(?:pad)?|k(?:ey)?p(?:ad)?)[\s_-]*(?:enter|return)$/i.test(t) || /^[⏎↩↵]$/.test(t) ? 'return' : t : /[\r\n]/.test(k) ? 'return' : k === '\t' ? 'tab' : 'space' })
@@ -114,15 +120,23 @@ const GAME = /^(?:re)?start|^reset|^quit|^leave/i
 // inside. focus: the name of the button that Return or the space bar would press. buttons: the names in the pop-up in front.
 // system: on Windows cmd means ctrl, and other keys delete and quit.
 const FILES = /^(?:file |windows )?explorer(?:\.exe)?$/i
+// The same deeds in the words of Windows. Its names can still hold the letter that is pressed with Alt: “E&xit”, “是(Y)”.
+const WIN_ACT = either(words("exit(?! (?:full ?screen|slide ?show|edit(?:ing)?|preview|view|mode))|^recycle$|(?:move|send) to (?:the )?recycle bin|end (?:task|process)|^turn off$|run as (?:administrator|a? ?different user)|run with powershell|open (?:in )?(?:windows )?terminal|open (?:powershell|command) window here",
+  "papierkorb (?:ent)?leeren|als administrator ausführen|mit powershell ausführen|in(?: windows-?)? ?terminal öffnen|vider la corbeille|exécuter en tant qu'administrateur|ejecutar como administrador|запуск от имени администратора|تشغيل كمسؤول|esegui come amministratore"), /以管理员身份运行|以系統管理員身分執行|管理者として実行|관리자 권한으로 실행/)
+const WIN_RISKY = { test: s => RISKY.test(s) || WIN_ACT.test(s), find: s => RISKY.find(s) ?? WIN_ACT.find(s) }, unmarked = s => String(s ?? '').replace(/\s*\(&?[a-z0-9]\)(?=\s*(?:…|\.{3})?\s*$)/i, '').replace(/&(?=[\p{L}\p{N}])/u, '')
+const TO_ALL = /^(?:yes|ja|oui|s[ií]) (?:to all|(?:für )?alle|pour tout|a todo)$|^(?:ja|oui), (?:alle|tous)$/iu
+// Files that start something when they are opened.
+const STARTS = /\.(?:exe|com|bat|cmd|ps1|vb[es]?|jse?|wsf|hta|msi|msix|appx|lnk|url|reg|scr|jar|msc|cpl|inf|pif|appref-ms)$/i
 export function needsYes(step, label, app, view = { text: '', dialog: false }, system = process.platform) {
-  const messaging = messages(app), shop = STORE.test(app.bundle_id ?? '')
+  const messaging = messages(app), shop = STORE.test(app.bundle_id ?? ''), win = system === 'win32', files = win && [app.bundle_id, app.name, app.exe].some(s => FILES.test(s ?? '')), RISK = win && !view.web ? WIN_RISKY : RISKY, ok = l => plainOk(l) || win && TO_ALL.test(flat(l)); if (win) label = unmarked(label)
   if (step.risky) return step.risky
+  if (files && (step.do === 'double_click' || view.opens) && (STARTS.test(label.trim()) || blockedReason({ name: label }, system))) return `Open “${label}”, which may start a program`
   if (step.do === 'click') {
-    if (RISKY.test(label) || (/^(?:re)?format$/i.test(flat(label)) && HAS_DISK.test(view.text))) return `Press “${label}”`
+    if (RISK.test(label) || (/^(?:re)?format$/i.test(flat(label)) && HAS_DISK.test(view.text))) return `Press “${label}”`
     if (messaging && CALLS.test(flat(label))) return `Press “${label}”, which may call somebody`
     if (shop && label.length < 24 && (GET.test(flat(label)) || PRICED.test(label))) return `Press “${label}”, which may buy or install something`
     // A plain OK can mean anything, so read what is around it.
-    if (plainOk(label) && RISKY.test(view.text)) return `Press “${label}” (“${RISKY.find(view.text)}” is mentioned in this window)`
+    if (ok(label) && RISK.test(view.text)) return `Press “${label}” (“${RISK.find(view.text)}” is mentioned in this window)`
     if (!label && messaging) return 'Press a button that has no name'
     const looks = !label && looksLike(view.hint); if (looks) return `Press a button without a name that looks like “${looks}”`
   }
@@ -130,21 +144,25 @@ export function needsYes(step, label, app, view = { text: '', dialog: false }, s
   if (step.do === 'click_at') return messaging ? 'Click a spot on the screen it cannot name' : null
   // What counts in a menu is the item itself: “Format” in the menu bar formats nothing. A submenu between them can be the deed
   // too, as in Delete › Rows. In an app that sends messages, dots at the end are not relied on.
-  if (step.do === 'menu') { const path = (step.path ?? []).map(String), item = path.at(-1) ?? ''; if ((messaging || !onlyOpens(item)) && [item, ...path.slice(1, -1)].some(p => RISKY.test(p))) return `Choose “${path.join(' › ')}”` }
+  if (step.do === 'menu') { const path = (step.path ?? []).map(p => win ? unmarked(p) : String(p)), item = path.at(-1) ?? ''; if ((messaging || !onlyOpens(item)) && [item, ...path.slice(1, -1)].some(p => RISK.test(p))) return `Choose “${path.join(' › ')}”` }
+  // In a question of Windows a letter presses the button that has it, with Alt or, where there is no field to write in, alone.
+  if (win && view.dialog && !view.web && ['key', 'type'].includes(step.do)) {
+    const k = step.do === 'key' ? chord(step.keys ?? [], system) : [], alt = k.includes('alt'), letters = step.do === 'type' ? [...String(step.text ?? '').toLowerCase()] : k.includes('ctrl') || [...(k.at(-1) ?? '')].length !== 1 ? [] : [k.at(-1)]
+    const b = alt || !view.field ? (view.buttons ?? []).find(b => letters.some(c => /[\p{L}\p{N}]/u.test(c) && b.toLowerCase().includes(c)) && !GAME.test(flat(b)) && (RISK.test(unmarked(b)) || ok(unmarked(b)) && RISK.test(view.text))) : null; if (b) return `Press ${step.do === 'type' ? 'letters' : k.join(' + ')}, which may press “${b}”`
+  }
   if (step.do === 'key') {
-    const win = system === 'win32', k = chord(step.keys ?? [], system), main = k.at(-1), cmd = k.includes(win ? 'ctrl' : 'cmd')
+    const k = chord(step.keys ?? [], system), main = k.at(-1), cmd = k.includes(win ? 'ctrl' : 'cmd')
     if (win) {
-      const files = [app.bundle_id, app.name, app.exe].some(s => FILES.test(s ?? ''))
-      if (main === 'delete' && (k.includes('shift') || files || messaging) || files && cmd && main === 'd') return 'Delete with the keyboard'
+      if (main === 'delete' && (k.includes('shift') || files || messaging) || cmd && main === 'd' && (files || messaging && !view.web && !k.includes('shift'))) return 'Delete with the keyboard'
       if (files && ['return', 'enter'].includes(main)) return 'Press Return, which may open or start something'        // the address line there starts programs
       if (messaging && k.includes('alt') && main === 's') return 'Send the message'
       if (k.includes('alt') && main === 'f4') return `Quit ${app.name}`
     }
     if (messaging && ['return', 'enter'].includes(main)) return 'Press Return, which may send the message'
     if (messaging && cmd && k.includes('shift') && main === 'd') return 'Send the message'
-    if (presses(step) && view.focus && !GAME.test(flat(view.focus)) && needsYes({ do: 'click' }, view.focus, app, view)) return `Press ${enters(step) ? 'Return' : 'Space'}, which presses “${view.focus}”`
+    if (presses(step) && view.focus && !GAME.test(flat(view.focus)) && needsYes({ do: 'click' }, view.focus, app, view, system)) return `Press ${enters(step) ? 'Return' : 'Space'}, which presses “${view.focus}”`
     // The button that Return presses in a pop-up seldom has the focus, and “Are you sure?” does not say what it does. Its name does.
-    if (presses(step) && view.dialog) { const deed = [view.text, ...(view.buttons ?? []).filter(b => view.buttons.length < 2 || !DISCARD.test(b))].find(t => RISKY.test(t)); if (deed !== undefined) return deed === view.text ? 'Confirm this dialog with the keyboard' : `Confirm this dialog with the keyboard, which may press “${deed}”` }
+    if (presses(step) && view.dialog) { const deed = [view.text, ...(view.buttons ?? []).filter(b => view.buttons.length < 2 || !DISCARD.test(b))].find(t => RISK.test(win ? unmarked(t) : t)); if (deed !== undefined) return deed === view.text ? 'Confirm this dialog with the keyboard' : `Confirm this dialog with the keyboard, which may press “${deed}”` }
     if (cmd && ['delete', 'backspace'].includes(main)) return 'Delete with the keyboard'
     if (cmd && ['q', 'w'].includes(main)) return main === 'q' ? `Quit ${app.name}` : null
   }
@@ -233,7 +251,7 @@ export function needsYesOnWeb(step, label, site, view, facts = {}) {
   const name = presses(step) ? facts.focus?.label || facts.submitLabel : facts.shown || label; return `Press ${name ? `“${name}”` : 'a button without a name'}, which may pay or order something`
 }
 function onWeb(step, label, site, view, facts) {
-  const asked = needsYes(step, label, { name: site, bundle_id: site }, { ...view, hint: facts.hint })
+  const asked = needsYes(step, label, { name: site, bundle_id: site }, { ...view, hint: facts.hint, web: true })
   if (asked) return asked
   const { role, url, signedIn, free, focus } = facts
   if (step.do === 'click') {

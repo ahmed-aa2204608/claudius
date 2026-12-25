@@ -16,8 +16,8 @@ const SHARED = /^\/Volumes\/|\/Library\/(?:CloudStorage|Mobile Documents)\//
 // The name in such a mark: its length, then its letters.
 function owner(f) { try { const b = readFileSync(f), n = b[0]; if (/\.~lock/.test(f)) return b.toString('utf8').split(',')[1]?.trim() || null; return n > 0 && n < 55 ? b.toString('latin1', 1, 1 + n).replace(/[^\p{L}\p{N} .@_-]/gu, '').trim() || null : null } catch { return null } }
 // look stands in for the commands of a Mac, so whoever gives it wants the Mac's way. ask: a question to the Windows helper.
-export async function opened(at, { look, shared, system = look ? 'darwin' : process.platform, ask = (q, a) => helper.ask(q, a) } = {}) {
-  if (system === 'win32') return await held(at, { ask, shared: shared ?? ONLINE }); look ??= run; shared ??= SHARED
+export async function opened(at, { look, shared, clouds = [], system = look ? 'darwin' : process.platform, ask = (q, a) => helper.ask(q, a) } = {}) {
+  if (system === 'win32') return await held(at, { ask, shared: shared ?? { test: p => ONLINE.test(p) || clouds.some(c => p.toLowerCase().startsWith(`${c.toLowerCase()}\\`)) } }); look ??= run; shared ??= SHARED
   const dir = path.dirname(at), name = path.basename(at), running = async () => (await look('/bin/ps', ['-axo', 'comm='])).split('\n').map(l => path.basename(l.trim()))
   const office = [`~$${name}`, `~$${name.slice(2)}`].map(n => path.join(dir, n)).find(f => existsSync(f)), libre = [path.join(dir, `.~lock.${name}#`)].find(f => existsSync(f)); let mark = null
   if (office || libre) { const now = await running(), app = office ? APPS.slice(0, 3).find(a => a.of.test(name) && now.includes(a.name)) : now.includes('soffice') ? APPS[3] : null; if (app) return { app: app.name }; const f = office ?? libre, fresh = Date.now() - statSync(f).mtimeMs < 864e5; mark = { app: office ? APPS.slice(0, 3).find(a => a.of.test(name))?.name ?? 'Microsoft Office' : 'LibreOffice', who: owner(f), [shared.test(f) && fresh ? 'away' : 'left']: true } }
