@@ -1,6 +1,7 @@
 // Files on a real Windows computer, with the real helper: change, undo, what is open, what stays closed. Only sample files that are
 // made here, in a folder of their own under Documents, which is removed at the end. No Claude and no Office program is started.
-//   node test/win-files.mjs
+//   node test/win-files.mjs            in the real Documents folder
+//   node test/win-files.mjs <folder>   in “Documents” inside this folder, and nowhere else
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -11,10 +12,11 @@ const dir = mkdtempSync(path.join(os.tmpdir(), 'qh-files-')); process.env.CLAUDI
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Paper } = await import('../core/paper.mjs'), { helper } = await import('../core/os/win.mjs'), fresh = await import('../core/fresh.mjs')
 const wait = ms => new Promise(r => setTimeout(r, ms)), checks = [], short = x => String(typeof x === 'string' ? x : JSON.stringify(x) ?? '').replace(/\s+/g, ' ').slice(0, 260)
 const ok = (n, good, extra = '') => { checks.push(!!good); console.log(good ? 'PASS' : 'FAIL', n, short(extra)) }, tell = (n, x) => console.log('    ', n, short(x)), part = async (n, f) => { console.log(`\n${n}`); try { await f() } catch (e) { ok(`${n}: ${e.message}`, false, e.stack?.split('\n')[1]) } }
-const files = new Files(), change = new Change({ files, one: async () => { throw new Error('Claude was asked') } }); let own = null, holder = null
+const other = process.argv[2] && path.resolve(process.argv[2]); if (other) mkdirSync(path.join(other, 'Documents'), { recursive: true }); const files = new Files(other ? { user: other } : {}), change = new Change({ files, one: async () => { throw new Error('Claude was asked') } }); let own = null, holder = null
 
 try {
-  const where = await helper.ask('places', {}, 10000); ok('the helper names the real folders', where.ok && !!where.documents, where.ok ? 'yes' : where); const docs = await files.folder('Documents'); ok('Documents is the one that Windows uses', docs.toLowerCase() === realpathSync.native(where.documents).toLowerCase())
+  const where = await helper.ask('places', {}, 10000); ok('the helper names the real folders', where.ok && !!where.documents, where.ok ? 'yes' : where); const docs = await files.folder('Documents'); if (other) tell('Documents of this test:', docs.toLowerCase() === path.join(realpathSync.native(other), 'Documents').toLowerCase() ? 'the one in the given folder' : 'NOT the one that was given'); else ok('Documents is the one that Windows uses', docs.toLowerCase() === realpathSync.native(where.documents).toLowerCase())
+  if (other && !docs.toLowerCase().startsWith(realpathSync.native(other).toLowerCase())) throw new Error('the test folder is not used, so nothing is written')
   const online = /onedrive/i.test(docs); tell('Documents lies in OneDrive:', online ? 'yes' : 'no'); for (let i = 0; !own; i++) { const p = path.join(docs, `Claudius sample files${i ? ` ${i}` : ''}`); if (!existsSync(p)) { mkdirSync(p); own = p } }
   const put = (name, b) => { const at = path.join(own, name); writeFileSync(at, b); const no = files.give([at]); if (no) throw new Error(no); return at }, go = (file, steps, more = {}) => change.call('change_file', { file, ...(steps && { steps }), ...more }), left = () => readdirSync(own).filter(n => /\.new$|^~|\.tmp$/i.test(n)), rights = at => execFileSync('icacls', [at], { encoding: 'utf8' }).replace(at, '').trim()
 

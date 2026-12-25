@@ -71,7 +71,7 @@ export class ScreenDriver extends EventEmitter {
     sweep({ system: this.system })
     this.dir = mkdtempSync(this.win ? path.join(os.tmpdir(), 'claudius-') : '/tmp/claudius-')          // short path: sockets have a length limit
     writeFileSync(path.join(this.dir, 'owner'), String(process.pid))
-    await this.#connect()
+    await this.#connect(); if (this.win) this.call('list_apps').catch(() => {})        // so that the first look does not have to wait for it
   }
 
   // The three places that touch the driver app itself. Tests put a stand-in there.
@@ -160,6 +160,9 @@ export class ScreenDriver extends EventEmitter {
   async #send(name, args) {
     const no = (text, more) => ({ ok: false, text, data: {}, ...more }), list = name === 'run_steps', bad = args === null || typeof args !== 'object' || Array.isArray(args) || list && !(Array.isArray(args.steps) && args.steps.every(s => s && typeof s === 'object'))
     if (bad) return no(`Nothing was sent: ${list ? 'steps must be a list of steps' : 'what was given does not have the right form'}.`)
+    if (this.dialect && name === 'list_apps') {
+      const { fresh, ...rest } = args; args = rest; if (!fresh) { const w = await this.#send('list_windows', {}), apps = w.ok ? this.dialect.quick(w.data.windows) : null; if (apps) return { ok: true, data: { apps }, text: '' } }
+    }
     const meant = args; if (this.dialect) { const o = this.dialect.out(name, args); if (o.no) return no(o.no); args = o.args }
     const steps = [args, ...(list ? args.steps : []).map(s => s.args ?? {})]        // elsewhere steps is a number, as the points of a drag
     if (this.#renewing) await this.#renewing.catch(() => {})
