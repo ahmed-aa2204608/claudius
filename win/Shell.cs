@@ -1,4 +1,4 @@
-// Claudius for Windows: a small bar at the top of the screen, on top of other windows. It shows Claudius's own page
+﻿// Claudius for Windows: a small bar at the top of the screen, on top of other windows. It shows Claudius's own page
 // (localhost only) in WebView2 and handles the shortcuts, the tray icon and the voice. The page draws the bar and its glass
 // itself; the window around it is clear, and only the bar's shapes take the mouse. It makes no sound and does not control
 // other apps; the local Claudius service does that. The counterpart of mac/Claudius.swift.
@@ -85,7 +85,7 @@ sealed class Bar : Form {
     c.WebMessageReceived += (_, e) => Heard(e);
     c.NavigationStarting += (_, e) => Going(e);
     // For tests: a picture of the page alone, nothing of what lies behind it.
-    if (Environment.GetEnvironmentVariable("CLAUDIUS_SHOT") is { Length: > 0 } shot) c.NavigationCompleted += async (_, _) => { if (!Ours(c.Source)) return; await Task.Delay(4000); using var f = File.Create(shot); await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); };
+    if (Environment.GetEnvironmentVariable("CLAUDIUS_SHOT") is { Length: > 0 } shot) c.NavigationCompleted += async (_, _) => { if (!Ours(c.Source) && !c.Source.StartsWith("data:") && !c.Source.StartsWith("about:")) return; await Task.Delay(4000); using var f = File.Create(shot); await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); };
     c.NewWindowRequested += (_, e) => { e.Handled = true; Open(e.Uri); };
     c.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(Connect); };
     c.PermissionRequested += (_, e) => { e.State = e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny; };
@@ -120,7 +120,7 @@ sealed class Bar : Form {
   void Connect() {
     if (starting || !ready) return; starting = true; counts = false; Escape(false);
     size = new(90, 94); solid = new RectangleF[] { new(310, 30, 60, 60) }; Place();
-    web.CoreWebView2.NavigateToString(Page($"<div style='margin:96px 0 0;text-align:center;font:600 13px/28px \"Segoe UI Variable Text\",\"Segoe UI\",system-ui;color:{Ink}'>{Asleep}{(Arabic ? "يبدأ" : "Starting")}</div>"));
+    web.CoreWebView2.NavigateToString(Page($"<div style='margin:96px 0 0;text-align:center;font:600 13px/28px \"Segoe UI Variable Text\",\"Segoe UI\",system-ui;color:{Ink}'>{Asleep}{(Arabic ? "ÙŠØ¨Ø¯Ø£" : "Starting")}</div>"));
     Task.Run(async () => {
       var problem = "The setup file is missing. Run the installer again."; var found = Shell.Read<Run>("running.json"); if (found != null && !await Answers(found)) found = null;
       var setup = Shell.Read<JsonObject>("setup.json") ?? Shell.Read<JsonObject>("app.json");
@@ -138,7 +138,7 @@ sealed class Bar : Form {
   static async Task<bool> Answers(Run r) { try { using var q = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{r.port}/status"); q.Headers.Add("x-claudius-key", r.key); return (await http.SendAsync(q)).IsSuccessStatusCode; } catch { return false; } }
   // It could not start: one plain sentence, a button that tries again, and the details only to copy.
   void Failed(string problem) {
-    why = problem.Length > 4000 ? problem[..4000] : problem; var w = Arabic ? new[] { "لم يبدأ كلاوديوس.", "إنهاء", "حاول مجددًا", "حاول مجددًا. إن تكرر ذلك، فانسخ التفاصيل وأعطها إلى Claude Code.", "انسخ التفاصيل" } : new[] { "Claudius did not start.", "Quit", "Try again", "Try again. If it happens again, copy the details and give them to Claude Code.", "Copy details" };
+    why = problem.Length > 4000 ? problem[..4000] : problem; var w = Arabic ? new[] { "Ù„Ù… ÙŠØ¨Ø¯Ø£ ÙƒÙ„Ø§ÙˆØ¯ÙŠÙˆØ³.", "Ø¥Ù†Ù‡Ø§Ø¡", "Ø­Ø§ÙˆÙ„ Ù…Ø¬Ø¯Ø¯Ù‹Ø§", "Ø­Ø§ÙˆÙ„ Ù…Ø¬Ø¯Ø¯Ù‹Ø§. Ø¥Ù† ØªÙƒØ±Ø± Ø°Ù„ÙƒØŒ ÙØ§Ù†Ø³Ø® Ø§Ù„ØªÙØ§ØµÙŠÙ„ ÙˆØ£Ø¹Ø·Ù‡Ø§ Ø¥Ù„Ù‰ Claude Code.", "Ø§Ù†Ø³Ø® Ø§Ù„ØªÙØ§ØµÙŠÙ„" } : new[] { "Claudius did not start.", "Quit", "Try again", "Try again. If it happens again, copy the details and give them to Claude Code.", "Copy details" };
     size = new(480, 230); solid = new RectangleF[] { new(310, 30, 60, 60), new(100, 96, 480, 166) }; Place();
     var font = "\"Segoe UI Variable Text\",\"Segoe UI\",system-ui";
     web.CoreWebView2.NavigateToString(Page($"<style>a{{flex:1;height:36px;border-radius:18px;background:{Ink}24;font:600 13px/36px {font};color:{Ink};text-align:center;text-decoration:none}}</style>{Asleep}<div dir='{(Arabic ? "rtl" : "ltr")}' style='box-sizing:border-box;margin:96px auto 0;width:480px;height:166px;padding:20px;display:flex;flex-direction:column;border-radius:24px;background:{Back};font:15px/22px {font};color:{Ink}'><b style='font:600 17px/23px {font}'>{w[0]}</b><div style='flex:1;margin-bottom:16px;opacity:.8'>{w[3]}</div><div style='display:flex;gap:8px'><a href='about:blank#quit'>{w[1]}</a><a id='details' href='about:blank#details'>{w[4]}</a><a href='about:blank#again' style='background:{Ink};color:{Back}'>{w[2]}</a></div></div>"));
@@ -151,7 +151,7 @@ sealed class Bar : Form {
 
   void Going(CoreWebView2NavigationStartingEventArgs e) {
     var u = new Uri(e.Uri); Shell.Log(u.Scheme == "data" ? "navigate data" : $"navigate {u.Scheme}://{u.Host}:{u.Port}{u.AbsolutePath}");
-    if (u.Scheme == "about" && u.Fragment.Length > 1) { e.Cancel = true; switch (u.Fragment[1..]) { case "again": Connect(); break; case "quit": Quit(); break; case "details": Clipboard.SetText(why.Length > 0 ? why : " "); _ = web.CoreWebView2.ExecuteScriptAsync($"document.getElementById('details').textContent = {JsonSerializer.Serialize(Arabic ? "نُسخت" : "Copied")}; 0"); break; } return; }
+    if (u.Scheme == "about" && u.Fragment.Length > 1) { e.Cancel = true; switch (u.Fragment[1..]) { case "again": Connect(); break; case "quit": Quit(); break; case "details": Clipboard.SetText(why.Length > 0 ? why : " "); _ = web.CoreWebView2.ExecuteScriptAsync($"document.getElementById('details').textContent = {JsonSerializer.Serialize(Arabic ? "Ù†ÙØ³Ø®Øª" : "Copied")}; 0"); break; } return; }
     e.Cancel = !(u.Scheme is "about" or "data" || (u.Host == "localhost" && run != null && u.Port == run.port && u.AbsolutePath == "/bar"));
   }
   bool Ours(string source) => run != null && Uri.TryCreate(source, UriKind.Absolute, out var u) && u.Host == "localhost" && u.Port == run.port && u.AbsolutePath == "/bar";
@@ -172,9 +172,9 @@ sealed class Bar : Form {
         if (b["solid"] is not JsonArray all || D("w") is not double w || D("h") is not double h || w <= 40 || h <= 30) return;
         solid = all.OfType<JsonArray>().Where(r => r.Count == 4).Select(r => new RectangleF((float)r[0]!.GetValue<double>(), (float)r[1]!.GetValue<double>(), (float)r[2]!.GetValue<double>(), (float)r[3]!.GetValue<double>())).ToArray();
         var next = new SizeF((float)Math.Min(w, 640), (float)Math.Min(h, Room.Height - EDGE)); if (next != size) { size = next; Place(); } Look(); break;
-      case "grab": grab = (Cursor.Position, Spot().Location); break;
+      case "grab": grab = (Cursor.Position, Spot().Location); Shell.Log("grab"); break;
       case "move": Drag(); break;
-      case "drop": grab = null; Save(); Look(); break;
+      case "drop": grab = null; Save(); Look(); Shell.Log($"drop along={along:0.000} down={down:0}"); break;
       case "keepQuiet": Voice.Ear?.KeepQuiet(); break;
       case "listen": if (T("cut")) Voice.Ear?.Drop(); else if (T("on")) Voice.Ear?.Start(); else Voice.Ear?.Finish(T("send")); break;
       case "dictate": dictating = T("on"); break;
@@ -302,7 +302,7 @@ sealed class Bar : Form {
   }
   long hotAt;
   void Hotkey(int id) { if (id != 1) return; var now = Environment.TickCount64; if (now - hotAt < 300) return; hotAt = now; Toggle(); }
-  void TellKeys() => Js("keys", "Esc twice stops it · Right Ctrl held: talk", hotName + (hotWorks ? "" : " (taken)"));
+  void TellKeys() => Js("keys", "Esc twice stops it Â· Right Ctrl held: talk", hotName + (hotWorks ? "" : " (taken)"));
   // The next key with Ctrl or Alt becomes the shortcut. Only while the bar has the keyboard.
   protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
     if (learning && msg.Msg is 0x100 or 0x104) {
