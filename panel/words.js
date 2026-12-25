@@ -39,6 +39,10 @@ const ALL = {
   soon: ['Starts soon', 'يبدأ قريبًا'], showOlder: ['Show older', 'أظهر الأقدم'],
   // the menu and settings
   openIt: ['Open', 'افتح'], foldIt: ['Make small', 'صغّر'], toggleBar: ['Show or hide the bar', 'أظهر الشريط أو أخفه'], stopTaskNow: ['Stop the current task', 'أوقف المهمة الحالية'], swapTalk: ['Switch between talking and typing', 'بدّل بين التحدث والكتابة'],
+  // the voice file: only Windows needs one
+  voiceGet: ['To hear you I need a voice file, once: 453 MB. What you say stays on this PC.', 'لأسمعك أحتاج إلى ملف صوت مرة واحدة: 453 MB. ما تقوله يبقى على هذا الجهاز.'], getIt: ['Download', 'نزّله'], cancel: ['Cancel', 'إلغاء'],
+  voiceGetting: ['Downloading the voice file: {0}', 'أنزّل ملف الصوت: {0}'], voiceUnpacks: ['Unpacking the voice file. This takes a minute or two.', 'أفكّ ضغط ملف الصوت. يستغرق هذا دقيقة أو دقيقتين.'], voiceHere: ['Now I can hear you. Press the microphone and talk.', 'أستطيع سماعك الآن. اضغط الميكروفون وتحدّث.'],
+  voiceNet: ['The download broke off. It goes on where it stopped.', 'انقطع التنزيل. سيُكمل من حيث توقف.'], voiceBroken: ['The voice file arrived damaged, so I deleted it.', 'وصل ملف الصوت تالفًا فحذفته.'], voiceRoom: ['The voice file needs 1.6 GB of free space.', 'يحتاج ملف الصوت إلى 1.6 GB من المساحة الفارغة.'],
   asMac: ['Same as this Mac', 'مثل لغة هذا الجهاز'], onMac: ['Heard on this Mac', 'يُفهم على هذا الجهاز'], viaApple: ['Heard with Apple’s help', 'يُفهم بمساعدة Apple'],
   menu: ['Claudius', 'كلاوديوس'], settings: ['Settings', 'الإعدادات'], quit: ['Quit Claudius', 'إنهاء كلاوديوس'], hide: ['Close the bar', 'أغلق الشريط'], general: ['General', 'عام'], voice: ['Voice', 'الصوت'], access: ['Access', 'الوصول'], memory: ['Memory', 'الذاكرة'],
   pace: ['Pace', 'السرعة'], paceHelp: ['Rest between steps', 'الراحة بين الخطوات'], calm: ['Slow', 'بطيئة'], medium: ['Medium', 'متوسطة'], fast: ['Fast', 'سريعة'],
@@ -78,7 +82,7 @@ const WINDOWS = {
   ask: ['Ask, or hold Right Ctrl and talk', 'اطلب، أو اضغط Right Ctrl وتحدّث'], noWords: ['I heard no words. Hold Right Ctrl while you talk.', 'لم أسمع كلمات. اضغط Right Ctrl أثناء الكلام.'],
   noWordsWrite: ['I heard no words. Hold the keys while you talk.', 'لم أسمع كلمات. اضغط المفاتيح أثناء الكلام.'], dictateHelp: ['Hold the keys, talk, let go. Claude corrects the words before they are typed.', 'اضغط المفاتيح، تحدّث، ثم ارفع إصبعك. يصحّح Claude الكلمات قبل كتابتها.'],
   ways: ['Enter change this · Alt+Enter after this', 'Enter تغيير هذا · Alt+Enter بعد هذا'], openSettings: ['Open Settings', 'افتح الإعدادات'],
-  asMac: ['Same as this PC', 'مثل لغة هذا الجهاز'], onMac: ['Heard on this PC', 'يُفهم على هذا الجهاز'], viaApple: ['Heard over the internet', 'يُفهم عبر الإنترنت'], login: ['Open at sign-in', 'افتح عند تسجيل الدخول'],
+  asMac: ['I find out by myself', 'أكتشفها بنفسي'], onMac: ['Heard on this PC', 'يُفهم على هذا الجهاز'], viaApple: ['Heard over the internet', 'يُفهم عبر الإنترنت'], login: ['Open at sign-in', 'افتح عند تسجيل الدخول'],
   macAllows: ['What Windows allows', 'ما يسمح به Windows'], control: ['Click and type', 'النقر والكتابة'], see: ['See the window', 'رؤية النافذة'], macMissing: ['I cannot see or click yet. Close me and start me again.', 'لا أستطيع الرؤية أو النقر بعد. أغلقني ثم شغّلني مجددًا.'],
   limitsList: ['Password apps, banks, PowerShell and other terminals, Claude and Settings', 'تطبيقات كلمات المرور والبنوك وPowerShell والطرفيات الأخرى وClaude والإعدادات'],
   hello: ['Hello. I use your PC for you.', 'مرحبًا. أستخدم جهازك بدلًا عنك.'], permitText: ['The part that does the clicking does not answer yet.', 'الجزء الذي ينقر لا يستجيب بعد.'],

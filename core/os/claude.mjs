@@ -7,6 +7,10 @@ import os from 'node:os'
 import path from 'node:path'
 
 export const MISSING = 'Claude Code was not found on this PC. Install it from https://claude.com/claude-code, open PowerShell, type claude and sign in once.'
+// An older Claude Code does not know the options that keep it to our tools. It is never started without them: it has to be updated first.
+export const TOO_OLD = /unknown option|argument '[^']*' is invalid/i
+export const old = (system = process.platform) => `The Claude Code on this ${system === 'win32' ? 'PC' : 'Mac'} is too old for Claudius. Open ${system === 'win32' ? 'PowerShell' : 'Terminal'}, type claude update and wait until it is done.`
+export const knowsUs = help => /--restricted\b/.test(help) && /"manual"|\bmanual\b/.test(help)
 // The folders to look in. The variable is called Path on Windows, and a copy of the environment is strict about that. The folder with
 // the start links of Store apps is left out: what is called claude.exe there can be the desktop app.
 const folders = env => String(env.PATH ?? env[Object.keys(env).find(k => /^path$/i.test(k))] ?? '').split(';').map(d => d.trim().replace(/^"|"$/g, '')).filter(d => d && !/\\Microsoft\\WindowsApps\\?$/i.test(d))

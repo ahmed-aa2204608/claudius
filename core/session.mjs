@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
-import { MISSING, claudeCode, endTree, startOf } from './os/claude.mjs'
+import { MISSING, TOO_OLD, claudeCode, endTree, old, startOf } from './os/claude.mjs'
 import { helper } from './os/win.mjs'
 
 // tools: built-in tools of Claude Code that it may have, none by default. allow: what it may use without asking.
@@ -47,12 +47,14 @@ export class LiveSession extends EventEmitter {
     if (system === 'win32' && child.pid) { const name = `claude ${child.pid}`; windows.keep(name, 'hold', { pid: child.pid, children: true }); child.once('exit', () => windows.forget(name)) }
     child.stdin.on('error', () => {})        // it may end just while something is written to it
     child.on('error', e => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('problem', e.message) })
-    child.on('exit', code => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('closed', code) })
-    child.stderr.on('data', d => this.emit('log', String(d)))
+    let last = '', heard = false; child.stderr.on('data', d => { last = (last + d).slice(-600); this.emit('log', String(d)) })
+    // One that refuses our options ends before its first word. Its reason can come a moment after its end, so that is waited for.
+    child.on('exit', code => { files.tidy(); const over = () => { if (this.child !== child) return; this.#over(); if (code && !heard && TOO_OLD.test(last)) { this.child = null; return this.emit('problem', old(system)) } this.emit('closed', code, last.trim()) }
+      if (!code || heard) return over(); const late = setTimeout(over, 400); child.stderr.once('end', () => { clearTimeout(late); over() }) })
     readline.createInterface({ input: child.stdout }).on('line', l => {
       if (this.child !== child) return
       let m; try { m = JSON.parse(l) } catch { return }
-      this.#handle(m)
+      heard = true; this.#handle(m)
     })
   }
 
