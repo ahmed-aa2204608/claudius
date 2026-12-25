@@ -7,10 +7,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { everydayBrowser } from './everyday.mjs'
-import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, risky, still as unchanged, unseen, unseenPage, watchOnly } from './guard.mjs'
+import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, plainKeys, risky, still as unchanged, unseen, unseenPage, watchOnly } from './guard.mjs'
 import { Numbers } from './numbers.mjs'
 import { CLICKS, pointed, tame } from './gestures.mjs'
 import { onward } from './hands.mjs'
+import { helper as windows } from './os/win.mjs'
+import { realKeys } from './os/winkeys.mjs'
 import { SKIP, SKIP_AD, best, closer } from './overlay.mjs'
 import { FIELD, PRESS, aim, check, clip, holder, labelOf, report, role, says, target } from './pick.mjs'
 import { onlyColour, png, toPng } from './play.mjs'
@@ -62,8 +64,9 @@ const tail = (e, b) => ({ x: Math.min(e.frame.x + e.frame.w, b.x + b.width) - 4,
 const ROUND = ['close', 'minimise', 'zoom']
 
 export class Screen extends EventEmitter {
-  constructor({ driver, ask, shows = () => false, pointer = null, covered = async () => false, ownPort, everyday = everydayBrowser, avoid = () => null, titled = async () => '', idle: quiet = idle, age: since = age }) {
-    super(); Object.assign(this, { shows, pointer, covered, ownPort, browser: everyday, avoid, titled, playing: null, fresh: true })
+  constructor({ driver, ask, shows = () => false, pointer = null, covered = async () => false, ownPort, everyday = everydayBrowser, avoid = () => null, titled = async () => '', idle: quiet = idle, age: since = age, system = process.platform, helper = windows }) {
+    super(); Object.assign(this, { system, helper, win: system === 'win32', os: system === 'win32' ? 'Windows' : 'macOS', shows, pointer, covered, ownPort, browser: everyday, avoid, titled, playing: null, fresh: true })
+    if (this.win) this.tools = JSON.parse(JSON.stringify(this.tools).replaceAll('[\\"cmd\\",\\"s\\"]', '[\\"ctrl\\",\\"s\\"]').replace('"shift","cmd","alt","ctrl"', '"shift","ctrl","alt"'))
     this.driver = driver
     this.ask = ask                 // shows the user a yes/no question
     this.approved = new Set()
@@ -179,7 +182,7 @@ export class Screen extends EventEmitter {
   }
 
   async #open(app, file, hands, epoch) {
-    if (file && !/^[~/]/.test(file)) return { error: 'Only files on this computer can be opened, by full path.' }
+    if (file && !(this.win ? /^[a-z]:[\\/]/i : /^[~/]/).test(file)) return { error: 'Only files on this computer can be opened, by full path.' }
     if (!await hands.ready(epoch)) return { error: 'The user stopped this or said something new.' }
     // Already there to be seen: opening it once more would only take time.
     if (!file && app.pid) { const w = await this.#window(app); if (!w.error && w.there) return this.#look(app, w, {}) }
@@ -206,6 +209,8 @@ export class Screen extends EventEmitter {
     const base = title ? [...real, ...named.filter(w => on(w) && !real.includes(w))].find(w => String(w.title ?? '').toLowerCase().includes(title.toLowerCase()))
       : shown.find(w => w.window_id === keep) ?? pool.find(w => w.title && w.layer !== 8) ?? [...pool].sort((a, b) => area(b) - area(a))[0]
     if (!base) return { error: title ? `${app.name} has no window called ${title}.` : `${app.name} has no open window.` }
+    // On Windows the Control Panel, the place for passwords and the box that starts programs are windows of the Explorer.
+    const off = this.win && /^explorer(\.exe)?$/i.test(app.bundle_id) && blockedReason({ name: base.title }, this.system); if (off) return { error: `The window “${clip(base.title, 60)}” is off limits because ${off}. Tell the user.` }
     if (!app.pid) { const more = (await this.driver.call('list_windows', { pid: base.pid })).data.windows; if (more?.length) all = more }
     const loose = w => { const l = w.layer ?? 0; return (l === 0 && !w.title) || l === 3 || l === 8 || l === 101 || (l > 19 && l < 27 && w.bounds?.height > 60) }
     const pops = all.filter(w => w.window_id !== base.window_id && on(w) && !w.kind && high(w) > high(base) && w.bounds?.width >= 40 && w.bounds?.height >= 24 && loose(w)).sort((a, b) => high(b) - high(a)).slice(0, 4)
@@ -246,7 +251,7 @@ export class Screen extends EventEmitter {
     const r = await this.driver.call('get_window_state', { pid: win.pid, window_id: win.window_id, include_accessibility_tree: false, include_screenshot: true, screenshot_format: 'png', max_image_dimension: 320 }); try { return onlyColour(png(Buffer.from(r.image.data, 'base64'))) } catch { return null }
   }
   // Is one of macOS's own questions in view? Only that there is one is looked up, never what it says.
-  async #macAsks() { return ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).some(w => w.is_on_screen !== false && /^(UserNotificationCenter|SecurityAgent|CoreServicesUIAgent|universalAccessAuthWarn|tccd)$/i.test(w.app_name ?? '') && (w.bounds?.height ?? 0) > 60) }
+  async #macAsks() { return ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).some(w => w.is_on_screen !== false && /^(UserNotificationCenter|SecurityAgent|CoreServicesUIAgent|universalAccessAuthWarn|tccd|consent|CredentialUIBroker)$/i.test(w.app_name ?? '') && (w.bounds?.height ?? 0) > 60) }
 
   async #watch(app, win, { seconds, pictures, until }, ready) {
     const words = String(until ?? '').toLowerCase().split('|').map(w => w.trim()).filter(Boolean), n = Math.min(40, Math.max(2, Math.round(pictures ?? Math.min(40, Math.max(10, seconds / 7 || 10)))))
@@ -436,9 +441,9 @@ export class Screen extends EventEmitter {
     try {
       const r = await this.driver.call('get_desktop_state', { max_image_dimension: size, screenshot_out_file: file })
       if (!r.ok) return { error: clip(r.text, 300) }
-      await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '60', file, '--out', small])
+      const kind = await this.#jpeg(file, small, 60, r.data.screenshot_width) ? 'jpeg' : 'png'
       this.views.set('the whole screen', { shot: { scale: r.data.screen_width / r.data.screenshot_width } })
-      return { data: readFileSync(small).toString('base64'), mimeType: 'image/jpeg', w: r.data.screenshot_width, h: r.data.screenshot_height }
+      return { data: readFileSync(kind === 'jpeg' ? small : file).toString('base64'), mimeType: `image/${kind}`, w: r.data.screenshot_width, h: r.data.screenshot_height }
     } catch (e) { return { error: clip(e.message, 200) } } finally { rmSync(file, { force: true }); rmSync(small, { force: true }) }
   }
 
@@ -467,10 +472,15 @@ export class Screen extends EventEmitter {
     const image = await this.#small(W, H, out)
     return { image, note: `While saying this, the user pointed with the mouse at the middle of the red ring in this picture, in ${name}. Words like “this” and “here” most likely mean that spot. The ring is not on their screen.${own ? '' : watchOnly(app) ? ' That is their own browser: you can look there, but not click.' : blockedReason(app) ? ` You can see this, but not use that app, because ${blockedReason(app)}.` : ''}` }
   }
+  // A smaller copy of a picture. False when Windows did not make one: then the picture goes as it is.
+  async #jpeg(from, to, quality, width) {
+    if (this.win) return !!(await this.helper.ask('shrink', { from, to, width, kind: 'jpeg', quality })).ok
+    await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), from, '--out', to]); return true
+  }
   // A picture of ours, made small enough to send quickly.
   async #small(w, h, rgb) {
     const file = path.join(this.driver.dir ?? os.tmpdir(), `part-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.png`), small = file.replace('.png', '.jpg')
-    try { writeFileSync(file, toPng(w, h, rgb)); await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '75', file, '--out', small]); return { data: readFileSync(small).toString('base64'), mimeType: 'image/jpeg' } }
+    try { writeFileSync(file, toPng(w, h, rgb)); if (!await this.#jpeg(file, small, 75, w)) throw new Error('no small copy'); return { data: readFileSync(small).toString('base64'), mimeType: 'image/jpeg' } }
     catch { return { data: toPng(w, h, rgb).toString('base64'), mimeType: 'image/png' } } finally { rmSync(file, { force: true }); rmSync(small, { force: true }) }
   }
 
@@ -566,7 +576,7 @@ export class Screen extends EventEmitter {
     let image = r.image, blank = null
     // A window that has just opened is often not painted yet. So it gets a moment, and what stays empty is no picture at all.
     if (picture && !many) for (let i = 0; (blank = await this.#flat(win, image, r.data.screenshot_width, r.data.screenshot_height)) && i < 2; i++) { await wait(400); image = (await get(win.window_id, { include_accessibility_tree: false, include_screenshot: true, max_image_dimension: 1280, screenshot_format: 'jpeg', screenshot_quality: 75 })).image ?? image }
-    if (blank) { image = null; blank = `There is no picture: what came was only ${blank}, three times within a second. ${await this.#macAsks() ? 'A question from macOS is on the screen, maybe about seeing the screen. Only the user can answer it: tell them.' : 'The window may not have drawn itself yet, or macOS does not give its picture.'} It says nothing about what is in the window. Look once more in a moment, or read the file or the list instead.` }
+    if (blank) { image = null; blank = `There is no picture: what came was only ${blank}, three times within a second. ${await this.#macAsks() ? `A question from ${this.os} is on the screen, maybe about seeing the screen. Only the user can answer it: tell them.` : `The window may not have drawn itself yet, or ${this.os} does not give its picture.`} It says nothing about what is in the window. Look once more in a moment, or read the file or the list instead.` }
     if (picture && r.data.screenshot_width) Object.assign(view, { shot: r.data.window_bounds.width / r.data.screenshot_width, ox: 0, oy: 0, size: win.bounds })     // screen points per picture point
     if (many) { const p = await this.#together(win, pops); image = p.image; if (p.image) Object.assign(view, { shot: p.shot, ox: p.ox, oy: p.oy, size: win.bounds }) }
     const out = { ms: Date.now() - t0, shown, items, before, front, image, blank, bare, truncated: r.data.truncated }
@@ -612,8 +622,8 @@ export class Screen extends EventEmitter {
     if (bare && picture && !onlyChanges) base.drawn = 'This window draws its own controls and names only a few of them. Go by the picture, with steps at x, y, keys and menus. Do not search for names.'
     if (mute) base.unread = 'This app does not say what is in its window. Go by the picture, and use click_at.'
     // An app that is stuck, often because macOS is asking the person something about it, gives nothing at all for many seconds.
-    if (stuck) { this.latest = null; base.partial = `${app.name} does not answer now, so nothing in its window could be read. ${await this.#macAsks() ? 'A question from macOS is on the screen, and the app may be waiting for it. Only the user can answer that: tell them.' : 'It may be busy, or waiting for a question from macOS that only the user can answer.'} Look once more in a moment. If it still does not answer, tell the user, and do not press anything there.` }
-    else if (r.ms > 4000 && items.size < 6) base.slow = `${app.name} did not answer for ${Math.round(r.ms / 1000)} seconds. It may be busy, or waiting for a question from macOS that only the user may answer. If it stays like this, tell them to look for one.`
+    if (stuck) { this.latest = null; base.partial = `${app.name} does not answer now, so nothing in its window could be read. ${await this.#macAsks() ? `A question from ${this.os} is on the screen, and the app may be waiting for it. Only the user can answer that: tell them.` : `It may be busy, or waiting for a question from ${this.os} that only the user can answer.`} Look once more in a moment. If it still does not answer, tell the user, and do not press anything there.` }
+    else if (r.ms > 4000 && items.size < 6) base.slow = `${app.name} did not answer for ${Math.round(r.ms / 1000)} seconds. It may be busy, or waiting for a question from ${this.os} that only the user may answer. If it stays like this, tell them to look for one.`
     else if (r.truncated) base.partial = 'This window has more than was read. Use find to search it.'
     if (picture && r.blank) { base.noPicture = r.blank; for (const k of ['nameless', 'drawn', 'unread']) delete base[k] }
     report(base, { shown, items, told, find, onlyChanges })
@@ -640,6 +650,8 @@ export class Screen extends EventEmitter {
   async perform(step, ctx) {
     const early = step.raw && this.batch?.ahead.get(step.raw); if (early) return early        // a drag that already went out together with the one before it
     const t = tame(step); if (t.wrong) return { ok: false, message: t.wrong }; step = t.step
+    // On Windows a shortcut becomes the one that is really pressed before it is judged, and an unknown name never gets to the driver.
+    if (this.win && step.do === 'key') { const k = realKeys(plainKeys(step.keys)); if (k.wrong) return { ok: false, message: k.wrong }; step = { ...step, keys: k.keys } }
     if (!(step.times > 1)) return this.#step(step, ctx)
     if (CLICKS.has(step.do) || (step.do === 'key' && step.keys?.length === 1 && /^(return|enter|space| )$/i.test(step.keys[0]))) return this.#repeat(step, ctx)
     return step.do === 'key' ? this.#step({ ...step, times: Math.min(Math.round(step.times), 60) }, ctx) : { ok: false, message: 'times works for keys and clicks.' }
@@ -717,7 +729,7 @@ export class Screen extends EventEmitter {
     if (off(found)) return { ok: false, message: `“${label || step.on}” is disabled.` }
     if (['type', 'set', 'key'].includes(step.do)) {
       const typing = step.do !== 'key' || (String(step.keys?.at(-1) ?? '').length === 1 && !step.keys.some(k => /^(cmd|command|ctrl|control)$/i.test(k)))
-      if (isSecret(el) || (!el && typing && ([...v?.items.values() ?? []].some(e => e.focused === true && isSecret(e)) || await this.#secret(win.pid)))) return { ok: false, message: 'That is a password field. Ask the user to fill it in.' }
+      if (isSecret(el) || (!el && typing && ([...v?.items.values() ?? []].some(e => (e.focused === true || this.win) && isSecret(e)) || await this.#secret(win.pid)))) return { ok: false, message: this.win && !isSecret(el) ? 'There is a password field here, or it cannot be told, so nothing is typed where the cursor is. Give the field itself by its name or number. A password only the user fills in.' : 'That is a password field. Ask the user to fill it in.' }
     }
     // Before Return sends something: it has to stand where it was written, in the field that was meant, or it would go to someone else.
     const sends = step.do === 'key' && step.keys?.length === 1 && /^(return|enter)$/i.test(step.keys[0]) && this.typed; let goes = ''
@@ -735,7 +747,7 @@ export class Screen extends EventEmitter {
     const off1 = await astray(); if (off1) return { ok: false, message: off1 }
     // A plain OK is about the pop-up it is in, not about everything else in the window.
     const box = over?.front !== undefined ? v.front[over.front] : step.do === 'key' ? v?.front.find(f => !f.blind) : null, text = box ? box.text || box.press.map(name).join(' ') : [...v?.seen ?? []].join(' ')
-    const dialog = !!box || [...v?.items.values() ?? []].some(e => ['sheet', 'dialog', 'systemdialog'].includes(e.role) || /dialog/i.test(e.subrole ?? ''))
+    const dialog = !!box || [...v?.items.values() ?? []].some(e => ['sheet', 'dialog', 'systemdialog'].includes(e.role) || /dialog/i.test(e.subrole ?? '')) || (this.win && !!this.tabbed && step.do === 'key')        // nobody says there which button has the focus, so after Tab it may be any of them
     const inner = e => e && !name(e) ? [e.automation_id, e.identifier, e.help, e.description, e.placeholder].filter(Boolean).join(' ') : '', hint = inner(over)
     // A double click on a button presses it too, and so does setting a switch. In a list of files it only opens something.
     const presses = (loose && ['click_at', 'double_click'].includes(step.do) && (label || looksLike(hint))) || (['double_click', 'set'].includes(step.do) && PRESS.has(el?.role) && el.role !== 'treeitem')
@@ -743,9 +755,9 @@ export class Screen extends EventEmitter {
     const focus = step.do === 'key' ? [el, ...v?.items.values() ?? []].find((e, i) => e && (!i || e.focused === true) && PRESS.has(e.role)) : null
     // In a pop-up Return presses a button that seldom has the focus, so the names of all of them are looked at.
     const within = e => { for (let q = e, i = 0; q && i < 12; q = byIndex.get(q.parent_index), i++) if (['sheet', 'dialog', 'systemdialog'].includes(q.role) || /dialog/i.test(q.subrole ?? '')) return true; return false }, byIndex = new Map([...v?.items.values() ?? []].map(e => [e.element_index, e]))
-    const buttons = step.do === 'key' && dialog ? (box ? box.press : [...byIndex.values()].filter(within)).filter(e => e.role === 'button' && e.enabled !== false).map(name).filter(Boolean) : []
+    const buttons = step.do === 'key' && dialog ? (box ? box.press : [...byIndex.values()].filter(e => (this.win && this.tabbed) || within(e))).filter(e => e.role === 'button' && e.enabled !== false).map(name).filter(Boolean) : []
     const asIf = presses ? { ...step, do: 'click' } : loose && step.do === 'double_click' ? { ...step, do: 'click_at' } : drop ? { ...step, dropOn: drop.label } : step, about = { text, dialog, buttons, hint, focus: focus ? name(focus) : '' }
-    const question = needsYes(asIf, label.slice(0, 60), app, about) ?? (drop ? this.#dragAsks(step, app, drop, about) : null)
+    const question = needsYes(asIf, label.slice(0, 60), app, about, this.system) ?? (drop ? this.#dragAsks(step, app, drop, about) : null)
     if (question) {
       const a = await this.ask({ kind: 'step', title: `${question}${step.times > 1 ? `, ${step.times} times` : ''}?`, detail: `${sends ? `“${clip(this.typed, 80)}”${goes ? ` in “${clip(goes, 60)}”` : ''}. ` : ''}In ${app.name}${win.title ? `, window “${clip(win.title, 50)}”` : ''}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}` })
       if (a !== 'yes') return { ok: false, message: a === 'no' ? 'The user said no to this step. Do not try it another way.' : 'The user said something new or stopped. Read it before going on.' }
@@ -783,6 +795,7 @@ export class Screen extends EventEmitter {
     // The pointer goes there first, so that the press can be seen.
     if (this.shows() && at) { await this.pointer?.go(at.x, at.y, ['type', 'set'].includes(step.do) ? 'type' : step.do); if (!await ctx.ready()) return stopped }
 
+    if (step.do === 'key') { if (/^(tab|up|down|left|right)$/i.test(step.keys?.at(-1) ?? '')) this.tabbed = true } else if (!['scroll', 'hover'].includes(step.do)) this.tabbed = false
     this.acted = v ? this.#sign(win, [...v.seen]) : null; this.old = true; this.pressed = ['click', 'double_click', 'click_at', 'key', 'menu'].includes(step.do)
     if (['click', 'type', 'set'].includes(step.do) && el && FIELD.test(el.role)) { this.into = label; this.where = v?.win.title ?? '' }
     this.leads = (['click', 'double_click', 'click_at'].includes(step.do) && !(over && FIELD.test(over.role))) || step.do === 'menu' || (step.do === 'key' && (step.keys?.length > 1 || /^(return|enter)$/i.test(step.keys?.[0] ?? '')))
@@ -794,7 +807,8 @@ export class Screen extends EventEmitter {
     let r, went = 0; const dial = ['click', 'click_at'].includes(step.do) && !step.with?.length && !step.button && TOGGLE(el ?? over) && (el ?? over).in === win.window_id ? await this.#flip(app, el ?? over, ctx, again) : null
     if (dial) r = dial
     else if (step.do === 'hover') r = await this.#hover(app, at, ctx)
-    else if (step.do === 'menu') { r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }); this.latest = null; if (!r.ok && WANTS_FRONT.test(r.text) && !await this.#ahead(win, ctx)) r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }) }
+    else if (step.do === 'menu') { const no = this.win && await this.#ahead(win, ctx); if (no) return { ok: false, message: no }        // there every menu comes to the front, so it waits until the person's hands are still
+      r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }); this.latest = null; if (!r.ok && WANTS_FRONT.test(r.text) && !await this.#ahead(win, ctx)) r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }) }
     else if (['click', 'double_click', 'right_click'].includes(step.do) && el?.element_token && !passage(el) && !step.with?.length && !step.button) r = await this.#press(app, el, step.do, ctx, again, once)
     else if (CLICKS.has(step.do)) { if (!at) return { ok: false, message: 'Say which control.' }; r = await this.#poke(app, at, step.do === 'click_at' ? 'click' : step.do, ctx, { once, over, ...held, ...middling }) }
     else if (step.do === 'drag') {
@@ -808,9 +822,9 @@ export class Screen extends EventEmitter {
     }
     else if (step.do === 'type') r = await this.#write(app, el, here, 'type_text', step.text ?? '', ctx, again)
     else if (step.do === 'set') r = await this.#write(app, el, here, 'set_value', step.text ?? '', ctx, again)
-    else if (step.do === 'key') { const one = step.keys?.length > 1 ? { tool: 'hotkey', args: { ...to, keys: step.keys } } : { tool: 'press_key', args: { ...to, key: step.keys?.[0], ...(!/^[A-Z]$/.test(step.keys?.[0]) && stroke(step.keys?.[0])?.args) } }; r = await this.#keys(app, here, Array.from({ length: step.times ?? 1 }, () => one), ctx) }
+    else if (step.do === 'key') { const one = step.keys?.length > 1 ? { tool: 'hotkey', args: { ...to, keys: step.keys } } : { tool: 'press_key', args: { ...to, key: step.keys?.[0], ...(!this.win && !/^[A-Z]$/.test(step.keys?.[0]) && stroke(step.keys?.[0])?.args) } }; r = await this.#keys(app, here, Array.from({ length: step.times ?? 1 }, () => one), ctx) }
     else if (step.do === 'scroll') {
-      if (step.with?.length) return { ok: false, message: 'In a Mac app the wheel cannot be turned while a key is held. To zoom, use the app’s own keys, buttons or menu.' }
+      if (step.with?.length) return { ok: false, message: this.win ? 'In an app the wheel cannot be turned while a key is held. To zoom, use the app’s own keys, buttons or menu.' : 'In a Mac app the wheel cannot be turned while a key is held. To zoom, use the app’s own keys, buttons or menu.' }
       let n = Math.min(300, Math.max(1, Math.round(Math.abs(step.amount ?? 5)))); const list = []; for (; n > 0; n -= 50) list.push({ tool: 'scroll', p: at, direction: step.direction ?? 'down', amount: Math.min(50, n) })
       r = await this.#touch(app, list, 'scroll', ctx, { once: messages(app) }); if (r.ok && r.same) r = { ok: false, text: 'Nothing moved: it is at its end already, or this place does not scroll.' }
     }
@@ -973,7 +987,9 @@ export class Screen extends EventEmitter {
     if (top && !this.lent) this.lent = { pid: top.pid, window_id: top.window_id, over: win.pid }
     const r = await this.#really(() => this.driver.call('bring_to_front', { pid: win.pid, window_id: win.window_id })); this.emit('raised'); await wait(80); return r.ok ? null : clip(r.text, 200)
   }
-  async #top() { return ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).filter(w => (w.layer ?? 0) === 0 && w.is_on_screen !== false && !/^claudius$/i.test(w.app_name ?? '') && (w.bounds?.height ?? 0) > 60).sort((a, b) => (b.z_index ?? -1) - (a.z_index ?? -1))[0] ?? null }
+  async #top() {
+    if (this.win) { const f = await this.helper.ask('front'); if (f.ok && f.pid && !/^claudius(\.exe)?$/i.test(f.exe ?? '')) return { pid: f.pid, window_id: f.hwnd, title: f.title } }
+    return ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).filter(w => (w.layer ?? 0) === 0 && w.is_on_screen !== false && !/^claudius$/i.test(w.app_name ?? '') && (w.bounds?.height ?? 0) > 60).sort((a, b) => (b.z_index ?? -1) - (a.z_index ?? -1))[0] ?? null }
   // While this runs, and a moment after it, mouse and keys are used by Claudius and not by the person.
   async #really(f) { this.using = true; try { return await f() } finally { this.using = false; this.handled = Date.now() } }
   get handling() { return !!this.using || Date.now() - this.handled < 400 }
@@ -991,7 +1007,7 @@ export class Screen extends EventEmitter {
     const { pid } = this.views.get(app.bundle_id), to = el ? { element_token: el.element_token } : {}, on = { ...this.views.get(app.bundle_id).win, pid }, look = tool === 'type_text' ? await this.#print(on) : null, first = await this.#send(pid, here, tool, { ...to, [tool === 'set_value' ? 'value' : 'text']: text }); if (first.ok || !ctx.still()) return first
     // Key by key, to the place that was pressed last: how text reaches a program that does not say which of its fields has the cursor. Null when that is not possible.
     const typed = async () => {
-      const s = this.spotted, win = this.views.get(app.bundle_id).win, keys = strokes(text); if (!s || s.id !== win.window_id || Date.now() - s.at > 20000 || !keys || !await ctx.ready()) return null
+      const s = this.spotted, win = this.views.get(app.bundle_id).win, keys = this.win && /[^a-z0-9 ]/i.test(text) ? null : strokes(text); if (!s || s.id !== win.window_id || Date.now() - s.at > 20000 || !keys || !await ctx.ready()) return null
       for (let i = 0; i < keys.length; i += 30) { if (i && !await ctx.ready()) return { ok: false, text: CUT, data: {} }; const r = await this.#keys(app, here, keys.slice(i, i + 30).map(k => ({ ...k, args: { ...k.args, post_action_wait: 'none' } })), ctx); if (!r.ok) return r }
       return { ok: true, text: '', data: {} }
     }

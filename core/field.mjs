@@ -14,16 +14,17 @@ const bare = t => String(t ?? '').toLowerCase().replace(/\bedited\b/g, '').repla
 const most = (was, now) => !was.size || [...was].filter(t => now.has(t)).length > was.size / 2, near = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) <= 8
 // later: a part of the text is in already. That can change the title, and a box that grows moves its upper or its lower edge.
 export const samePlace = (a, b, later = false) => a.key === b.key && a.page === b.page && (later || a.title === b.title) && (near(a.top, b.top) || near(a.bottom, b.bottom)) && most(a.heads, b.heads) && most(a.above, b.above)
-const NO = { secret: 'I don’t write in password fields.', off: 'I don’t write there.', none: 'Click into a text field first.', moved: 'The cursor was somewhere else by then.' }
+const NO = { secret: 'I don’t write in password fields.', off: 'I don’t write there.', none: 'Click into a text field first.', unable: 'I can’t write into other programs on Windows yet.', moved: 'The cursor was somewhere else by then.' }
 const parts = t => t.match(/[\s\S]{1,150}(?=\s|$)|[\s\S]{1,150}/g) ?? []
 
 export class Field {
   // avoid: the bar's own process. front: false only in tests that stay in the background.
-  constructor({ driver, ownPort = 0, avoid = () => null, front = true }) { Object.assign(this, { driver, ownPort, avoid, front }) }
+  constructor({ driver, ownPort = 0, avoid = () => null, front = true, system = process.platform }) { Object.assign(this, { driver, ownPort, avoid, front, system }) }
 
   // Where the cursor is: { pid, window_id, app, el, key, … }, or { no, why } in words for the person.
   async find({ within = 2500 } = {}) {
     const out = k => ({ no: k, why: NO[k] }), end = Date.now() + within
+    if (this.system === 'win32') return out('unable')        // the driver does not say there which field has the cursor, and nothing is typed on a guess
     const { data: { apps = [] } } = await this.driver.call('list_apps'), app = apps.find(a => a.active && a.pid !== this.avoid()); if (!app) return out('none')
     if (process.env.CLAUDIUS_ONLY && app.name !== process.env.CLAUDIUS_ONLY) return out('none')        // tests look into no other app
     if (unseen(app)) return out('off')
@@ -53,6 +54,7 @@ export class Field {
     text = String(text).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim(); if (!text) return { ok: false, why: '' }        // a line break would send a message in many apps
     if (at?.no) return { ok: false, why: at.why }
     const now = await this.find({ within: 600 }); if (now.no === 'secret' || now.no === 'off') return { ok: false, why: now.why }
+    if (now.no === 'unable') return { ok: false, why: now.why }
     if (now.no || !samePlace(at, now)) return { ok: false, why: NO.moved }
     const value = typeof now.el.value === 'string' ? now.el.value : '', last = this.last
     if (role(now.el.role) === 'searchfield' || text.trim().split(/\s+/).length <= 3) text = text.replace(/(?<=[\p{L}\p{N}])\.$/u, '')        // a few words are no sentence

@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { way } from './gestures.mjs'
+import { helper as windows } from './os/win.mjs'
 const run = promisify(execFile)
 
 // The screen driver can only press, move straight and let go, and takes half a second for that. So a line by hand becomes a chain of
@@ -27,11 +28,13 @@ export function differ(a, b, skip = 0) {
 export const SAME = 2, CLEAR = 40        // up to SAME points nothing changed; from CLEAR on it was more than a blinking cursor
 
 // Milliseconds since the mouse or keyboard was last used. What the driver does with the real pointer counts as well.
-export async function idle() {
+export async function idle({ system = process.platform, helper = windows } = {}) {
+  if (system === 'win32') { const r = await helper.ask('idle'); return r.ok && Number.isFinite(r.ms) ? r.ms : 0 }        // without an answer they may be typing right now, so nothing comes to the front
   try { const m = /"HIDIdleTime" = (\d+)/.exec((await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r'], { maxBuffer: 1 << 26 })).stdout); return m ? Number(m[1]) / 1e6 : Infinity } catch { return Infinity }
 }
 // Milliseconds since a program was started. A large one can take half a minute until it shows its window.
-export async function age(pid) {
+export async function age(pid, { system = process.platform, helper = windows } = {}) {
+  if (system === 'win32') { const r = await helper.ask('age', { pid }); return r.ok && Number.isFinite(r.ms) ? r.ms : Infinity }
   try { const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec((await run('ps', ['-o', 'etime=', '-p', String(pid)])).stdout.trim()); return m ? ((((+(m[1] ?? 0)) * 24 + +(m[2] ?? 0)) * 60 + +m[3]) * 60 + +m[4]) * 1000 : Infinity } catch { return Infinity }
 }
 

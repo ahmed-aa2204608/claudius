@@ -5,6 +5,8 @@
 // front. It never sees what is typed.
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
+import { helper as windows } from './os/win.mjs'
+import { idOf } from './os/windriver.mjs'
 
 const WATCH = `ObjC.import('AppKit'); ObjC.import('CoreGraphics')
 const out = $.NSFileHandle.fileHandleWithStandardOutput
@@ -32,12 +34,13 @@ export class Attention {
 }
 
 export class TakeoverWatch {
-  constructor(onUse) { this.onUse = onUse }
+  constructor(onUse, { system = process.platform, helper = windows } = {}) { Object.assign(this, { onUse, system, helper }) }
   start() {
-    if (process.platform !== 'darwin') return
+    if (this.system === 'win32') { this.heard = m => this.onUse(idOf(m.pid, m.exe), Number(m.pid)); this.helper.on('used', this.heard); this.helper.keep('watch', 'watch', { on: true }); return }
+    if (this.system !== 'darwin') return
     this.child = spawn('osascript', ['-l', 'JavaScript', '-e', WATCH], { stdio: ['ignore', 'pipe', 'ignore'] })
     this.child.on('error', () => {})
     readline.createInterface({ input: this.child.stdout }).on('line', l => { if (l.startsWith('used ')) { const [, id, pid] = l.split(' '); this.onUse(id, Number(pid)) } })
   }
-  close() { this.child?.kill() }
+  close() { this.child?.kill(); if (this.heard) { this.helper.off('used', this.heard); this.helper.forget('watch') } }
 }
