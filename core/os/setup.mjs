@@ -80,11 +80,11 @@ export class Setup {
     this.signer = s.slice(6); writeFileSync(path.join(out, note), `${sum(readFileSync(exe))}\n`)
   }
 
-  // Closes a running Claudius the polite way: the service through /quit, then the bar. Nobody is ended by force, because it may be at work.
+  // Closes a running Claudius the polite way: the bar, then the service through /quit. Nobody is ended by force, because it may be at work.
   async #close(where = this.to) {
     const run = load(path.join(this.home, 'running.json')), launch = path.join(where, 'launch.mjs'), bar = path.join(where, 'win', 'app', 'Claudius.exe')
+    if (existsSync(bar)) this.run(bar, ['quit'], { timeout: 10000 })        // first, because the bar would start a service that is gone anew
     if (existsSync(launch)) this.run(this.node, [launch, 'stop'], { timeout: 20000 })
-    if (existsSync(bar)) this.run(bar, ['quit'], { timeout: 10000 })
     if (run?.pid && existsSync(path.join(this.home, 'running.json')) && alive(run.pid)) stop('Claudius is still running and did not close. Close it from its icon beside the clock, then run this again.')
   }
   // A program that has just ended can hold its folder for a moment.
@@ -110,7 +110,7 @@ export class Setup {
   // /claudius in Claude Code. Somebody else's command of that name stays.
   #command() {
     const mark = path.join(this.skill, MARK), text = path.join(this.from, 'command.md'); if (!existsSync(text) || existsSync(this.skill) && !existsSync(mark)) return
-    try { mkdirSync(this.skill, { recursive: true }); writeFileSync(mark, '{}'); writeFileSync(path.join(this.skill, 'SKILL.md'), readFileSync(text, 'utf8').replaceAll('${CLAUDE_SKILL_DIR}/app', this.to.replaceAll('\\', '/'))) } catch (e) { this.log(`The command /claudius could not be added: ${e.message}`) }
+    try { mkdirSync(this.skill, { recursive: true }); writeFileSync(mark, '{}'); writeFileSync(path.join(this.skill, 'SKILL.md'), readFileSync(text, 'utf8').replaceAll('${CLAUDE_SKILL_DIR}/app', () => this.to.replaceAll('\\', '/'))) } catch (e) { this.log(`The command /claudius could not be added: ${e.message}`) }
   }
   #shortcut() {
     mkdirSync(path.dirname(this.link), { recursive: true }); const exe = path.join(this.to, 'win', 'app', 'Claudius.exe')
@@ -120,8 +120,12 @@ export class Setup {
 
   async remove() {
     if (existsSync(this.to) && !this.#ours) stop(`What is at ${this.to} was not put there by Claudius. Nothing was changed.`)
-    if (existsSync(this.to)) { await this.#close(); await this.#move(this.to, this.old) }
-    for (const d of [this.old, this.fresh]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    const gone = d => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    if (existsSync(this.to)) {
+      await this.#close(); for (const f of readdirSync(this.to).filter(f => f !== MARK)) gone(path.join(this.to, f))        // the mark goes last, so that this can be run again if it breaks off
+      gone(path.join(this.to, MARK)); try { gone(this.to) } catch {}        // the empty folder stays when a terminal stands in it
+    }
+    for (const d of [this.old, this.fresh]) gone(d)
     rmSync(this.link, { force: true }); rmSync(this.setup, { force: true }); if (existsSync(path.join(this.skill, MARK))) rmSync(this.skill, { recursive: true, force: true })
     // The switch “Open at sign-in” writes this entry. Without it there is nothing to take away, and the error is of no interest.
     this.run(this.#sys('reg.exe'), ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Claudius', '/f'])
