@@ -1,0 +1,138 @@
+// Does it go on where it should, and stop where it has to? The code around Claude, without Claude and without a screen.
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+const home = mkdtempSync(path.join(os.tmpdir(), 'qh-persist-')); process.env.CLAUDIUS_HOME = home; test.after(() => rmSync(home, { recursive: true, force: true }))
+const { Ledger, reasonOf, sounds, undone } = await import('../core/persist.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Hands } = await import('../core/hands.mjs'), { Task } = await import('../core/task.mjs'), { Lesson } = await import('../core/lesson.mjs'), { Log, faults, read } = await import('../core/log.mjs')
+const wait = ms => new Promise(r => setTimeout(r, ms)), job = (text, more) => { const l = new Ledger(more); l.begin(text); return l }, act = (l, steps, r) => { l.took('web_act', { steps }, r); return r }, page = (title, controls = '', address = 'http://a.example/') => ({ status: 'done', now: { page: title, address, controls } })
+const missing = { status: 'failed', note: 'There is no control called “Buy” here.', now: { page: 'Shop', address: 'http://a.example/', controls: '' } }
+
+test('short talk is left alone, also when it sounds like a question', () => {
+  for (const [asked, said] of [['Thanks!', 'You are welcome. Do you want anything else?'], ['How are you?', 'Fine! What can I do for you?'], ['What is the capital of Portugal?', 'Lisbon.'], ['Good night', 'Good night.'], ['I am tired', 'I cannot help with that, but sleep well.']]) { const v = job(asked).verdict({ said }); assert.ok(!v?.send, asked) }
+  assert.equal(job('Thanks!').verdict({ said: 'You can’t imagine how glad I am. Shall I go on?' }), null); assert.equal(job('What is the capital of Portugal?').verdict({ said: 'Lisbon.' }), null)
+})
+test('a failed last step and words of giving up send it back, with what failed and what is untried', () => {
+  const l = job('Buy nothing, only find the blue mug'); act(l, [{ do: 'click', name: 'Buy' }], { ...missing }); const v = l.verdict({ said: 'I could not find it. Do you want me to look elsewhere?' })
+  assert.match(v.send, /^\(From Claudius, not from the user/); assert.match(v.send, /click “Buy” on a\.example \(not found\)/); assert.match(v.send, /Not tried yet: .*search engine/); assert.match(v.send, /never done twice/)
+})
+test('a finished task is not disturbed, and doubt goes to the quick check', () => {
+  const l = job('Open the shop and press Sale'); act(l, [{ do: 'click', name: 'Sale' }], page('Sale')); assert.equal(l.verdict({ said: 'The sale page is open.' }), null); assert.equal(l.verdict({ said: '-' }), null); assert.ok(l.verdict({ said: 'It is open. Would you like the prices?' }).judge); assert.equal(l.verdict({ said: 'I could not do it.', closed: true }), null)
+  assert.equal(l.back('DONE'), null); assert.equal(l.back('ASK'), null); assert.equal(l.back(null), null); assert.ok(l.back('GO').send)
+})
+test('when it says after being sent back that nothing more can be done, that counts', () => {
+  const l = job('Find the mug'); act(l, [{ do: 'click', name: 'Buy' }], { ...missing }); assert.ok(l.verdict({ said: 'I could not find it.' }).send); assert.equal(l.verdict({ said: '-' }), null); assert.equal(l.verdict({ said: 'I still could not find it.' }), null)
+})
+test('three times without anything new, or too long without it, and it ends', () => {
+  let now = 0; const l = job('Find the mug', { now: () => now }), again = () => { act(l, [{ do: 'click', name: 'Buy' }], { ...missing }); return l.verdict({ said: 'I could not find it.' }) }
+  const all = [again(), again(), again(), again()].map(v => !!v?.send); assert.deepEqual(all, [true, true, true, false]); assert.equal(l.outcome({ said: 'I could not find it.' }), 'limit')
+  const m = job('Find the mug', { now: () => now }); act(m, [{ do: 'click', name: 'Buy' }], { ...missing }); now += 301000; assert.equal(m.verdict({ said: 'I could not find it.' }), null)
+  const n = job('Find it'); let sent = 0; for (let i = 0; i < 40; i++) { act(n, [{ do: 'click', name: 'x' }], page('p', '', `http://s${i}.example/`)); act(n, [{ do: 'click', name: 'Buy' }], { ...missing }); if (n.verdict({ said: 'I could not find it.' })?.send) sent++ } assert.equal(sent, 10, 'also with something new every time, there is an end')
+})
+test('a no ends it: no sending back, no second question, no other key for the same', async () => {
+  const l = job('Post it'); act(l, [{ do: 'click', name: 'Post' }], { status: 'failed', note: 'The user said no to this step. Do not try it another way.', now: {} }); assert.equal(l.verdict({ said: 'I could not post it. Shall I try another way?' }), null)
+  l.no({ kind: 'step', title: 'Press “Post”?' }); assert.ok(l.settled({ kind: 'step', title: 'Press “Share”?' })); assert.ok(!l.settled({ kind: 'app', title: 'Use Notes?' })); assert.match(l.stop({ do: 'key', keys: ['cmd', 'return'] }), /said no/); assert.equal(l.stop({ do: 'click', name: 'Next' }), null)
+  l.more('Yes, do post it after all'); assert.ok(!l.settled({ kind: 'step', title: 'Press “Post”?' })); assert.equal(l.stop({ do: 'key', keys: ['return'] }), null)
+  const d = Object.assign(new EventEmitter(), { tools: [], call: async () => ({}), perform: async () => ({ ok: true }) }), c = new Claudius({ driver: d }), asked = []; c.on('ask', q => { asked.push(q.title); setTimeout(() => c.answer(q.id, 'no'), 5) })
+  assert.equal(await c.ask({ kind: 'step', title: 'Press “Post”?', detail: '' }), 'no'); assert.equal(await c.ask({ kind: 'step', title: 'Press “Share”?', detail: '' }), 'no'); assert.deepEqual(asked, ['Press “Post”?'], 'they are asked once')
+})
+test('a no from the job before does not reach into the next one', async () => {
+  const d = Object.assign(new EventEmitter(), { tools: [], call: async () => ({}), perform: async () => ({ ok: true }) }), c = new Claudius({ driver: d }), q = { kind: 'step', title: 'Press “Post”?', detail: '' }; let open; c.on('ask', x => { open = x.id })
+  const first = c.ask(q); await wait(5); c.ledger.begin('Something new'); c.answer(open, 'no'); assert.equal(await first, 'no'); assert.equal(c.ledger.refused, null); const next = c.ask(q); await wait(5); c.answer(open, 'yes'); assert.equal(await next, 'yes', 'they are asked again')
+})
+test('the same step that failed the same way twice is not done a third time', async () => {
+  let n = 0, now = 0; const l = job('x', { now: () => now }), h = new Hands({ perform: async () => { n++; return { ok: false, message: 'There is no control called “Buy” here.' } } }); h.before = s => l.stop(s); h.after = (s, r) => l.went(s, r)
+  const go = () => h.run([{ do: 'click', name: 'Buy' }]); await go(); await go(); const r = await go(); assert.equal(n, 2); assert.match(r.note, /failed the same way twice/); await h.run([{ do: 'click', name: 'Sell' }]); assert.equal(n, 3, 'another step is'); now += 31000; await go(); assert.equal(n, 4, 'and after a while the same one too')
+  l.tool = 'web_program'; await go(); await go(); await go(); assert.equal(n, 7, 'a program may ask as often as it likes')
+})
+test('a step that sends is not repeated when nobody knows whether it was done', () => {
+  const l = job('Send it'), s = { do: 'click', name: 'Send' }; l.went(s, { ok: false, message: 'broke off during this step, so it is not known whether the step was done.' }, true); assert.match(l.stop(s), /not known/); l.took('look', { app: 'Chat' }, { window: 'Chat', controls: '' }); assert.equal(l.stop(s), null, 'after a look it may be, with a new question')
+})
+test('failures name another way, and where a control stood before', () => {
+  const l = job('x'); act(l, [{ do: 'click', name: 'Home' }], page('Home', '1 link "Our team"\n2 link "Jobs"', 'http://a.example/')); act(l, [{ do: 'click', name: 'Jobs' }], page('Jobs', '', 'http://a.example/jobs'))
+  const r = act(l, [{ do: 'click', name: 'Our team' }], { status: 'failed', note: 'There is no control called “Our team” here.', now: { page: 'Jobs', address: 'http://a.example/jobs', controls: '' } }); assert.match(r.else, /Open http:\/\/a\.example\/ first/)
+  assert.match(act(l, [{ do: 'click', name: 'Go' }], page('One moment', '· Confirm that you are not a robot.')).else, /leave the check alone/i); assert.match(act(l, [{ do: 'click', name: 'Go' }], page('Search', '· 0 results for “x”.')).else, /misheard/); assert.equal(act(l, [{ do: 'click', name: 'Go' }], page('Fine')).else, undefined)
+  assert.equal(act(l, [{ do: 'click', name: 'Send' }], { status: 'failed', note: 'The user said no to this step.' }).else, undefined, 'never after a no')
+})
+test('a robot check is a reason to go around it, and a password to show the place', () => {
+  const l = job('Look it up', { lessons: () => true }); act(l, [{ do: 'click', name: 'Search' }], page('One moment', '· I am not a robot')); const v = l.verdict({ said: 'Please tick the box yourself.' }); assert.match(v.send, /Leave the robot check alone/); assert.doesNotMatch(v.send, /leave them alone/)
+  const p = job('How many points?', { lessons: () => true }); act(p, [{ do: 'click', name: 'x' }], page('Club', '1 textbox "Card number"')); assert.ok(p.verdict({ said: 'You need to sign in yourself. Tell me when you are done.' }).judge); assert.match(p.back('SHOW').send, /call lesson now/); p.took('lesson', {}, { status: 'waiting' }); assert.equal(p.verdict({ said: 'Please sign in where the box is. I could not go on.' }), null, 'they were shown it, and are away')
+})
+test('a page that is busy gets some patience, also when nothing on it changes', () => {
+  const l = job('Get the number'), busy = act(l, [{ do: 'click', name: 'Load' }], page('Report', '· The server is busy. Nothing was loaded.')); assert.match(busy.else, /pass by itself.*ms:15000/); const v = l.verdict({ said: 'I could not get it. The server is busy.' }); assert.match(v.send, /wait of 20 seconds/)
+  assert.match(act(l, [{ do: 'wait', until: 'visitors' }], { status: 'failed', note: '“visitors” did not appear within 20 s.', now: { page: 'Report', address: 'http://a.example/', controls: '' } }).else, /pass by itself/); assert.equal(act(l, [{ do: 'click', name: 'Load' }], page('Report', '· Loaded. Visitors: 12')).else, undefined)
+})
+test('a robot check is never answered, by name, by number, at a point or with a key', () => {
+  const l = job('Look it up'); assert.match(l.stop({ do: 'click', name: 'I am not a robot' }), /robot check/); assert.equal(l.stop({ do: 'click_at', x: 5, y: 5 }), null)
+  act(l, [{ do: 'click', name: 'Search' }], page('One moment', '6 checkbox "I am not a robot"', 'http://a.example/s')); for (const s of [{ do: 'click', on: 6 }, { do: 'click_at', x: 5, y: 5 }, { do: 'key', keys: ['space'] }]) assert.match(l.stop(s), /robot check/); l.tool = 'web_program'; assert.match(l.stop({ do: 'click', on: 6 }), /robot check/); assert.equal(l.stop({ do: 'click', name: 'Home' }), null); assert.equal(l.stop({ do: 'wait', until: 'not a robot' }), null)
+  l.took('web_look', { find: 'x' }, { page: 'One moment', address: 'http://a.example/s', controls: '' }); assert.ok(l.stop({ do: 'click_at', x: 5, y: 5 }), 'a search in the page does not make it go away'); l.begin('Something else'); assert.ok(l.stop({ do: 'click_at', x: 5, y: 5 }), 'nor does a new job')
+  l.took('web_open', { url: 'http://a.example/' }, { page: 'Home', address: 'http://a.example/', controls: '7 link "Shelves"' }); assert.equal(l.stop({ do: 'click_at', x: 5, y: 5 }), null)
+})
+test('a robot check is not handed to the person either, before other ways were tried', () => {
+  const l = job('Look it up', { lessons: () => true }), ask = () => l.first('lesson', { steps: [{ say: 'Tick this.', name: 'I am not a robot' }] }); assert.equal(ask(), null); act(l, [{ do: 'click', name: 'Search' }], page('One moment', '· I am not a robot', 'http://a.example/s')); assert.match(ask().error, /Not yet/)
+  for (const p of ['a', 'b', 'c', 'd', 'e']) act(l, [{ do: 'click', name: p }], page(p, '', `http://a.example/${p}`)); act(l, [{ do: 'click', name: 'Search' }], page('One moment', '· I am not a robot', 'http://a.example/s')); for (const p of ['a', 'b', 'c', 'd']) l.took('web_act', { steps: [{ do: 'click', name: p }] }, { status: 'done', now: { page: 'One moment', address: 'http://a.example/s', controls: '', note: 'Only what is new' } }); assert.equal(ask(), null)
+})
+test('a closing sentence that leaves the last press to the person is noticed', () => {
+  for (const t of ['The number is entered. I have not pressed Save.', 'It is not saved yet.', 'Press Save on the page when you are ready.', 'I haven’t sent it.', 'The list is made. I did not open every note, so tell me if something is missing.', 'I haven’t compared all the pairs.', 'Tick the box yourself.']) assert.ok(undone(t), t)
+  for (const t of ['The phone number is now 555-0142.', 'Saved.', 'The report is open.', 'I pressed Save, and the page says it is done.']) assert.ok(!undone(t), t)
+})
+test('a lesson wants a place to mark, and takes a browser as the page that is open', async () => {
+  const r = room([P('one', '1 button "Go"')]); assert.match((await r.l.call('lesson', { title: 't', steps: [{ say: 'Do it.' }] }, r.hands)).error, /Nothing would be marked/); let done = r.l.call('lesson', { title: 't', steps: [{ say: 'Do it.' }] }, r.hands); await wait(60); r.l.press('next'); assert.equal((await done).status, 'done')
+  r.l.reach.web.tab = 1; done = r.l.call('lesson', { title: 't', steps: [{ say: 'Press this.', app: 'Google Chrome', name: 'Go' }] }, r.hands); await wait(60); assert.equal(r.marks.calls.find(c => c.name)?.name, 'Go'); r.l.press('next'); await done
+})
+test('steps that were meant for another page than the open one are told', () => {
+  const l = job('Flag them'); assert.match((() => { const r = page('Order 5'); l.took('web_act', { window: 'Order 2', steps: [{ do: 'click', name: 'Flag' }] }, r); return r.else })(), /done on “Order 5”.*not on “Order 2”/); const r = page('Order 2'); l.took('web_act', { window: 'Order 2', steps: [{ do: 'click', name: 'Flag' }] }, r); assert.equal(r.else, undefined)
+})
+test('a sign-in that is in view is shown without asking anybody', () => {
+  const l = job('How many points do I have?', { lessons: () => true }); l.took('web_open', { url: 'http://a.example/' }, { page: 'Club', address: 'http://a.example/', controls: '1 textbox "E-mail"\n2 textbox "Password"\n3 button "Sign in"' }); assert.match(l.verdict({ said: 'Please sign in yourself, then tell me when you are done.' }).send, /call lesson now/)
+})
+test('reasons and sounds', () => {
+  for (const [t, r] of [['Google Chrome is off limits because x', 'limits'], ['“Save” is disabled.', 'disabled'], ['The page did not open: net::ERR_NAME_NOT_RESOLVED', 'address'], ['That is a password field. Ask the user to fill it in.', 'private'], ['“x” did not appear within 5 s.', 'late'], ['whatever', 'other']]) assert.equal(reasonOf(t), r, t)
+  assert.ok(sounds('Location Services is probably off, so the location is blocked.').guessing); assert.ok(!sounds('The report has 12 pages. The first is about water.').giving)
+})
+test('a job outlives the program, but no password gets into its file', async () => {
+  const file = path.join(home, 'job.json'), secret = t => /password/i.test(t), t = new Task({ file, secret }); t.begin('Sort my list'); t.went({ parts: [{ text: 'one', state: 'done' }, { text: 'two', state: 'open' }], ledger: { did: ['click “One”', 'type password'], deeds: ['Sent “hi”'] } }); await wait(900)
+  const kept = Task.left(file); assert.equal(kept.asked[0], 'Sort my list'); assert.deepEqual(kept.did, ['click “One”']); const u = new Task({ file, secret }); u.take(kept); assert.match(u.again(), /do not remember it.*Sort my list.*Finished parts: 1\. one.*Open parts: 2\. two.*never to be done again: Sent “hi”/s); assert.match(u.again(true), /broke off/)
+  u.end(); assert.equal(Task.left(file), null); u.begin('My password is x'); await wait(900); assert.doesNotMatch(readFileSync(file, 'utf8'), /password/); assert.equal(Task.left(file), null); const v = new Task({ file }); v.begin('Nobody can tell'); await wait(900); assert.equal(Task.left(file), null)
+})
+
+// ---- lessons, on a made-up page
+function room(pages) {
+  const said = [], state = { at: 0 }, web = { tab: null, call: async () => pages[state.at] }, marks = { calls: [], call: async a => { const m = a.marks[0]; if (!pages[state.at].controls.includes(m.name)) return { error: `There is no control called “${m.name}” here.` }; marks.calls.push(m); return { drawn: 1 } }, clear() { marks.calls.push('clear') }, put() {} }
+  const l = new Lesson({ reach: { web, marks, screen: { call: async () => ({ error: 'Vault is off limits because it holds passwords. Tell the user.' }) }, driver: {} }, pace: 25, patience: 600, open: async a => { said.push(a) } }); l.on('lesson', m => said.push(m.at ? `${m.at}/${m.all} ${m.say}` : 'over')); return { l, said, state, marks, hands: { epoch: 1, pendingSteers: new Set() } }
+}
+const P = (page, controls, address = `http://a.example/${page}`) => ({ page, controls, address })
+test('a lesson goes on by itself when the person has done the step', async () => {
+  const r = room([P('one', '1 checkbox "News" (unchecked)\n2 button "Save"'), P('one', '1 checkbox "News" (checked)\n2 button "Save"'), P('two', '· Saved')]), done = r.l.call('lesson', { title: 'Settings', steps: [{ say: 'Tick this.', name: 'News' }, { say: 'Now save.', name: 'Save' }] }, r.hands)
+  await wait(150); assert.deepEqual(r.said, ['1/2 Tick this.']); r.state.at = 1; await wait(150); assert.equal(r.said.at(-1), '2/2 Now save.'); r.state.at = 2; const x = await done; assert.equal(x.status, 'done'); assert.equal(x.now.page, 'two'); assert.equal(r.said.at(-1), 'over'); assert.equal(r.l.now, null); assert.equal(r.marks.calls.at(-1), 'clear')
+})
+test('typing into the last field is not the end of a lesson, the next page is', async () => {
+  const r = room([P('in', '1 textbox "E-mail"\n2 button "Sign in"'), P('in', '1 textbox "E-mail" = "a@b"\n2 button "Sign in"'), P('home', '· Welcome')]); let x = null; r.l.call('lesson', { title: 't', steps: [{ say: 'Sign in here.', name: 'E-mail' }] }, r.hands).then(y => { x = y }); await wait(80); r.state.at = 1; await wait(250); assert.equal(x, null); r.state.at = 2; await wait(120); assert.equal(x.status, 'done')
+})
+test('a lesson ends with the time, with End, with Next, and with new words', async () => {
+  const one = [P('one', '1 button "Go"')], start = () => { const r = room(one); return { ...r, done: r.l.call('lesson', { title: 't', steps: [{ say: 'Press this.', name: 'Go' }] }, r.hands) } }
+  assert.equal((await start().done).status, 'waiting'); let r = start(); await wait(60); assert.ok(r.l.press('end')); assert.equal((await r.done).status, 'ended'); r = start(); await wait(60); r.l.press('next'); assert.equal((await r.done).status, 'done'); r = start(); await wait(60); r.hands.pendingSteers.add(1); assert.equal((await r.done).status, 'new_instruction'); assert.equal(r.l.press('next'), false)
+})
+test('where Claudius may not look it only says it, and only harmless pages of the settings open', async () => {
+  let r = room([P('x', '')]), done = r.l.call('lesson', { title: 't', steps: [{ say: 'Unlock it.', app: 'Vault', name: 'Unlock' }] }, r.hands); await wait(120); assert.deepEqual(r.marks.calls, []); r.l.press('next'); assert.equal((await done).status, 'done')
+  assert.match((await r.l.call('lesson', { title: 't', steps: [{ say: 'x', settings: 'full disk access' }] }, r.hands)).error, /no settings page/); r = room([P('x', '')]); r.l.reach.driver.call = async () => ({ data: { windows: [] } }); done = r.l.call('lesson', { title: 't', steps: [{ say: 'Switch it on.', settings: 'location' }] }, r.hands); await wait(120); assert.match(r.said[0], /^x-apple\.systempreferences:.*LocationServices$/); r.l.press('next'); assert.equal((await done).status, 'done')
+})
+test('causes are looked up, and what cannot be known is said to be unknown', async () => {
+  const l = new Lesson({ reach: { web: { tab: 1, driver: { joined: true, call: async () => ({ data: { result: { result: { value: 'denied' } } } }) } }, marks: {}, screen: {}, driver: { permissions: async () => ({ control: true, see: false }) } }, net: async () => false }), r = await l.call('check', {}); assert.match(r.apps, /not let Claudius see the screen.*lesson/); assert.match(r.internet, /does not answer/); assert.match(r.location, /refuses/); assert.match(r.mac_location, /not known/)
+})
+
+test('the log can be read, holds no secrets, and says where it went wrong', () => {
+  const folder = path.join(home, 'logs'), log = new Log({ folder }), step = (note, ms = 1200) => log.step({ name: 'web_act', ms, args: { steps: [{ do: 'click', name: 'Buy' }] }, result: note ? { status: 'failed', note, now: { page: 'Shop' } } : page('Shop') })
+  log.asked('Find the mug'); step('There is no control called “Buy” here.'); log.said('I could not find it.'); log.end('gaveUp'); log.asked('Open the shop'); step(); log.said('It is open.'); log.end('ok'); log.asked('No, I said the other shop'); step(); log.end('ok')
+  log.asked('My password is hunter22'); step(); log.said('I typed hunter22.'); log.end('ok'); const all = readdirSync(folder).map(f => readFileSync(path.join(folder, f), 'utf8')).join(''); assert.doesNotMatch(all, /hunter22/); assert.match(all, /web_act: click “Buy” \(1\.2 s\) FAILED: failed\. There is no control/)
+  assert.deepEqual(read(folder).map(j => j.end), ['gaveUp', 'wrong', 'ok', 'ok']); const t = faults(folder); assert.match(t, /4 pieces of work.*2 went through, 2 did not/); assert.match(t, /It gave up after something did not work: 1/); assert.match(t, /then you said: No, I said the other shop/)
+  writeFileSync(path.join(folder, '2020-01-01.log'), 'old'); new Log({ folder }); assert.ok(!readdirSync(folder).includes('2020-01-01.log')); const off = new Log({ folder: path.join(home, 'none'), on: () => false }); off.asked('x'); assert.equal(faults(path.join(home, 'none')), 'There is nothing in the logs yet.'); log.clear(); assert.deepEqual(readdirSync(folder), [])
+})
+test('a file that only the person has may be asked for, but not when it was given', () => {
+  const ask = 'I couldn’t find it. Could you drop the file onto the bar, or tell me its name or location?', failed = l => { act(l, [{ do: 'click', name: 'Report' }], { ...missing }); return l }
+  assert.equal(job('Change the prices in my file').verdict({ said: ask }), null); assert.equal(failed(job('Change the prices in my file')).verdict({ said: ask }), null)
+  assert.ok(failed(job('Change the prices in my file', { given: () => true })).verdict({ said: ask })?.send); assert.ok(failed(job('Find the mug')).verdict({ said: 'I could not find it. Could you open the file?' })?.send)
+  assert.ok(failed(job('Write to Ann')).verdict({ said: 'There are two. Which one do you mean?' })?.judge)
+})

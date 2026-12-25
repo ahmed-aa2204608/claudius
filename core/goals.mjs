@@ -13,11 +13,13 @@ export class Goals extends EventEmitter {
   async call(name, { list, done = [], stuck = [] }) {
     if (list) this.parts = this.#anew(list.map(text => String(text).slice(0, 200)))
     const wrong = [...done, ...stuck.map(s => s.part)].find(n => !this.parts[n - 1]); if (wrong !== undefined) return { error: `There is no part ${wrong}.` }
-    for (const n of done) this.parts[n - 1].state = 'done'
-    for (const s of stuck) { if (String(s.tried ?? '').trim().length < 12) return { error: 'Say what you tried.' }; this.parts[s.part - 1].state = 'stuck' }
+    // What the person crossed out stays crossed out, whatever Claude says of it.
+    const out = new Set([...done, ...stuck.map(s => s.part)].filter(n => this.parts[n - 1].state === 'skipped'))
+    for (const n of done) if (!out.has(n)) this.parts[n - 1].state = 'done'
+    for (const s of stuck) { if (String(s.tried ?? '').trim().length < 12) return { error: 'Say what you tried.' }; if (!out.has(s.part)) this.parts[s.part - 1].state = 'stuck' }
     if (done.length || stuck.length) this.#sent = 0
     this.emit('change', this.view); const open = this.#open()
-    return { open: open.length ? open : 'none' }
+    return { open: open.length ? open : 'none', ...(out.size && { crossedOut: `The user crossed out part ${[...out].join(' and ')}, so it does not count as done. If you did it before you knew that, tell them.` }) }
   }
   get open() { return this.#open().length + this.#loose.size }
   get count() { const all = this.parts.filter(p => p.state !== 'skipped'); return { done: all.filter(p => p.state !== 'open').length, all: all.length } }

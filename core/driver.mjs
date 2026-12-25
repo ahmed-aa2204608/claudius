@@ -1,6 +1,7 @@
 // Starts the bundled cua-driver privately and talks to it over MCP.
 // Usage statistics and update checks are off every time it starts.
 import { execFile, spawn, spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -11,6 +12,11 @@ const run = promisify(execFile)
 const QUIET = { DO_NOT_TRACK: '1', CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', CUA_TELEMETRY: '0', CUA_DRIVER_RS_UPDATE_CHECK: 'false', CUA_DRIVER_DISABLE_RUN_SCRIPT: '1' }
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'driver', 'CuaDriver.app')
 const wait = ms => new Promise(r => setTimeout(r, ms))
+const running = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+const ended = c => !c || c.exitCode !== null || c.signalCode !== null        // one that was killed has a signal and no exit code
+const words = r => (r.result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n')
+const snapshot = token => String(token).replace(/:[^:]*$/, '')        // the reading of a window that a control's number comes from
+const REFUSED = /permissions?[_ ](?:pending|missing|required|denied)|(?:accessibility|screen recording)[^.]{0,40}(?:not (?:been )?(?:granted|allowed|trusted)|required|denied|missing)/i
 
 // If Claudius was cut off suddenly, its screen helper can be left running.
 // Closes only helpers whose own Claudius is gone, found by their private folder.
@@ -31,64 +37,95 @@ export function sweep() {
   return closed
 }
 
-export class ScreenDriver {
+// These only look. If the helper dies in the middle of one, it can simply be asked again. Nothing else ever is.
+const LOOKS = new Set(['list_apps', 'list_windows', 'get_window_state', 'get_desktop_state', 'get_screen_size', 'get_cursor_position', 'check_permissions'])
+// What the go-between says when the helper behind it is gone.
+const GONE = /reconnecting to daemon|no cua driver daemon|daemon (?:is not running|endpoint exists but|closed|disconnected|connection ended|lost|control)|waiting for daemon response/i
+const BROKE = 'The part of Claudius that works the screen broke off during this step, so it is not known whether the step was done.', AGAIN = 'It runs again now. Look first, and repeat the step only if it was not done.'
+const DOWN = 'The part of Claudius that works the screen does not start, so nothing in apps can be seen or pressed now. Do not try to repair it. Tell the user in one sentence to close Claudius and start it again if it does not come back within a minute.'
+
+// Events: 'revived' when the helper was gone and runs again, 'down' when it could not be started, 'refused' when macOS may not allow it any more.
+export class ScreenDriver extends EventEmitter {
   #next = 1
   #waiting = new Map()
+  #renewing = null; #falls = []; #known = new Set()
+  round = 0            // goes up each time the helper is started anew
+  limits = { look: 25000, act: 60000 }        // milliseconds without an answer, not counting the time that typing and dragging take by themselves
 
   async start() {
     if (process.platform !== 'darwin') throw new Error('Real screen control is only set up for macOS so far. Start with --practice instead.')
-    if (!existsSync(APP)) throw new Error('The screen driver is missing from the driver folder.')
-    await run('codesign', ['--verify', '--deep', '--strict', '-R=anchor apple generic and certificate leaf[subject.OU] = "YCK386LBJ7"', APP])
+    await this.verify()
     sweep()
     this.dir = mkdtempSync('/tmp/claudius-')          // short path: sockets have a length limit
     writeFileSync(path.join(this.dir, 'owner'), String(process.pid))
     await this.#connect()
   }
 
+  // The three places that touch the driver app itself. Tests put a stand-in there.
+  async verify() {
+    if (!existsSync(APP)) throw new Error('The screen driver is missing from the driver folder.')
+    await run('codesign', ['--verify', '--deep', '--strict', '-R=anchor apple generic and certificate leaf[subject.OU] = "YCK386LBJ7"', APP])
+  }
   // Opening the app itself lets macOS tie the permissions to its signature.
-  #open(name, ...extra) {
+  open(name, ...extra) {
     const env = Object.entries(QUIET).flatMap(([k, v]) => ['--env', `${k}=${v}`])
     return run('open', ['-n', '-g', '-a', APP, ...env, '--args', 'serve', '--socket', path.join(this.dir, `${name}.sock`),
       '--pid-file', path.join(this.dir, `${name}.pid`), '--no-automation-prompts', ...extra])
   }
+  between(socket) { return spawn(path.join(APP, 'Contents/MacOS/cua-driver'), ['mcp', '--socket', socket], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...QUIET } }) }
 
-  // Ends only a copy started above: matched by this run's private folder.
+  // Ends only a copy started above: matched by this run's private folder. One that hangs does not hear a polite request.
   async #end(name) {
-    const { stdout } = await run('pgrep', ['-f', path.join(this.dir, `${name}.sock`)]).catch(() => ({ stdout: '' }))
-    for (const pid of stdout.split('\n').map(Number).filter(p => p > 1 && p !== process.pid)) try { process.kill(pid) } catch {}
+    const find = async () => (await run('pgrep', ['-f', path.join(this.dir, `${name}.sock`)]).catch(() => ({ stdout: '' }))).stdout.split('\n').map(Number).filter(p => p > 1 && p !== process.pid), all = await find()
+    for (const pid of all) try { process.kill(pid) } catch {}
+    for (let i = 0, left = all; left.length && i < 8; i++) { await wait(50); left = left.filter(running); if (i === 7) for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch {} }
     for (const end of ['sock', 'sock.lock', 'pid']) rmSync(path.join(this.dir, `${name}.${end}`), { force: true })
   }
 
   // The driver refuses to raise the macOS prompts when another program asks.
   // It does raise them itself when it starts, so a second copy is opened for that.
-  async askMac() { await this.#end('ask'); await this.#open('ask', '--no-overlay') }
+  async askMac() { await this.#end('ask'); await this.open('ask', '--no-overlay') }
   doneAsking() { return this.#end('ask') }
 
   // macOS gives new permissions only to a freshly started copy.
-  async restart() { const old = this.child; this.child = null; old?.stdin.end(); for (const w of this.#waiting.values()) w({ error: { message: 'The screen driver was restarted.' } }); this.#waiting.clear(); await this.#end('d'); await wait(200); await this.#connect() }
+  restart() { return this.#renew() }
+  #renew() {
+    return this.#renewing ??= (async () => {
+      const old = this.child; this.child = null; old?.stdin.end(); this.#drop('The screen driver was restarted.')
+      await this.#end('d'); await wait(100); if (this.closed) throw new Error('Claudius is closing.'); this.round++; this.#known.clear(); await this.#connect(); if (this.closed) this.close()
+    })().finally(() => { this.#renewing = null })
+  }
+  // Is it there? If not, it is started once more. A helper that falls again and again is left alone for a while.
+  get alive() { return !ended(this.child) && !this.child.killed && (!this.servant || running(this.servant)) }
+  async #up() {
+    if (this.closed) return false
+    if (!this.#renewing) { const now = Date.now(); this.#falls = this.#falls.filter(t => now - t < 60000); if (this.#falls.length >= 5) return false; this.#falls.push(now) }
+    try { await this.#renew(); this.emit('revived'); return true } catch (e) { if (!this.closed) this.emit('down', e.message); return false }
+  }
+  #drop(message, child) { for (const [id, w] of this.#waiting) if (!child || w.child === child) { this.#waiting.delete(id); w.done({ gone: true, error: { message } }) } }
 
   async #connect() {
     const socket = path.join(this.dir, 'd.sock')
-    await this.#open('d', '--no-permissions-gate')
+    await this.open('d', '--no-permissions-gate')
     for (let i = 0; !existsSync(socket); i++) { if (i > 80) throw new Error('The screen driver did not start.'); await wait(100) }
-    this.child = spawn(path.join(APP, 'Contents/MacOS/cua-driver'), ['mcp', '--socket', socket], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...QUIET } })
-    const child = this.child
-    child.on('exit', () => { if (this.child && this.child !== child) return; for (const w of this.#waiting.values()) w({ error: { message: 'The screen driver stopped.' } }); this.#waiting.clear() })
-    this.child.stdin.on('error', () => {})
-    readline.createInterface({ input: this.child.stdout }).on('line', l => {
+    const child = this.child = this.between(socket)
+    child.on('error', () => this.#drop('The screen driver stopped.', child)); child.on('exit', () => this.#drop('The screen driver stopped.', child))
+    child.stdin.on('error', () => {})
+    readline.createInterface({ input: child.stdout }).on('line', l => {
       let m; try { m = JSON.parse(l) } catch { return }
-      this.#waiting.get(m.id)?.(m); this.#waiting.delete(m.id)
+      const w = this.#waiting.get(m.id); if (w) { this.#waiting.delete(m.id); w.done(m) }
     })
-    await this.#ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claudius', version: '0.2.0' } })
-    this.child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+    const r = await this.#ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claudius', version: '0.2.0' } }, 15000); if (r.gone) throw new Error('The screen driver did not answer.')
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+    try { this.servant = Number(readFileSync(path.join(this.dir, 'd.pid'), 'utf8')) || null } catch { this.servant = null }
   }
 
-  #ask(method, params) {
+  #ask(method, params, limit) {
     return new Promise(resolve => {
-      if (!this.child || this.child.exitCode !== null) return resolve({ error: { message: 'The screen driver is not running.' } })
-      const id = this.#next++
-      this.#waiting.set(id, resolve)
-      this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      const child = this.child; if (ended(child)) return resolve({ gone: true, error: { message: 'The screen driver is not running.' } })
+      const id = this.#next++, late = setTimeout(() => { if (this.#waiting.delete(id)) resolve({ gone: true, late: true, error: { message: 'The screen driver did not answer.' } }) }, limit)
+      this.#waiting.set(id, { child, done: r => { clearTimeout(late); resolve(r) } })
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
     })
   }
 
@@ -96,11 +133,27 @@ export class ScreenDriver {
   #tail = Promise.resolve()
   call(name, args = {}) { const job = this.#tail.then(() => this.#send(name, args)); this.#tail = job.catch(() => {}); return job }
   async #send(name, args) {
-    const r = await this.#ask('tools/call', { name, arguments: args })
-    if (r.error) return { ok: false, text: r.error.message, data: {} }
-    const content = r.result.content ?? []
-    return { ok: !r.result.isError, data: r.result.structuredContent ?? {},
-      text: content.filter(c => c.type === 'text').map(c => c.text).join('\n'), image: content.find(c => c.type === 'image') }
+    const no = (text, more) => ({ ok: false, text, data: {}, ...more }), list = name === 'run_steps', bad = args === null || typeof args !== 'object' || Array.isArray(args) || list && !(Array.isArray(args.steps) && args.steps.every(s => s && typeof s === 'object'))
+    if (bad) return no(`Nothing was sent: ${list ? 'steps must be a list of steps' : 'what was given does not have the right form'}.`)
+    const steps = [args, ...(list ? args.steps : []).map(s => s.args ?? {})]        // elsewhere steps is a number, as the points of a drag
+    if (this.#renewing) await this.#renewing.catch(() => {})
+    if (!this.alive && !await this.#up()) return no(DOWN)
+    // The numbers of the controls belong to the helper that gave them out. A new one could mean something else by the same number.
+    if (this.round) for (const t of steps.map(s => s.element_token).filter(Boolean)) if (!this.#known.has(snapshot(t))) return no('This is stale: the window has to be read again first, so nothing was sent.')
+    const looks = LOOKS.has(name), limit = looks ? this.limits.look : this.limits.act + steps.reduce((n, s) => n + (Number(s.duration_ms) || 0) + String(s.text ?? s.value ?? '').length * 60, 0)
+    const ask = async () => { const r = await this.#ask('tools/call', { name, arguments: args }, limit), said = r.error?.message ?? (r.result?.isError ? words(r) : ''); return r.gone || GONE.test(said.slice(0, 200)) ? null : r }
+    const round = this.round; let r = await ask()
+    if (!r) {        // it broke off
+      if (this.#renewing) await this.#renewing.catch(() => {})
+      const up = this.round !== round && this.alive || await this.#up()
+      if (!looks) return no(up ? `${BROKE} ${AGAIN}` : `${BROKE} ${DOWN}`, { unknown: true })        // unknown: it may have been done, so no other way may be tried
+      if (!up || !(r = await ask())) return no(up ? 'The screen could not be read, twice in a row. The app may be busy, or macOS may be asking the user something. Tell them, and look again in a moment.' : DOWN)
+    }
+    if (r.error) return no(r.error.message)
+    const content = r.result.content ?? [], data = r.result.structuredContent ?? {}, text = words(r)
+    if (this.round) for (const e of data.elements ?? []) if (e.element_token) this.#known.add(snapshot(e.element_token)); if (this.#known.size > 5000) this.#known = new Set([...this.#known].slice(-2500))
+    if (r.result.isError && REFUSED.test(text)) this.emit('refused')
+    return { ok: !r.result.isError, data, text, image: content.find(c => c.type === 'image') }
   }
 
   async permissions() {
@@ -117,11 +170,13 @@ export class ScreenDriver {
   }
 
   close() {
-    this.child?.stdin.end()
+    this.closed = true; this.child?.stdin.end(); this.#drop('Claudius is closing.')
     if (!this.dir) return
-    // Matched by this run's private folder, so only the ones started above.
-    const { stdout = '' } = spawnSync('pgrep', ['-f', this.dir], { encoding: 'utf8' })
-    for (const pid of stdout.split('\n').map(Number).filter(p => p > 1 && p !== process.pid)) try { process.kill(pid) } catch {}
+    // Matched by this run's private folder, so only the ones started above. One that hangs is ended for certain.
+    const all = () => (spawnSync('pgrep', ['-f', this.dir], { encoding: 'utf8' }).stdout ?? '').split('\n').map(Number).filter(p => p > 1 && p !== process.pid)
+    let left = all(); for (const pid of left) try { process.kill(pid) } catch {}
+    for (let i = 0; i < 12 && (left = left.filter(running)).length; i++) spawnSync('sleep', ['0.04'])
+    for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch {}
     rmSync(this.dir, { recursive: true, force: true })
   }
 }

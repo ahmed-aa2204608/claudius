@@ -1,6 +1,6 @@
 // Notices when the person starts using the app Claudius is working in.
-// Clicks, keys and scrolling count. Just moving the pointer does not, because
-// Claudius never uses the real pointer.
+// Clicks, keys and scrolling count. Just moving the pointer does not. For apps that
+// take nothing else, Claudius uses the real pointer itself; start.mjs leaves that out.
 // Reads only how long ago the mouse or keyboard was used and which app is in
 // front. It never sees what is typed.
 import { spawn } from 'node:child_process'

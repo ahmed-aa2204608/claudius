@@ -14,6 +14,10 @@ test('the user crosses out, puts back and adds steps', async () => {
   await g.call('parts', { list: ['One', 'three', 'five'] }); assert.deepEqual(g.view.list.map(p => [p.text, p.state]), [['One', 'skipped'], ['three', 'open'], ['five', 'open'], ['four now', 'open']])
   await g.call('parts', { done: [2, 3, 4] }); assert.equal(g.unfinished(), null); assert.equal(g.change({ skip: 2 }), null); assert.equal(g.change({}), null); assert.equal(g.change({ skip: 'x' }), null)
 })
+test('what the person crossed out stays crossed out, also when Claude calls it done or stuck', async () => {
+  const g = new Goals(); await g.call('parts', { list: ['one', 'two', 'three'] }); g.change({ skip: 2 }); const r = await g.call('parts', { done: [1, 2] }); assert.match(r.crossedOut, /crossed out part 2/); assert.deepEqual(g.view.list.map(p => p.state), ['done', 'skipped', 'open']); assert.deepEqual(g.count, { done: 1, all: 2 })
+  assert.match((await g.call('parts', { stuck: [{ part: 2, tried: 'Search and the menu both gave errors.' }] })).crossedOut, /part 2/); assert.equal(g.view.list[1].state, 'skipped'); g.change({ back: 2 }); assert.equal((await g.call('parts', { done: [2] })).crossedOut, undefined); assert.equal(g.view.list[1].state, 'done')
+})
 test('open parts send Claude back, finished ones do not', async () => {
   const g = new Goals(); assert.equal(g.unfinished(), null)
   assert.deepEqual((await g.call('parts', { list: ['one', 'two', 'three'] })).open.length, 3); await g.call('parts', { done: [1] })
@@ -36,13 +40,17 @@ test('a few spoken words act at once, longer sentences go to Claude', () => {
   for (const t of ['Stop.', 'stop it please', 'Okay, stop now', 'Claudius, stop.', 'um stop']) assert.equal(order(t), 'stop', t)
   for (const t of ['Wait.', 'Hold on a second']) assert.equal(order(t), 'pause', t)
   for (const t of ['Continue', 'keep going']) assert.equal(order(t), 'resume', t)
+  for (const t of ['توقف', 'توقّف.', 'قف', 'أوقف المهمة', 'لا، توقف', 'كلاوديوس، توقف', 'توقف، توقف']) assert.equal(order(t), 'stop', t); for (const t of ['انتظر', 'لا، انتظر', 'انتظر لحظة', 'توقف مؤقتًا']) assert.equal(order(t), 'pause', t); for (const t of ['تابع', 'أكمل العمل']) assert.equal(order(t), 'resume', t)
+  for (const t of ['لا تتوقف', 'لا توقف', 'توقف عن الكتابة', 'لا', 'انتظر حتى الغد', 'تابع القراءة ثم أرسلها', 'أوقف التنزيل']) assert.equal(order(t), null, t)
   for (const t of ['stop the download', 'Wait, open the other one', 'go on to the next page', 'do not stop until it is done']) assert.equal(order(t), null, t)
 })
 test('“no, wait” holds the work, ordinary words do not', () => {
   for (const t of ['No, wait', "Don't open that", 'Stop', 'Actually, use the red one', 'Not that one']) assert.ok(urgent(t), t)
+  for (const t of ['لا، ليس هذا', 'انتظر', 'توقف عن الكتابة']) assert.ok(urgent(t), t); for (const t of ['لاحظ هذا', 'افتح البريد', 'قفل الباب']) assert.ok(!urgent(t), t)
   for (const t of ['Now open mail', 'note this down', 'Nothing else', 'open the no entry sign', '']) assert.ok(!urgent(t), t)
 })
 test('its name is heard at the start only', () => {
+  assert.equal(named('كلاوديوس، افتح البريد'), 'افتح البريد'); assert.equal(named('يا كلوديوس توقف'), 'توقف'); assert.equal(named('افتح كلاوديوس'), null)
   assert.equal(named('Claudius, stop'), 'stop'); assert.equal(named('Hey Claudius open mail'), 'open mail'); assert.equal(named('Hey quick hand open mail'), null); assert.equal(named('open Claudius'), null)
 })
 test('the pointer waits until it has arrived, and does nothing when switched off', async () => {

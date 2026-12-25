@@ -17,9 +17,21 @@ function command() {
   return ['/usr/bin/sandbox-exec', ['-p', `(version 1)(allow default)(deny network*)(deny file-write*)(deny process-fork)(deny process-exec*)(allow process-exec* (literal ${q(node)}))(deny file-read* (subpath ${q(home)}))(allow file-read* (subpath ${q(path.dirname(path.dirname(node)))}) (literal ${q(room)}))(allow file-read-metadata ${up(room)} ${up(node)})(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))`, node, ...args]]
 }
 
-// api: what the program may ask for, by name. ready: waits while paused; false once the work must end.
-export async function runProgram({ code, memory = {}, data = {}, seconds = 120, api, ready, say = () => {} }) {
+// api: what the program may ask for, by name. moved: has anything on the page changed since this was last asked? ready: waits while paused; false once the work must end.
+export async function runProgram({ code, memory = {}, data = {}, seconds = 120, api, ready, moved = async () => false, say = () => {} }) {
   const [file, args] = command(), child = spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env: {}, cwd: '/' }), t0 = Date.now()
+  // The same press again and again while all that the program looks at stays as it is: its plan may be wrong, and it would never
+  // notice. But perhaps it only looks for an error. So then the page itself is compared, twice.
+  const stuck = { step: '', same: 0, looks: new Map(), since: Date.now(), asked: false }, PRESS = ['key', 'click', 'type', 'drag', 'path', 'scroll', 'hover']
+  const idle = async (call, args, result) => {
+    const a = JSON.stringify([call, args])
+    if (PRESS.includes(call)) { if (a !== stuck.step) Object.assign(stuck, { step: a, same: 0, since: Date.now(), asked: false }); stuck.same++; return false }
+    if (call !== 'read' && call !== 'cells') return false
+    const now = JSON.stringify(result); if (stuck.looks.get(a) !== now) { if (stuck.looks.size > 40) stuck.looks.clear(); stuck.looks.set(a, now); stuck.same = 0; stuck.since = Date.now(); stuck.asked = false }
+    if (!stuck.asked) { if (stuck.same >= 4) { stuck.asked = true; stuck.since = Date.now(); stuck.same = 0; await moved() } return false }
+    if (stuck.same < 12 || Date.now() - stuck.since < 5000) return false
+    if (await moved()) { stuck.same = 0; stuck.since = Date.now(); return false } return true
+  }
   let steps = 0, bad = 0, over = false, errors = '', lasting = memory
   child.stdin.on('error', () => {}); child.stderr.on('data', d => { errors = (errors + d).slice(-600) })
   const send = m => { if (!over) child.stdin.write(JSON.stringify(m) + '\n') }
@@ -37,7 +49,7 @@ export async function runProgram({ code, memory = {}, data = {}, seconds = 120, 
       if ('failed' in m) { const row = /program:(\d+)/.exec(m.at)?.[1]; return end({ status: 'failed', error: `${m.failed}${row ? ` (line ${row})` : ''}` }) }
       if (!Object.hasOwn(api, m.call)) return send({ id: m.id, error: `There is no ${m.call}.` })
       if (!await ready()) return end({ status: 'cut' })
-      try { const result = await api[m.call](...(Array.isArray(m.args) ? m.args : [])); bad = 0; if (['key', 'click', 'type'].includes(m.call)) steps++; send({ id: m.id, result: result ?? null }) }
+      try { const result = await api[m.call](...(Array.isArray(m.args) ? m.args : [])); bad = 0; if (PRESS.includes(m.call)) steps++; if (await idle(m.call, m.args, result)) return end({ status: 'failed', error: `The same step, ${m.call === 'read' || m.call === 'cells' ? stuck.step.slice(1, 80).replace(/\]$/, '') : m.call}, was done ${stuck.same} times in a row, and nothing on the page changed. Look at a picture: that step may do nothing here, or the program reads the page in a wrong way.` }); send({ id: m.id, result: result ?? null }) }
       catch (e) { if (++bad >= 25) return end({ status: 'failed', error: `It kept failing: ${e.message}` }); send({ id: m.id, error: e.message }) }
     })
     send({ code: String(code), memory, data })

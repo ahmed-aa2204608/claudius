@@ -11,13 +11,16 @@ const content = s => { const all = String(s).toLowerCase().replace(/['’]/g, ''
 
 export const PLAIN = { text: '#f4f7f5', back: '#0d1512', size: 'normal' }, EARLIER = { text: '#f0f7f5', back: '#10201f' }        // the normal colours before the new look
 // access: null until the person has chosen, then ask or full. browser: where websites open, in theirs or in a separate one.
+// countdown: with full access, the seconds before a risky step is done by itself, or wait: never without a yes.
+// history: what is asked and answered is kept for 90 days, see core/past.mjs. log: each step is written into a log for each day, and
+// Claude Code keeps its own copy of the conversation, both for finding faults; see core/log.mjs.
 // fast: works in theirs through Chrome's own connection, for which Chrome asks. It was called own before.
-const START = { speed: 'fast', model: 'quick', instructions: '', access: null, browser: 'theirs', fast: false, listen: false, show: true, suggest: true, patience: 'normal', ...PLAIN }
+const START = { speed: 'fast', model: 'quick', instructions: '', access: null, countdown: 4, browser: 'theirs', fast: false, listen: false, dictate: false, show: true, suggest: true, history: true, log: true, patience: 'normal', ...PLAIN }
 export const connects = s => s.browser === 'theirs' && s.fast
 export const MODELS = { quick: 'haiku', balanced: 'sonnet', careful: 'opus' }
 export const GAPS = { calm: 1100, medium: 350, fast: 0 }        // milliseconds of rest between steps
 export const WAITS = { short: 1.1, normal: 2.2, long: 3.5 }        // seconds of silence before what was said is sent
-const ONE_OF = { patience: Object.keys(WAITS), speed: Object.keys(GAPS), model: Object.keys(MODELS), size: ['small', 'normal', 'large'], access: ['ask', 'full'], browser: ['theirs', 'separate'] }
+const ONE_OF = { patience: Object.keys(WAITS), speed: Object.keys(GAPS), model: Object.keys(MODELS), size: ['small', 'normal', 'large'], access: ['ask', 'full'], countdown: [4, 10, 'wait'], browser: ['theirs', 'separate'] }
 
 const light = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
 export const contrast = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
@@ -37,7 +40,7 @@ export class Settings extends EventEmitter {
     for (const [k, list] of Object.entries(ONE_OF)) if (wish[k] !== undefined && wish[k] !== null) { if (!list.includes(wish[k])) return `${k} must be one of: ${list.join(', ')}.`; next[k] = wish[k] }
     for (const k of ['text', 'back']) if (wish[k] !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(wish[k])) return 'Give colours like #1a2b3c.'; next[k] = wish[k].toLowerCase() }
     if (contrast(next.text, next.back) < 4) return 'Those two colours are too close to read. Pick a lighter or darker one.'
-    for (const k of ['fast', 'listen', 'show', 'suggest']) if (typeof wish[k] === 'boolean') next[k] = wish[k]
+    for (const k of ['fast', 'listen', 'dictate', 'show', 'suggest', 'history', 'log']) if (typeof wish[k] === 'boolean') next[k] = wish[k]
     if (wish.instructions !== undefined) next.instructions = String(wish.instructions).trim().slice(0, ROOM)
     const old = this.now; this.now = next
     if (save) store(this.#file, next)

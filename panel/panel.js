@@ -1,3 +1,7 @@
+// The panel in an ordinary browser window, for practice and for computers without the Mac bar.
+import { address, build, parse, rtl } from '/answer.js'
+import { phrase, plain, question, t } from '/words.js'
+
 const $ = id => document.getElementById(id)
 const key = location.hash.slice(1) || sessionStorage.getItem('claudius') || ''
 if (location.hash) { sessionStorage.setItem('claudius', key); history.replaceState(null, '', '/') }
@@ -6,21 +10,24 @@ let state = 'connecting', live = false, draft = null, asking = null, using = nul
 
 const post = async (path, body) => {
   const r = await fetch(path, { method: 'POST', headers: { 'x-claudius-key': key }, body: body && JSON.stringify(body) }).catch(() => null)
-  if (!r?.ok) line('note', 'That did not go through. Check that Claudius is still running.')
+  if (!r?.ok) line('note', t(path === '/tell' ? 'notSent' : 'notDone'))
   return !!r?.ok
 }
 function line(kind, text) {
   $('talk').querySelector('.empty')?.remove()
-  const p = document.createElement('p'); p.className = kind; p.textContent = text
+  const p = document.createElement(kind === 'said' ? 'div' : 'p'); p.className = kind; p.textContent = text
   $('talk').append(p); $('talk').scrollTop = 1e6; return p
 }
+// An answer is built from text only, as in the bar.
+function said(text, final) { draft ??= line('said', ''); draft.replaceChildren(...parse(text, final).map(build)); draft.dir = rtl(text) ? 'rtl' : 'ltr'; $('talk').scrollTop = 1e6; const d = draft; if (final) draft = null; return d }
+$('talk').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const u = address(a.href); if (u) window.open(u.href, '_blank', 'noopener,noreferrer') })
 const showStatus = () => { $('status').textContent = asking && state === 'working' ? 'Waiting for your answer' : using && state === 'working' ? `Working in ${using}. Talk any time to change course.` : labels[state] }
 function showAsk(q) {
   asking = q; $('ask').hidden = !q; showStatus()
   if (!q) return
-  $('askTitle').textContent = q.title; $('askDetail').textContent = q.detail
-  if (q.ms) { const end = performance.now() + q.ms, tick = () => { if (asking !== q) return; $('askTitle').textContent = `${q.title.replace(/\?$/, '')} in ${Math.max(1, Math.ceil((end - performance.now()) / 1000))} s`; setTimeout(tick, 200) }; tick() }
-  $('askYes').textContent = q.ms ? 'Do it now' : q.kind === 'app' ? 'Allow' : 'Yes, do it'; $('askNo').textContent = q.ms ? "Don't" : q.kind === 'app' ? "Don't allow" : 'No'
+  const { head, count, where, quote, yes, no } = question(q); $('askTitle').textContent = head; $('askDetail').textContent = [where, quote && `“${quote}”`].filter(Boolean).join(' ')
+  if (q.ms) { const end = performance.now() + q.ms, tick = () => { if (asking !== q) return; $('askTitle').textContent = (count ?? (() => head))(Math.max(1, Math.ceil((end - performance.now()) / 1000))); setTimeout(tick, 200) }; tick() }
+  $('askYes').textContent = t(yes); $('askNo').textContent = t(no)
 }
 function setState(s) {
   state = s; document.body.dataset.state = s; showStatus()
@@ -30,7 +37,6 @@ function setState(s) {
   for (const id of ['text', 'send', 'mic', 'quit']) $(id).disabled = s === 'closed'
   if (s === 'closed') showAsk(null)
 }
-
 
 const shapes = { circle: '<circle cx="12" cy="12" r="10"/>', square: '<rect x="3" y="3" width="18" height="18" rx="3"/>', star: '<path d="M12 1l3.2 7.2 7.8.8-5.900 5.200 1.700 7.700L12 18l-6.800 3.900 1.700-7.700L1 9l7.800-.8z"/>' }
 function drawDesk({ trays, cards }) {
@@ -55,9 +61,10 @@ function handle(m) {
   if (m.type === 'permissions') { const left = [!m.control && 'Accessibility', !m.see && 'Screen Recording'].filter(Boolean); $('permit').hidden = !left.length; $('permitLeft').textContent = left.length ? `Still needed: ${left.join(' and ')}.` : '' }
   if (m.type === 'next') { const d = line('next', ''); d.append(...m.list.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => tell(t); return b })); $('talk').scrollTop = 1e6 }
   if (m.type === 'user') { $('talk').querySelector('.next')?.remove(); line('user', m.text) }
-  if (m.type === 'note') line('note', m.text)
-  if (m.type === 'words') { draft ??= line('said', ''); draft.textContent = m.text; $('talk').scrollTop = 1e6 }
-  if (m.type === 'said') { if (draft) draft.textContent = m.text; else line('said', m.text); draft = null }
+  if (m.type === 'note') line('note', phrase(plain(m.text)))
+  if (m.type === 'words') said(m.text, false)
+  if (m.type === 'said') { const d = said(m.text, true); d.said = m.text }
+  if (m.type === 'unsaid') [...$('talk').children].findLast(e => e.said === m.text)?.remove()
 }
 async function listen() {
   const r = await fetch('/events', { headers: { 'x-claudius-key': key } }).catch(() => null)

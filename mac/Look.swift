@@ -30,8 +30,9 @@ func sheet(_ r: NSRect, above: Int = -1) -> NSPanel {
 
 // A spring, set the way Apple sets them: how long it feels, and how much it bounces.
 struct Spring {
-  var at: CGFloat, to: CGFloat, v: CGFloat = 0; let k: CGFloat, c: CGFloat
-  init(_ at: CGFloat, _ time: CGFloat, _ bounce: CGFloat = 0) { self.at = at; to = at; k = pow(2 * .pi / time, 2); c = 4 * .pi * (1 - bounce) / time }
+  var at: CGFloat, to: CGFloat, v: CGFloat = 0; private(set) var k: CGFloat = 0, c: CGFloat = 0
+  init(_ at: CGFloat, _ time: CGFloat, _ bounce: CGFloat = 0) { self.at = at; to = at; set(time, bounce) }
+  mutating func set(_ time: CGFloat, _ bounce: CGFloat = 0) { k = pow(2 * .pi / time, 2); c = 4 * .pi * (1 - bounce) / time }
   mutating func step(_ dt: CGFloat) { let n = max(1, (dt / 0.004).rounded(.up)), h = dt / n; for _ in 0..<Int(n) { v += (k * (to - at) - c * v) * h; at += v * h }; if abs(to - at) < 1e-3, abs(v) < 1e-2 { at = to; v = 0 } }
   mutating func jump(_ x: CGFloat) { at = x; to = x; v = 0 }
   var still: Bool { at == to && v == 0 }
@@ -40,13 +41,17 @@ struct Spring {
 // Runs what is moving once for every picture of the display, and stops when nothing moves.
 final class Ticker: NSObject {
   static let shared = Ticker()
+  var screen: () -> NSScreen? = { nil }        // the display the bar is on. Another one may be faster
   private var link: CADisplayLink?, jobs: [String: (CGFloat) -> Bool] = [:], last = 0.0
   func run(_ name: String, _ job: @escaping (CGFloat) -> Bool) {
-    jobs[name] = job; guard link == nil, let s = NSScreen.main ?? NSScreen.screens.first else { return }
+    jobs[name] = job; guard link == nil, let s = screen() ?? NSScreen.main ?? NSScreen.screens.first else { return }
     last = CACurrentMediaTime(); link = s.displayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common)
   }
   @objc private func tick() {
     let now = CACurrentMediaTime(), dt = CGFloat(min(0.25, now - last)); last = now
+    #if TESTING
+    Probe.tick(Double(dt))
+    #endif
     CATransaction.begin(); CATransaction.setDisableActions(true)
     for (n, job) in jobs where !job(dt) { jobs[n] = nil }
     CATransaction.commit(); if jobs.isEmpty { link?.invalidate(); link = nil }
@@ -341,34 +346,135 @@ final class Board: NSObject {
   }
 }
 
-// ------------------------------------------------------------------ the glass
-// Lies behind the page and follows the shapes it shows. The page draws the rest.
-final class Glass {
-  let host = NSView(); private var panes: [NSView] = []
-  init() { host.appearance = NSAppearance(named: .darkAqua) }        // stays dark over light windows, so that its words can be read
+// ------------------------------------------------------------------ the ground
+// What the words stand on: the wreath's disc, and the tablet under it. Glass, colour, edge and shadow are all drawn here and
+// move together, on the clock of the display. The page puts its words where they will stay and lets them appear. Meanwhile it
+// is cut to the same shape, so that no word stands outside a tablet that is still growing.
+final class Ground {
+  struct Wear: Equatable { var light = false, own = false, back = "#101815", ink = "#f3f7f5", solid = false, sharp = false }
+  // One shape with everything that belongs to it.
+  private final class Slab {
+    let shade = NSView(), colour = NSView(), near = CALayer(), far = CALayer(), rim = CALayer(), hole = CAShapeLayer(), shine = CAGradientLayer(), line = CAShapeLayer(); var glass: NSView?, drawn: [CGFloat] = []
+    static let wide: CGFloat = 64        // how far the shadow reaches
+    init(_ host: NSView) {
+      for v in [shade, colour] { v.wantsLayer = true; host.addSubview(v) }
+      for l in [near, far, rim] { l.contentsScale = 2; shade.layer?.addSublayer(l) }; hole.fillRule = .evenOdd; shade.layer?.mask = hole        // the shadow lies around it, never under the glass, which would turn grey
+      near.shadowRadius = 1; near.shadowOffset = CGSize(width: 0, height: -1); far.shadowRadius = 16; far.shadowOffset = CGSize(width: 0, height: -12); rim.borderWidth = 0.5; rim.borderColor = CGColor(gray: 0, alpha: 0.2)
+      line.fillColor = nil; line.strokeColor = .black; line.lineWidth = 1; shine.mask = line; shine.colors = [CGColor(gray: 1, alpha: 0.25), CGColor(gray: 1, alpha: 0)]; shine.startPoint = CGPoint(x: 0.5, y: 1); shine.isHidden = true; colour.layer?.addSublayer(shine)        // on a dark window only this light tells the tablet from what is behind it
+    }
+    func hide() { if !colour.isHidden { colour.isHidden = true; shade.isHidden = true; glass?.isHidden = true; drawn = [] } }
+    func put(_ f: NSRect, _ r: CGFloat, _ alpha: CGFloat) {
+      colour.alphaValue = alpha; shade.alphaValue = alpha; glass?.alphaValue = alpha; let now = [f.minX, f.minY, f.width, f.height, r]; guard now != drawn else { return }; drawn = now
+      let w = Slab.wide, mine = NSRect(x: w, y: w, width: f.width, height: f.height), path = CGPath(roundedRect: mine, cornerWidth: min(r, f.width / 2, f.height / 2), cornerHeight: min(r, f.width / 2, f.height / 2), transform: nil), in8 = mine.insetBy(dx: min(8, f.width / 2 - 1), dy: min(8, f.height / 2 - 1)), r8 = max(0, min(r - 8, in8.width / 2, in8.height / 2))
+      colour.isHidden = false; shade.isHidden = false; glass?.isHidden = false
+      colour.frame = f; colour.layer?.cornerRadius = r; shade.frame = f.insetBy(dx: -w, dy: -w); for l in [near, far, hole] { l.frame = CGRect(origin: .zero, size: shade.frame.size) }
+      near.shadowPath = path; far.shadowPath = CGPath(roundedRect: in8, cornerWidth: r8, cornerHeight: r8, transform: nil); rim.frame = mine.insetBy(dx: -0.5, dy: -0.5); rim.cornerRadius = r + 0.5
+      shine.frame = CGRect(origin: .zero, size: f.size); line.frame = shine.frame; line.path = CGPath(roundedRect: shine.bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: max(0, min(r, f.width / 2, f.height / 2) - 0.5), cornerHeight: max(0, min(r, f.width / 2, f.height / 2) - 0.5), transform: nil); shine.endPoint = CGPoint(x: 0.5, y: 1 - min(1, r / f.height))
+      let cut = CGMutablePath(); cut.addRect(CGRect(origin: .zero, size: shade.frame.size)); cut.addPath(path); hole.path = cut
+      if let glass { if glass.frame != f { glass.frame = f }
+        if #available(macOS 26.0, *), let g = glass as? NSGlassEffectView { if g.cornerRadius != r { g.cornerRadius = r } } else if let v = glass as? NSVisualEffectView { let k = r.rounded(); if v.maskImage?.capInsets.top != k { v.maskImage = Ground.mask(k) } } }
+    }
+  }
+  let host = NSView(), cut = CALayer(); private(set) var wear = Wear()
+  private var disc: Slab!, tablet: Slab!, over = CALayer(), leaf = CALayer(), under = CALayer(), kind = "none", drop = false, paged = false, leaving = false, from: CGFloat = 57, held = 0.0
+  // Width, height, corner, top, how visible, how thick its colour is.
+  private var body = [Spring(56, 0.3, 0.06), Spring(28, 0.3, 0.06), Spring(14, 0.3), Spring(96, 0.3), Spring(0, 0.12), Spring(0.8, 0.14)]
+  var moved: () -> Void = {}        // it stands still again
+
+  init(_ size: NSSize) {
+    host.frame = NSRect(origin: .zero, size: size); host.wantsLayer = true; disc = Slab(host); tablet = Slab(host)
+    cut.frame = host.bounds; for l in [over, leaf, under] { l.backgroundColor = .black; cut.addSublayer(l) }; under.contentsScale = 2; film.frame = NSRect(x: middle - 28, y: size.height - 88, width: 56, height: 56); film.wantsLayer = true; film.isHidden = true; reel.frame = film.bounds; reel.isGeometryFlipped = false; film.layer?.addSublayer(reel); host.addSubview(film); dressed(); draw()
+  }
+  private var middle: CGFloat { (host.bounds.width / 2).rounded() }
+  // Where the tablet is now, from the top left. nil when there is none. Clicks go by this, also while it moves.
+  var now: CGRect? { kind == "none" ? nil : CGRect(x: middle - body[0].at / 2, y: body[3].at, width: body[0].at, height: body[1].at) }
+  var still: Bool { !leaving && body.allSatisfy(\.still) }
+
+  // The page says once where the tablet goes. The way there is drawn here, for every picture of the display.
+  func go(_ kind: String, w: CGFloat, h: CGFloat, y: CGFloat, page: Bool = false, drop: Bool = false) {
+    let was = self.kind, on = kind != "none"; self.kind = kind; paged = page; if drop != self.drop { self.drop = drop; dressed() }
+    if !on, leaving { return }        // it is on its way already
+    if was == "none", on { body[0].jump(min(120, w)); body[1].jump(28); body[2].jump(14); body[3].jump(y) }        // it opens out of the wreath
+    for (i, to) in [on ? w : 56, on ? h : 28, kind == "full" ? 22 : 14, y, on ? 1 : 0, thick].enumerated() { body[i].to = to }
+    let home = !on && was != "none" && !calm(); for i in [0, 1, 3] { body[i].set(home ? 0.2 : 0.3, home || i == 3 ? 0 : 0.06) }
+    if home { body[0].set(0.17, 0); body[3].to = y - 24; from = max(57, body[0].at); held = 0.05 }; if on || home { leaving = home }; move()
+  }
+  // Put away, it goes back into the wreath: first the words go out while it stands still, then it gets lower and narrower at the
+  // same time, so that it is never a long bar, up behind the disc. It fades with its width, and nothing is left of it when it is
+  // as wide as the disc. The page does the same where it draws the ground itself (homeward in panel/look.js).
+  private func homeward() { let k = (body[0].at - 56) / (from - 56); body[4].jump(min(1, max(0, k * 2))); if k < 0.01 { body[4].jump(0); leaving = false } }
+  // It has been out of sight, and opens anew.
+  // The page has said long ago how large it is to be, and says it only once, so the goals are read before the jump: it moves them too.
+  func enter() { guard kind != "none", !calm() else { return }; let w = body[0].to, h = body[1].to, y = body[3].to; body[0].jump(56); body[1].jump(28); body[4].jump(0); go(kind, w: w, h: h, y: y, page: paged, drop: drop) }
+  private func move() {
+    if calm() { for i in body.indices { body[i].jump(body[i].to) } }; draw(); guard !still else { return moved() }
+    Ticker.shared.run("ground") { [weak self] dt in
+      guard let self else { return false }; if self.leaving, self.held > 0 { self.held -= dt; return true }; for i in self.body.indices { self.body[i].step(dt) }; if self.leaving { self.homeward() }; self.draw(); if self.still { self.moved(); return false }; return true
+    }
+  }
+  private func draw() {
+    CATransaction.begin(); CATransaction.setDisableActions(true); let tall = host.bounds.height, seen = min(1, max(0, body[4].at)); disc.put(NSRect(x: middle - 28, y: tall - 88, width: 56, height: 56), 28, 1)
+    let w = max(1, body[0].at), h = max(1, body[1].at), y = body[3].at, r = min(body[2].at, w / 2, h / 2), f = NSRect(x: middle - w / 2, y: tall - y - h, width: w, height: h)
+    if seen > 0.01 { tablet.put(f, r, seen); tablet.colour.layer?.backgroundColor = Tone.cg(wear.back, min(1, max(0, body[5].at))) } else { tablet.hide() }
+    // The page shows above the tablet, where the wreath is with the pointer that leans on it, and on the tablet itself.
+    over.frame = CGRect(x: 0, y: tall - y, width: host.bounds.width, height: y); leaf.frame = CGRect(x: middle - 50, y: tall - 128, width: 100, height: 60); under.frame = seen > 0.01 ? f : .zero; under.cornerRadius = r; CATransaction.commit()
+  }
+
+  // ---- the leaves while they ripple: one turn of it, as pictures from the page, which the display repeats by itself.
+  private let film = NSView(), reel = CALayer(); private var reelKey = "", want = "", reelled: [NSValue] = []
+  var leaves: String { "\(!film.isHidden && reel.animation(forKey: "roll") != nil ? "display" : "page")" }
+  func roll(_ key: String, _ png: String?, beat: Double, n: Int, row: Int, at: Double, _ on: @escaping () -> Void) {
+    guard n > 0, n < 1000, row > 0, beat > 0 else { return }; want = key; let sent = CACurrentMediaTime()
+    let play = { [self] in
+      guard want == key else { return }
+      let a = CAKeyframeAnimation(keyPath: "contentsRect"); a.values = reelled; a.calculationMode = .discrete; a.duration = beat; a.repeatCount = .infinity; a.isRemovedOnCompletion = false; a.beginTime = reel.convertTime(sent, from: nil) - at
+      CATransaction.begin(); CATransaction.setDisableActions(true); film.isHidden = false; reel.add(a, forKey: "roll"); CATransaction.commit(); on()
+    }
+    if key == reelKey { return play() }; guard let png else { return }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in        // unpacked beside the main thread, so that nothing stops for it
+      guard let d = Data(base64Encoded: png), let i = NSBitmapImageRep(data: d)?.cgImage, let g = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+      g.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); guard let ready = g.makeImage() else { return }; let rows = (n + row - 1) / row
+      DispatchQueue.main.async { guard let self, self.want == key || self.want.isEmpty else { return }        // kept also when the page has taken over again meanwhile
+        self.reelKey = key; self.reelled = (0..<n).map { NSValue(rect: NSRect(x: Double($0 % row) / Double(row), y: 1 - Double($0 / row + 1) / Double(rows), width: 1 / Double(row), height: 1 / Double(rows))) }
+        CATransaction.begin(); CATransaction.setDisableActions(true); self.reel.contents = ready; self.reel.contentsRect = self.reelled[0].rectValue; CATransaction.commit(); play()
+      }
+    }
+  }
+  // The page draws them again. The pictures stay a moment longer, so that there is never a gap.
+  func unroll() { want = ""; DispatchQueue.main.asyncAfter(deadline: .now() + 0.034) { [self] in if want.isEmpty { reel.removeAnimation(forKey: "roll"); film.isHidden = true } } }
+
+  // ---- how it looks
+  private var bare: Bool { wear.solid || wear.own }        // no glass
+  private var thick: CGFloat { bare ? 1 : paged ? 0.95 : wear.light ? 0.9 : 0.8 }
+  func put(on w: Wear) { guard w != wear else { return }; wear = w; dressed(); body[5].to = thick; move() }
+  private func dressed() {
+    CATransaction.begin(); CATransaction.setDisableActions(true); let edge: (Bool) -> CGColor = { [wear] light in light ? Tone.cg("#101815", wear.sharp ? 0.3 : 0.15) : CGColor(gray: 1, alpha: wear.sharp ? 0.4 : 0.28) }
+    for (s, light) in [(disc!, false), (tablet!, wear.light)] {
+      if bare != (s.glass == nil) { s.glass?.removeFromSuperview(); s.glass = bare ? nil : Ground.pane(light); if let g = s.glass { host.addSubview(g, positioned: .below, relativeTo: s.colour) }; s.drawn = [] } else if let g = s.glass { Ground.tint(g, light) }
+      s.near.shadowOpacity = light ? 0.13 : 0.27; s.far.shadowOpacity = light ? 0.2 : 0.53; s.shine.isHidden = light || wear.own && s === tablet || s === tablet && drop
+    }
+    disc.colour.layer?.backgroundColor = Tone.cg("#101815", bare ? 1 : 0.77); disc.colour.layer?.borderColor = edge(false); disc.colour.layer?.borderWidth = 0.5        // the leaves need a dark ground, also in the light look
+    let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#0b7a55" : "#55cf9f") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
+  }
   static var newest: Bool {
     #if TESTING
     if ProcessInfo.processInfo.environment["CLAUDIUS_OLD_GLASS"] != nil { return false }        // to see it as on macOS 14 and 15
     #endif
     return true
   }
-  private func pane() -> NSView {
-    if #available(macOS 26.0, *), Glass.newest { let g = NSGlassEffectView(); g.style = .regular; g.tintColor = NSColor(srgbRed: 0.05, green: 0.08, blue: 0.07, alpha: 0.55); return g }
-    let v = NSVisualEffectView(); v.material = .hudWindow; v.blendingMode = .behindWindow; v.state = .active; return v
+  private static func tint(_ p: NSView, _ light: Bool) {
+    p.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+    if #available(macOS 26.0, *), let g = p as? NSGlassEffectView { g.tintColor = light ? NSColor(srgbRed: 0.97, green: 0.98, blue: 0.976, alpha: 0.55) : NSColor(srgbRed: 0.05, green: 0.08, blue: 0.07, alpha: 0.55) }
   }
-  private static func mask(_ r: CGFloat) -> NSImage {
+  private static func pane(_ light: Bool) -> NSView {
+    let p: NSView; if #available(macOS 26.0, *), newest { let g = NSGlassEffectView(); g.style = .regular; p = g } else { let v = NSVisualEffectView(); v.material = .hudWindow; v.blendingMode = .behindWindow; v.state = .active; p = v }
+    tint(p, light); return p
+  }
+  // The older blur is cut out with a picture. There are only a few corners, and each is made once.
+  private static var masks: [CGFloat: NSImage] = [:]
+  fileprivate static func mask(_ r: CGFloat) -> NSImage {
+    if let m = masks[r] { return m }
     let i = NSImage(size: NSSize(width: 2 * r + 1, height: 2 * r + 1), flipped: false) { NSColor.black.setFill(); NSBezierPath(roundedRect: $0, xRadius: r, yRadius: r).fill(); return true }
-    i.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); i.resizingMode = .stretch; return i
-  }
-  // Each: x, y, width, height, corner, how visible. From the top left.
-  func show(_ list: [[Double]]) {
-    while panes.count < list.count { let p = pane(); panes.append(p); host.addSubview(p) }
-    CATransaction.begin(); CATransaction.setDisableActions(true)
-    for (i, p) in panes.enumerated() {
-      guard i < list.count, list[i].count == 6, list[i][5] > 0.02 else { p.isHidden = true; continue }
-      let s = list[i], f = NSRect(x: s[0], y: Double(host.bounds.height) - s[1] - s[3], width: s[2], height: s[3]); p.isHidden = false; if p.frame != f { p.frame = f }; p.alphaValue = s[5]
-      if #available(macOS 26.0, *), let g = p as? NSGlassEffectView { if g.cornerRadius != s[4] { g.cornerRadius = s[4] } } else if let v = p as? NSVisualEffectView, v.maskImage?.capInsets.top != CGFloat(s[4]) { v.maskImage = Glass.mask(s[4]) }
-    }
-    CATransaction.commit()
+    i.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); i.resizingMode = .stretch; masks[r] = i; return i
   }
 }

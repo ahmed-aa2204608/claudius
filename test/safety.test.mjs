@@ -284,3 +284,7 @@ test('banks stay shut, food banks open', () => {
   for (const h of ['volkswagenbank.de', 'www.hagenbank.de', 'regenbank.de', 'genbank.ru', 'usbanksystem.com']) assert.equal(blockedSite(`https://${h}/`, 4787, true), 'it handles money', h); assert.equal(blockedReason({ name: 'Volkswagenbank' }), 'it handles money')
   for (const h of ['ukbiobank.ac.uk', 'jobbank.gc.ca', 'fairbanks.example', 'southbankcentre.co.uk', 'foodbank.org', 'www.manchesterfoodbank.org.uk', 'food-bank.example', 'burbankca.gov', 'bloodbank.example', 'embankment.example', 'banksy.co.uk']) assert.equal(blockedSite(`https://${h}/a`, 4787, true), null, h)
 })
+test('a radio button that speaks of paying still asks: a page can order from it by script, and that cannot be seen', async () => {
+  const { needsYesOnWeb } = await import('../core/guard.mjs')
+  assert.ok(needsYesOnWeb({ do: 'click' }, 'Pay on delivery', 'shop.example', { text: '', dialog: false }, { role: 'radio' }))
+})

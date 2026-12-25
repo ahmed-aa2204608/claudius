@@ -38,3 +38,5 @@ footer { color:var(--soft); font-size:13px; } kbd { font:inherit; border:1px sol
 .ask h2 { font-size:17px; } .ask p { margin:0; color:var(--soft); overflow-wrap:anywhere; } .ask p b { color:var(--ink); }
 .ask div { display:flex; gap:8px; justify-content:flex-end; }
 #talk .step { color:var(--soft); font-size:14px; }
+#talk .said { max-width:100%; overflow-wrap:anywhere; } #talk .said > * + * { margin-top:10px; } #talk .said p { max-width:none; white-space:pre-line; } #talk .said :is(ul,ol) { margin:0; padding-inline-start:22px; } #talk .said a { color:var(--ok); } #talk .said .site { color:var(--soft); }
+#talk .table { overflow-x:auto; } #talk table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; } #talk :is(th,td) { text-align:start; padding:6px 12px 6px 0; border-top:1px solid var(--line); vertical-align:top; } #talk th { border:0; font-size:13px; color:var(--soft); } #talk .n { text-align:end; } #talk pre { overflow-x:auto; margin:0; background:var(--fill); border-radius:12px; padding:8px 12px; } #talk code { font-size:14px; } #talk .chip { height:32px; font-size:13px; margin-top:8px; }

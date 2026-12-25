@@ -38,24 +38,28 @@ export class Wreath {
   progress(done, all) {
     const on = all > 0, n = SIDE * 2; if (on && this.track.at < 0.01) this.fill.forEach(s => s.jump(0)); this.track.go(on ? 1 : 0); this.now = on ? [done / all * n, min(done + 1, all) / all * n] : [0, 0]; if (on) this.fill.forEach((s, k) => s.go(clamp(done / all * n - k)))
   }
+  // Time that runs out: all leaves are lit, and go out one after the other. left: from 1 down to 0.
+  count(left) { this.track.go(1); this.now = [0, 0]; this.fill.forEach((s, k) => s.go(clamp(left * SIDE * 2 - k))) }
+  // A gold dot in the gap at the top: something is ready to be read.
+  seal = new Spring(0, 0.3, 0.2)
   set(mood) {
     this.mood = mood; const go = (open, lit, gold, off, wave) => { this.open.go(open); this.lit.go(lit); this.gold.go(gold); this.off.go(off); this.wave.go(wave) }
-    ;({ closed: () => go(0, 0, 0, 1, 0), rest: () => go(0.42, 0.45, 0, 0, 0), listening: () => go(0.8, 1, 0, 0, 0), thinking: () => go(0.62, 0.9, 0, 0, 0.55), working: () => go(0.7, 0.9, 0, 0, 1), asking: () => go(1, 1, 1, 0, 0), done: () => go(1, 1, 0.85, 0, 0), paused: () => go(0.1, 0.3, 0, 0.35, 0) })[mood]?.()
+    ;({ closed: () => go(0, 0, 0, 1, 0), rest: () => go(0.42, 0.45, 0, 0, 0), listening: () => go(0.8, 1, 0, 0, 0), thinking: () => go(0.62, 0.9, 0, 0, 0.55), working: () => go(0.7, 0.9, 0, 0, 1), asking: () => go(0.8, 1, 1, 0, 0), done: () => go(0.8, 1, 0.85, 0, 0), paused: () => go(0.1, 0.3, 0, 0.35, 0) })[mood]?.()
   }
   // After this many seconds the leaves are back where they were, so one turn can be recorded and played again.
   get beat() { return this.mood === 'asking' ? 1.9 : TAU / 5.2 }
   step(dt, level = 0) {
     this.t += dt; this.voice.go(this.mood === 'listening' ? level : 0)
     if (this.mood === 'asking') { const k = this.t % 1.9; this.knock.go(k < 0.12 || (k > 0.28 && k < 0.4) ? 1 : 0) } else this.knock.go(0)
-    for (const s of [this.open, this.lit, this.away, this.gold, this.off, this.wave, this.voice, this.knock, this.track, ...this.fill]) s.step(dt)
+    for (const s of [this.open, this.lit, this.away, this.gold, this.off, this.wave, this.voice, this.knock, this.track, this.seal, ...this.fill]) s.step(dt)
     this.each.forEach((s, i) => { const n = i % SIDE, ripple = this.wave.at * max(0, sin(this.t * 5.2 - n * 0.62)); s.go(this.open.at + this.voice.at * (0.35 + 0.5 * abs(sin(i * 2.4 + this.t * 7))) + ripple * 0.55); s.step(dt) })
   }
   // Drawn in a square with sides of `size`, its middle at 0,0. `flat` leaves out the glow, for small icons.
   draw(g, size, { flat = false, dark = true } = {}) {
     const R = size * 0.315, L = size * 0.232, tones = i => blend(blend(TONE.leaf[i], TONE.gold[i], this.gold.at), TONE.off[i], this.off.at)
-    const full = [tones(0), tones(1), tones(2)], home = 1 - clamp(this.away.at), glow = this.lit.at * home
+    const full = [tones(0), tones(1), tones(2)], home = 1 - clamp(this.away.at), glow = this.lit.at * home, sway = this.wave.at * home * size * 0.05, x = cos(this.t * 5.2) * sway, y = sin(this.t * 5.2) * sway        // the glow goes where the light goes
     g.save()
-    if (!flat && glow > 0.01) { const r = size * (0.36 + 0.08 * this.voice.at + 0.05 * this.knock.at), f = g.createRadialGradient(0, 0, 0, 0, 0, r); f.addColorStop(0, fade(TONE.gold[1], 0.5 * glow)); f.addColorStop(0.5, fade(TONE.gold[1], 0.16 * glow)); f.addColorStop(1, fade(TONE.gold[1], 0)); g.fillStyle = f; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill() }
+    if (!flat && glow > 0.01) { const r = size * (0.36 + 0.08 * this.voice.at + 0.05 * this.knock.at), f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, fade(TONE.gold[1], 0.5 * glow)); f.addColorStop(0.5, fade(TONE.gold[1], 0.16 * glow)); f.addColorStop(1, fade(TONE.gold[1], 0)); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill() }
     for (const side of [1, -1]) {
       for (let n = 0; n < SIDE; n++) {
         const k = side > 0 ? SIDE - 1 - n : SIDE + n, coming = clamp(min(k + 1, this.now[1]) - max(k, this.now[0])) * (0.3 + 0.3 * sin(this.t * TAU / this.beat)), on = mix(1, max(this.fill[k].at, coming), clamp(this.track.at)), [hi, mid, low] = on > 0.995 ? full : full.map((c, i) => blend(DIM[i], c, on))
@@ -67,8 +71,9 @@ export class Wreath {
         g.restore()
       }
     }
+    if (this.seal.at > 0.01) light(g, 0, -R * 1.06, size * 0.062 * this.seal.at, clamp(this.seal.at))
     // The light at home. While it is out, only a faint ember marks its place.
-    const r = size * (0.098 + 0.03 * this.voice.at + 0.022 * this.knock.at + 0.006 * sin(this.t * TAU / this.beat)) * mix(0.5, 1, clamp(glow * 1.4)), sway = this.wave.at * home * size * 0.075, x = cos(this.t * 5.2) * sway, y = sin(this.t * 5.2) * sway
+    const r = size * (0.098 + 0.03 * this.voice.at + 0.022 * this.knock.at + 0.006 * sin(this.t * TAU / this.beat)) * mix(0.5, 1, clamp(glow * 1.4))
     if (this.off.at < 0.98) light(g, x, y, r, mix(0.16, 1, clamp(glow * 1.6)) * (1 - this.off.at * 0.6))
     g.restore()
   }

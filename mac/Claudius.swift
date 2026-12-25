@@ -4,6 +4,7 @@
 // It draws on the screen when Claudius wants to show something. It makes no
 // sound and does not control other apps; the local Claudius service does that.
 import AppKit
+import ServiceManagement
 import AVFoundation
 import Carbon.HIToolbox
 import CoreAudio
@@ -33,7 +34,17 @@ final class BarPanel: NSPanel {
     super.performKeyEquivalent(with: event) || (NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false)
   }
 }
-final class BarWeb: WKWebView { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+// Files dragged onto the bar go to the app, not to the page: a page learns their names, but never where they are.
+final class BarWeb: WKWebView {
+  weak var app: App?
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  private func welcome(_ d: NSDraggingInfo) -> NSDragOperation { app?.over(d) == true ? .copy : [] }
+  override func draggingEntered(_ d: NSDraggingInfo) -> NSDragOperation { welcome(d) }
+  override func draggingUpdated(_ d: NSDraggingInfo) -> NSDragOperation { welcome(d) }
+  override func draggingExited(_ d: NSDraggingInfo?) { app?.dragging(false) }
+  override func prepareForDragOperation(_ d: NSDraggingInfo) -> Bool { true }
+  override func performDragOperation(_ d: NSDraggingInfo) -> Bool { app?.dropped(d.draggingPasteboard) ?? false }
+}
 
 // Is an app with voices in it playing sound right now: a browser, a player, a
 // call? Needs no permission, and hears nothing. Other programs do not count,
@@ -72,24 +83,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   // it; glass lies behind them, and everything else lets clicks through.
   static let room = NSSize(width: 680, height: 900), edge: CGFloat = 30
   let panel = BarPanel(contentRect: NSRect(origin: .zero, size: App.room), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  let box = NSView(), ear = Ear(), board = Board(), light = Light(), glass = Glass()
+  let box = NSView(), ear = Ear(), board = Board(), light = Light(), ground = Ground(App.room), sheet_ = NSView()
   var web: BarWeb!, run: Run?, starting = false, leaving = false
-  static let first = [CGRect(x: 310, y: 30, width: 60, height: 60), CGRect(x: 295, y: 96, width: 90, height: 26)]        // the wreath, and the words under it
-  var size = NSSize(width: 90, height: 92), solid = App.first, shift: Spring?, roomTold = 0, grab: (NSPoint, NSPoint)?, inside = false, told: Bool?
+  static let first = CGRect(x: 310, y: 30, width: 60, height: 60)        // the wreath
+  var size = NSSize(width: 90, height: 92), solid = [App.first], shift: Spring?, roomTold = 0, grab: (NSPoint, NSPoint)?, snapped = true, inside = false, told: Bool?
   // Where the bar hangs: how far along the screen, and how far down from the menu bar (0 = just under it).
   var along = 0.5, down = 0.0
   var screen = NSScreen.main ?? NSScreen.screens[0]
 
   func applicationDidFinishLaunching(_ n: Notification) {
     let setup = WKWebViewConfiguration(); setup.userContentController.add(self, name: "claudius")
+    setup.userContentController.addUserScript(WKUserScript(source: "window.claudiusDraws=1", injectionTime: .atDocumentStart, forMainFrameOnly: true))        // the page leaves the ground to this app
     #if TESTING
     setup.mediaTypesRequiringUserActionForPlayback = []
     #endif
     web = BarWeb(frame: NSRect(origin: .zero, size: App.room), configuration: setup)
-    web.navigationDelegate = self; web.setValue(false, forKey: "drawsBackground"); web.autoresizingMask = [.width, .height]; web.allowsMagnification = false
-    box.wantsLayer = true; box.frame = NSRect(origin: .zero, size: App.room); glass.host.frame = box.bounds; box.addSubview(glass.host); box.addSubview(web)
+    web.app = self; web.registerForDraggedTypes([.fileURL]); web.navigationDelegate = self; web.setValue(false, forKey: "drawsBackground"); web.autoresizingMask = [.width, .height]; web.allowsMagnification = false
+    box.wantsLayer = true; box.frame = NSRect(origin: .zero, size: App.room); box.addSubview(ground.host); sheet_.frame = box.bounds; sheet_.wantsLayer = true; sheet_.addSubview(web); box.addSubview(sheet_); sheet_.layer?.mask = ground.cut; ground.moved = { [weak self] in self?.look() }; Ticker.shared.screen = { [weak self] in self?.screen }
     box.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp]) { [weak self] _ in self?.look() }
+    NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in self?.pulled() }
     let watch = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in if self?.panel.isVisible == true { self?.look() } }; watch.tolerance = 0.05        // also when a movement was not reported
     NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] e in DispatchQueue.main.async { self?.look() }; return e }
     panel.contentView = box; panel.delegate = self; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.ignoresMouseEvents = true
@@ -103,9 +116,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     #if TESTING
     along = ProcessInfo.processInfo.environment["CLAUDIUS_ALONG"].flatMap(Double.init) ?? (BarPanel.apart ? 0.1 : 0.5); down = 0        // a test does not depend on where an earlier one left it
     #endif
-    ear.report = { [weak self] m in guard let self else { return }; var m = m; if m["held"] != nil, m["done"] != nil, let aimed { m["at"] = aimed }; self.js("heard", m) }; board.wipe = { [weak self] in self?.js("wipe") }; board.light = light
+    ear.report = { [weak self] m in guard let self else { return }; if m["write"] != nil { return self.dictation.heard(m) }; var m = m; if m["held"] != nil, m["done"] != nil, let aimed { m["at"] = aimed }; self.js("heard", m) }; board.wipe = { [weak self] in self?.js("wipe") }; board.light = light
     light.nest = { [weak self] in self?.nest }; light.changed = { [weak self] out in self?.js("light", out) }
-    menus(); shortcuts(); place()
+    menus(); shortcuts(); place(); App.tidy(); Ear.locale = saved.string(forKey: "speech").flatMap { $0.isEmpty ? nil : Locale(identifier: $0) } ?? .current; Ear.learnNames()
     #if TESTING
     flags = { [] }; lastKey = { 0 }        // tests press no real keys
     show(typing: ProcessInfo.processInfo.environment["CLAUDIUS_NOFOCUS"] == nil)
@@ -113,6 +126,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     show()
     #endif
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.place(); self?.board.draw(animated: false) }
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.tellEyes() }
     connect()
     #if TESTING
     listenForTests()
@@ -122,9 +136,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   // Finds the local Claudius service, or starts it.
   func connect() {
     guard !starting else { return }
-    starting = true; glass.show([]); size = NSSize(width: 90, height: 92); solid = App.first; place()
-    let shade = "background:#0d1512e8;box-shadow:inset 0 0 0 .5px #ffffff2e,0 10px 22px -8px #0007"
-    web.loadHTMLString("<body style='margin:30px 0 0;background:transparent;overflow:hidden;text-align:center;font:560 12.5px/26px -apple-system,system-ui;color:#a7b5ae;cursor:default;-webkit-user-select:none'><div style='margin:auto;width:60px;height:60px;border-radius:30px;\(shade)'></div><p style='margin:6px auto 0;width:90px;border-radius:13px;\(shade)'>Starting", baseURL: nil)
+    starting = true; counts = false; watchEscape(false); ground.unroll();        // no question and no task on the screen now, whatever the old page said last
+    size = NSSize(width: 90, height: 94); solid = [App.first]; dress(); ground.go("pill", w: 90, h: 28, y: 96); place()
+    web.loadHTMLString("<body style='margin:96px 0 0;background:transparent;overflow:hidden;text-align:center;font:560 13px/28px -apple-system,system-ui;color:\(ground.wear.ink);cursor:default;-webkit-user-select:none'>\(App.asleep)\(App.arabic ? "يبدأ" : "Starting")", baseURL: nil)
     DispatchQueue.global(qos: .userInitiated).async {
       var problem = "The setup file is missing. Run the installer again."
       var found = read("running.json", Run.self).flatMap { self.answers($0) ? $0 : nil }
@@ -148,42 +162,86 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     _ = done.wait(timeout: .now() + wait + 0.5); return ok
   }
   func answers(_ r: Run) -> Bool { call(r, "/status", "GET", wait: 3) }
+  // The wreath asleep, at the same place and size as the page draws it (Wreath.draw in feel.js, closed). So the disc is not empty before the page is there.
+  static let asleep: String = {
+    let R = 56 * 0.315, leaves = [1.0, -1.0].flatMap { side in (0..<6).map { n -> String in
+      let a = Double.pi / 2 - side * (0.24 + Double(n) * 0.445), turn = a - side * .pi / 2 + .pi / 2 + side * 0.24, l = 56 * 0.232 * (1 - 0.32 * pow(Double(n) / 5, 1.6)) * 0.86
+      return "<path transform='translate(\(cos(a) * R) \(sin(a) * R)) rotate(\(turn * 180 / .pi)) scale(\(l))' d='M0 0C.295 -.16 .357 -.62 0 -1C-.357 -.62 -.295 -.16 0 0'/>" } }
+    return "<svg style='position:absolute;left:50%;top:30px;margin-left:-28px' width='56' height='56' viewBox='-28 -28 56 56' fill='#6e7c76' aria-hidden='true'>\(leaves.joined())</svg>"
+  }()
+  // It could not start: said in the tablet itself in one plain sentence, with a button that tries again. What the log says is for
+  // somebody who can use it, so it is copied and not shown.
+  var why = ""
   func failed(_ why: String) {
-    let a = NSAlert(); a.messageText = "Claudius could not start"; a.informativeText = why; a.addButton(withTitle: "Try again"); a.addButton(withTitle: "Quit")
-    NSApp.activate(ignoringOtherApps: true); if a.runModal() == .alertFirstButtonReturn { connect() } else { leaving = true; NSApp.terminate(nil) }
+    let arabic = App.arabic, w = arabic ? ["لم يبدأ كلاوديوس.", "إنهاء", "حاول مجددًا", "حاول مجددًا. إن تكرر ذلك، فانسخ التفاصيل وأعطها إلى Claude Code.", "انسخ التفاصيل"] : ["Claudius did not start.", "Quit", "Try again", "Try again. If it happens again, copy the details and give them to Claude Code.", "Copy details"], ink = ground.wear.ink, back = ground.wear.back
+    self.why = String(why.prefix(4000))
+    size = NSSize(width: 480, height: 230); solid = [App.first]; ground.go("full", w: 480, h: 166, y: 96, page: true); place()
+    web.loadHTMLString("<body dir='\(arabic ? "rtl" : "ltr")' style='margin:0;background:transparent;overflow:hidden;font:15px/22px -apple-system,system-ui;color:\(ink);cursor:default;-webkit-user-select:none'>\(App.asleep)<style>a{flex:1;height:36px;border-radius:18px;background:\(ink)24;font:560 13px/36px -apple-system;color:\(ink);text-align:center;text-decoration:none}</style><div style='box-sizing:border-box;margin:96px auto 0;width:480px;height:166px;padding:20px;display:flex;flex-direction:column'><b style='font:590 17px/23px -apple-system'>\(w[0])</b><div style='flex:1;margin-bottom:16px;opacity:.8'>\(w[3])</div><div style='display:flex;gap:8px'><a href='about:blank#quit'>\(w[1])</a><a id='details' href='about:blank#details'>\(w[4])</a><a href='about:blank#again' style='background:\(ink);color:\(back)'>\(w[2])</a></div></div>", baseURL: nil)
+    if !panel.isVisible { show(typing: false) }
   }
+  // Only these may be opened from an answer.
+  static func address(_ s: String) -> URL? { guard let u = URLComponents(string: s), let kind = u.scheme?.lowercased(), ["https", "http", "mailto"].contains(kind), u.user == nil, u.password == nil, kind == "mailto" || u.host?.isEmpty == false else { return nil }; return u.url }
+  var opened: URL?
+  // Less see-through and more contrast, when the person has asked macOS for that.
+  func tellEyes() { let w = NSWorkspace.shared; var g = ground.wear; g.solid = w.accessibilityDisplayShouldReduceTransparency; g.sharp = w.accessibilityDisplayShouldIncreaseContrast
+    #if TESTING
+    if let e = ProcessInfo.processInfo.environment["CLAUDIUS_EYES"] { g.solid = e.contains("solid"); g.sharp = e.contains("sharp") }        // to see it as with those settings of macOS
+    #endif
+    ground.put(on: g); js("eyes", ["solid": g.solid, "sharp": g.sharp]) }
+  // Before the page is there, it looks as it did the last time.
+  static var arabic: Bool { Locale.preferredLanguages.first?.hasPrefix("ar") == true }
+  func dress() { let d = UserDefaults.standard; if d.object(forKey: "light") == nil { return tellEyes() }; var g = ground.wear; g.light = d.bool(forKey: "light"); g.own = d.bool(forKey: "ownColours"); if let b = d.string(forKey: "back"), let i = d.string(forKey: "ink") { g.back = b; g.ink = i }; ground.put(on: g); tellEyes() }
 
   // Messages from the page. Only Claudius's own page can load, so only it can send them.
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == "localhost", let b = m.body as? [String: Any], let what = b["do"] as? String else { return }
     switch what {
-    case "copy": if let t = b["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string) }
+    case "copy": if let t = b["text"] as? String { clips.clearContents(); clips.setString(t, forType: .string) }
     case "shape":
       guard let all = b["solid"] as? [[Double]], let w = b["w"] as? Double, let h = b["h"] as? Double, w > 40, h > 30 else { return }
-      glass.show(b["glass"] as? [[Double]] ?? []); solid = all.filter { $0.count == 4 }.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+      solid = all.filter { $0.count == 4 }.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+      if let t = b["body"] as? [String: Any], let kind = t["kind"] as? String, let w = t["w"] as? Double, let h = t["h"] as? Double, let y = t["y"] as? Double { ground.go(kind, w: w, h: h, y: y, page: t["page"] as? Bool == true, drop: t["drop"] as? Bool == true) }
       let next = NSSize(width: min(w, 640), height: min(h, App.room.height - App.edge)); if next != size { size = next; place(gently: true) }; look()
     case "grab": shift = nil; place(); grab = (mouse(), spot.origin)
     case "move": drag()
     case "drop": grab = nil; look(); UserDefaults.standard.set(along, forKey: "along"); UserDefaults.standard.set(down, forKey: "down")
     case "keepQuiet": ear.keepQuiet()
     case "listen": b["cut"] as? Bool == true ? ear.drop() : b["on"] as? Bool == true ? ear.start() : ear.finish(send: b["send"] as? Bool == true)
+    case "dictate": dictation.on = b["on"] as? Bool == true
     case "patience": if let s = b["seconds"] as? Double { ear.patience = s }
     case "raised": if panel.isKeyWindow || ProcessInfo.processInfo.systemUptime - keyLost < 1.5 { for d in [0.1, 0.4] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { self.panel.makeKey() } } }      // you were typing in the bar: go on typing there
-    case "hello": told = nil; roomTold = 0; place(); tellKeys(); if panel.isKeyWindow { focus() }; attend()       // the page is ready. It never "finishes loading": it keeps a line to the service open
+    case "counts": counts = b["on"] as? Bool == true
+    case "hello": told = nil; counts = false; roomTold = 0; takesFiles = false; ground.unroll(); place(); tellKeys(); tellEyes(); tellLanguages(); if !testing { js("login", SMAppService.mainApp.status == .enabled) }; if panel.isKeyWindow { focus() }; attend()       // the page is ready. It never "finishes loading": it keeps a line to the service open
     case "marks": board.show(b["marks"] as? [[String: Any]] ?? [])
     case "point": if b["gone"] as? Bool == true { light.leave() } else if let x = b["x"] as? Double, let y = b["y"] as? Double { light.go(x, y, b["ms"] as? Double ?? 0, b["press"] as? String, hidden: b["hidden"] as? Bool ?? false) }
     case "colours": if let k = b["back"] as? String, let t = b["text"] as? String { if k != board.back || t != board.ink { board.back = k; board.ink = t; board.draw(animated: false) } }
     case "busy": watchEscape(b["on"] as? Bool == true)
+    case "escaped": escapeUsed = ProcessInfo.processInfo.systemUptime; escapeLast = 0        // the bar used this Esc for something else, such as closing a page
     case "shortcut": learnShortcut()
     case "show": if !panel.isVisible { show(typing: false) }
     case "restart": connect()
+    case "theme":
+      var g = ground.wear; g.light = b["light"] as? Bool == true; g.own = b["own"] as? Bool == true; if let c = b["back"] as? String, let i = b["ink"] as? String { g.back = c; g.ink = i }; ground.put(on: g)
+      let d = UserDefaults.standard; d.set(g.light, forKey: "light"); d.set(g.own, forKey: "ownColours"); d.set(g.back, forKey: "back"); d.set(g.ink, forKey: "ink")
+    case "roll":
+      guard let key = b["key"] as? String, let beat = b["beat"] as? Double, let n = b["n"] as? Int, let row = b["row"] as? Int, let at = b["at"] as? Double else { ground.unroll(); return }
+      ground.roll(key, b["png"] as? String, beat: beat, n: n, row: row, at: at) { [weak self] in self?.js("rolls", key) }
+    case "menu": menu(b["items"] as? [[String: Any]] ?? [])
+    case "names": if let w = b["words"] as? [String: String] { words = w; menus() }
+    case "files": takesFiles = b["on"] as? Bool == true
+    case "speech": if let l = b["id"] as? String { UserDefaults.standard.set(l, forKey: "speech"); Ear.locale = l.isEmpty ? .current : Locale(identifier: l); ear.renew() }
+    // A link the person clicked in an answer. The page has looked at the address, and here it is looked at once more.
+    case "open": if let s = b["url"] as? String, let u = App.address(s) { opened = u; if !testing { NSWorkspace.shared.open(u) } }
+    case "privacy": if !testing, let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(u) }
+    case "login": if !testing { try? b["on"] as? Bool == true ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister(); js("login", SMAppService.mainApp.status == .enabled) }
     case "quit": NSApp.terminate(nil)
     case "bye": leaving = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
     default: break
     }
   }
   func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    let u = a.request.url; decisionHandler(u?.scheme == "about" || (u?.host == "localhost" && u?.port == run?.port && u?.path == "/bar") ? .allow : .cancel)
+    let u = a.request.url; if u?.scheme == "about", a.navigationType == .linkActivated { decisionHandler(.cancel); if u?.fragment == "again" { connect() } else if u?.fragment == "details" { clips.clearContents(); clips.setString(why, forType: .string); web.evaluateJavaScript("document.getElementById('details').textContent = '\(App.arabic ? "نُسخت" : "Copied")'; 0") } else if u?.fragment == "quit" { leaving = true; NSApp.terminate(nil) }; return }
+    decisionHandler(u?.scheme == "about" || (u?.host == "localhost" && u?.port == run?.port && u?.path == "/bar") ? .allow : .cancel)
   }
   func webViewWebContentProcessDidTerminate(_ w: WKWebView) { connect() }
   func js(_ name: String, _ value: Any? = nil) { js(name, all: value.map { [$0] } ?? []) }
@@ -211,9 +269,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   }
   // The middle of the wreath, where the light lives. Counted from the top left of the main display.
   var nest: CGPoint? { panel.isVisible ? solid.first.map { CGPoint(x: panel.frame.minX + $0.midX, y: mainTop() - panel.frame.maxY + $0.midY) } : nil }
-  func takes(_ p: CGPoint) -> Bool { solid.contains { $0.contains(p) } }
+  func takes(_ p: CGPoint, near: CGFloat = 0) -> Bool { solid.contains { $0.insetBy(dx: -near, dy: -near).contains(p) } || ground.now?.insetBy(dx: -near, dy: -near).contains(p) == true }
   // Only the shapes take the mouse. The rest of the window is not there for it.
   func look() {
+    if carries, NSEvent.pressedMouseButtons == 0 { carries = false; dragging(false) }        // let go somewhere else
     guard NSEvent.pressedMouseButtons == 0 || !panel.isVisible else { return }
     let m = mouse(), on = panel.isVisible && takes(CGPoint(x: m.x - panel.frame.minX, y: panel.frame.maxY - m.y))
     #if TESTING
@@ -226,11 +285,66 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     let now = mouse(); if let s = NSScreen.screens.first(where: { $0.frame.contains(now) }) { screen = s }
     let v = screen.visibleFrame, top = origin.y + size.height + now.y - from.y, middle = origin.x + size.width / 2 + now.x - from.x
     down = v.maxY - top < 24 ? 0 : min(v.maxY - top, v.height - 60); along = min(max((middle - v.minX) / v.width, 0), 1)
-    if abs(along - 0.5) < 0.02 { along = 0.5 }
+    let was = snapped; snapped = abs(along - 0.5) < 0.02; if snapped { along = 0.5; if !was { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }        // the trackpad gives a small tap
     place()
   }
+
+  // ---- files dragged here. The window lets the mouse through, so it would never hear of them: it watches for a drag that
+  // carries files, and only then, and only near the bar, does it take the mouse. macOS tells that something is dragged, and
+  // that it is a file. Which one is read when it is dropped here, not before.
+  var carries = false, dragSeen = NSPasteboard(name: .drag).changeCount, hovers = false, takesFiles = false
+  func pulled() {
+    let d = NSPasteboard(name: .drag); if d.changeCount != dragSeen { dragSeen = d.changeCount; carries = d.types?.contains(.fileURL) == true }
+    guard carries, panel.isVisible else { return }
+    #if TESTING
+    if ProcessInfo.processInfo.environment["CLAUDIUS_NO_CATCH"] != nil { return }        // to see what happens without this
+    #endif
+    let m = mouse(), on = takes(CGPoint(x: m.x - panel.frame.minX, y: panel.frame.maxY - m.y), near: 24); if panel.ignoresMouseEvents == on { panel.ignoresMouseEvents = !on }; dragging(on)
+  }
+  func dragging(_ on: Bool) { if on != hovers { hovers = on; js("drag", on) } }
+  func over(_ d: NSDraggingInfo) -> Bool { let p = d.draggingLocation, on = d.draggingPasteboard.types?.contains(.fileURL) == true && takes(CGPoint(x: p.x, y: panel.frame.height - p.y), near: 24); dragging(on); return on }
+  // Only where they are goes on, never what is in them.
+  func dropped(_ b: NSPasteboard) -> Bool {
+    let all = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []; carries = false; hovers = false; js("files", App.about(all)); return !all.isEmpty
+  }
+  static func about(_ all: [URL]) -> [[String: Any]] { all.map { ["name": $0.lastPathComponent, "path": $0.standardizedFileURL.path, "size": (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0] } }
+  // ⌘V: files that were copied, or a picture, go along like files that were dropped. Everything else is pasted as always.
+  #if TESTING
+  var clips = NSPasteboard(name: NSPasteboard.Name("local.claudius.test.clips"))        // a test never touches what the person has copied
+  #else
+  var clips = NSPasteboard.general
+  #endif
+  @objc func pasteHere(_ from: Any?) { if !pasted() { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: from) } }
+  func pasted() -> Bool {
+    let kinds = clips.types ?? []
+    if kinds.contains(.fileURL), let all = clips.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !all.isEmpty { js("files", App.about(all)); return true }
+    guard !kinds.contains(.string), kinds.contains(.png) || kinds.contains(.tiff) else { return false }
+    guard takesFiles else { js("files", [Any]()); return true }        // it says that files do not work here yet, and nothing is written down
+    guard let d = clips.data(forType: .png) ?? clips.data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) else { return false }
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH.mm.ss"; let to = App.pictures.appendingPathComponent("Picture \(f.string(from: Date())).png")
+    try? FileManager.default.createDirectory(at: App.pictures, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    guard FileManager.default.createFile(atPath: to.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return false }; js("files", App.about([to])); return true
+  }
+  // Pictures that were pasted are kept for a day, for the task they belong to.
+  static let pictures = home.appendingPathComponent("pasted")
+  static func tidy() { for f in (try? FileManager.default.contentsOfDirectory(at: pictures, includingPropertiesForKeys: [.creationDateKey])) ?? [] where f.pathExtension == "png" && ((try? f.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast) < Date() - 86400 { try? FileManager.default.removeItem(at: f) } }
+
+  // ---- the menu of a right click on the wreath. The page says what is in it, so all words stand in one place.
+  private(set) var offered: NSMenu?
+  func menu(_ items: [[String: Any]]) {
+    let m = NSMenu(); m.autoenablesItems = false
+    for i in items { guard let id = i["id"] as? String, let t = i["text"] as? String else { m.addItem(.separator()); continue }; let n = m.addItem(withTitle: t, action: #selector(picked(_:)), keyEquivalent: ""); n.target = self; n.representedObject = id; n.isEnabled = i["off"] as? Bool != true }
+    offered = m
+    #if TESTING
+    if BarPanel.apart { return }        // a menu holds everything until it is closed
+    #endif
+    m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil); look()
+  }
+  @objc func picked(_ i: NSMenuItem) { if let id = i.representedObject as? String { js("picked", id) } }
+
   func show(typing: Bool = true) {
     if let s = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }), !panel.isVisible { screen = s; place() }
+    if !panel.isVisible { ground.enter(); if !calm() { panel.alphaValue = 0; NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 } } }
     panel.orderFrontRegardless(); look(); if typing { panel.makeKey(); focus() }
     js("shown"); attend()
   }
@@ -242,8 +356,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     #if TESTING
     if ProcessInfo.processInfo.environment["CLAUDIUS_NOFOCUS"] != nil { taps += 1; return }
     #endif
-    if panel.isVisible && panel.isKeyWindow { panel.orderOut(nil); js("hidden"); look(); attend() } else { show() }
+    if panel.isVisible && panel.isKeyWindow { hide() } else { show() }
   }
+  // While time runs until Claudius sends, pays or deletes something, the bar stays: nobody could stop it when it is not there.
+  var counts = false
+  func hide() { guard !counts else { return }; panel.orderOut(nil); js("hidden"); look(); attend() }
   @objc func stopTask() { if pressed == .talking { pressed = .over; ear.letGo(send: false) }; js("stop") }
 
   // Tells the service when the bar itself is being used, so that this is not
@@ -289,12 +406,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     aimed = nil; guard var best = rests.first else { return }; for r in rests where r.n >= best.n { best = r }
     let on = panel.isVisible && takes(CGPoint(x: best.at.x - panel.frame.minX, y: panel.frame.maxY - best.at.y)); if !on { aimed = [Double(best.at.x), Double(mainTop() - best.at.y)] }
   }
+  lazy var dictation = Dictation(self)        // Dictate.swift
   func talkKeys() {
     let f = flags().intersection([.maskControl, .maskCommand, .maskAlternate, .maskShift]), now = ProcessInfo.processInfo.systemUptime
     if f.isEmpty { fresh = true } else if !f.subtracting(App.talk).isEmpty { fresh = false }        // ⇧⌃⌘ without the ⇧ is still not ⌃⌘
     if pressed == .no {
       guard f == App.talk, fresh, NSEvent.pressedMouseButtons == 0 || testing else { return }
-      pressed = .down; pressedAt = now; rests = []; aimed = nil; rest(); ear.press(); attend(); keyWatch?.invalidate()
+      pressed = .down; pressedAt = now; rests = []; aimed = nil; rest(); dictation.names(); ear.press(); attend(); keyWatch?.invalidate()
       keyWatch = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in self?.talkKeys() }; return
     }
     if !f.isSuperset(of: App.talk) {
@@ -314,13 +432,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       if id.id == 1 { app.hotKey(down) } else if down { app.stopTask() }
       return noErr
     }, 2, &kinds, Unmanaged.passUnretained(self).toOpaque(), nil)
-    for m in [NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] _ in self?.talkKeys() }, NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in self?.talkKeys(); return e }] { if let m { watching.append(m) } }
+    for m in [NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] _ in self?.talkKeys(); self?.dictation.turn() }, NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in self?.talkKeys(); self?.dictation.turn(); return e }] { if let m { watching.append(m) } }
     let d = UserDefaults.standard; hot = register(d.integer(forKey: "hotCode"), d.integer(forKey: "hotKeys"), 1); hotWorks = hot != nil
     keys = register(kVK_Escape, controlKey | optionKey, 2) != nil ? "Esc twice or ⌃⌥Esc stops it" : "Esc twice stops it"
   }
   func register(_ code: Int, _ held: Int, _ id: UInt32) -> EventHotKeyRef? {
     var ref: EventHotKeyRef?; return RegisterEventHotKey(UInt32(code), UInt32(held), EventHotKeyID(signature: 0x434c4455, id: id), GetApplicationEventTarget(), 0, &ref) == noErr ? ref : nil
   }
+  // The languages it can be spoken to in. Those that this Mac already has come first, and work without the internet.
+  func tellLanguages() { Task { let l = await Ear.languages(); await MainActor.run { self.js("languages", all: [l.map { ["id": $0.id, "name": $0.name, "here": $0.here] as [String: Any] }, UserDefaults.standard.string(forKey: "speech") ?? ""]) } } }
   func tellKeys() { js("keys", all: [keys + " · ⌘D talk or type", (UserDefaults.standard.string(forKey: "hotName") ?? "") + (hotWorks ? "" : " (taken)")]) }
 
   // The next key press with ⌃, ⌥ or ⌘ becomes the shortcut that shows the bar.
@@ -343,7 +463,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
   // Esc twice within a second stops the task from any app. Only while it is
   // working, and only the Esc key is looked at.
-  var escape: Timer?, escapeDown = false, escapeLast = 0.0
+  var escape: Timer?, escapeDown = false, escapeLast = 0.0, escapeUsed = 0.0
   func watchEscape(_ on: Bool) {
     escape?.invalidate(); escape = nil; escapeLast = 0; guard on else { return }
     escapeDown = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
@@ -351,20 +471,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   }
   func escapeIs(_ down: Bool) {
     defer { escapeDown = down }; guard down, !escapeDown else { return }
-    let now = ProcessInfo.processInfo.systemUptime; if now - escapeLast < 1 { escapeLast = 0; stopTask() } else { escapeLast = now }
+    let now = ProcessInfo.processInfo.systemUptime; if now - escapeUsed < 0.15 { escapeLast = 0; return }        // the page may be told first
+    if now - escapeLast < 1 { escapeLast = 0; stopTask() } else { escapeLast = now }
   }
   @objc func talkOrType() { if !panel.isVisible || !panel.isKeyWindow { show() }; js("swap") }
 
+  // The words of the Mac's own menus, from the page, in its language.
+  var words: [String: String] = [:]
   func menus() {
+    func w(_ k: String, _ plain: String) -> String { words[k] ?? plain }
     let bar = NSMenu(), a = NSMenu(), e = NSMenu(title: "Edit")
     func item(_ m: NSMenu, _ t: String, _ s: Selector, _ k: String, _ target: AnyObject? = nil) { let i = m.addItem(withTitle: t, action: s, keyEquivalent: k); i.target = target }
-    item(a, "Show or hide the bar", #selector(toggle), "", self); item(a, "Stop the current task", #selector(stopTask), "", self); item(a, "Switch between talking and typing", #selector(talkOrType), "d", self); a.addItem(.separator()); item(a, "Quit Claudius", #selector(NSApplication.terminate(_:)), "q")
+    item(a, w("toggle", "Show or hide the bar"), #selector(toggle), "", self); item(a, w("stop", "Stop the current task"), #selector(stopTask), "", self); item(a, w("swap", "Switch between talking and typing"), #selector(talkOrType), "d", self); a.addItem(.separator()); item(a, w("quit", "Quit Claudius"), #selector(NSApplication.terminate(_:)), "q")
     item(e, "Undo", Selector(("undo:")), "z"); item(e, "Redo", Selector(("redo:")), "Z"); e.addItem(.separator())
-    item(e, "Cut", #selector(NSText.cut(_:)), "x"); item(e, "Copy", #selector(NSText.copy(_:)), "c"); item(e, "Paste", #selector(NSText.paste(_:)), "v"); item(e, "Select all", #selector(NSText.selectAll(_:)), "a")
+    item(e, "Cut", #selector(NSText.cut(_:)), "x"); item(e, "Copy", #selector(NSText.copy(_:)), "c"); item(e, "Paste", #selector(pasteHere(_:)), "v", self); item(e, "Select all", #selector(NSText.selectAll(_:)), "a")
     for m in [a, e] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
     NSApp.mainMenu = bar
   }
-  func applicationDockMenu(_ s: NSApplication) -> NSMenu? { let m = NSMenu(); let i = m.addItem(withTitle: "Stop the current task", action: #selector(stopTask), keyEquivalent: ""); i.target = self; return m }
+  func applicationDockMenu(_ s: NSApplication) -> NSMenu? { let m = NSMenu(); let i = m.addItem(withTitle: words["stop"] ?? "Stop the current task", action: #selector(stopTask), keyEquivalent: ""); i.target = self; return m }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
   func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
   // Quitting the app also closes the service, so nothing keeps running unseen.
@@ -404,7 +528,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         let s = DispatchSemaphore(value: 0)
         DispatchQueue.main.async {
           let done: (Any?) -> Void = { print("=> \($0 ?? "null")".replacingOccurrences(of: "\n", with: " ")); s.signal() }
-          if l == "frame" { let v = self.screen.visibleFrame; done("frame \(self.panel.convertToScreen(NSRect(x: (App.room.width - self.size.width) / 2, y: App.room.height - App.edge - self.size.height, width: self.size.width, height: self.size.height))) visible \(self.panel.isVisible) key \(self.panel.isKeyWindow) level \(self.panel.level.rawValue) screen \(v) window \(self.panel.windowNumber) front \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") keys \(self.keys) hot \(UserDefaults.standard.string(forKey: "hotName") ?? "")") }
+          if Probe.take(l, self.panel, self.web, done) {}
+          else if l == "frame" { let v = self.screen.visibleFrame; done("frame \(self.panel.convertToScreen(NSRect(x: (App.room.width - self.size.width) / 2, y: App.room.height - App.edge - self.size.height, width: self.size.width, height: self.size.height))) visible \(self.panel.isVisible) key \(self.panel.isKeyWindow) level \(self.panel.level.rawValue) screen \(v) window \(self.panel.windowNumber) front \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") keys \(self.keys) hot \(UserDefaults.standard.string(forKey: "hotName") ?? "")") }
           else if l == "toggle" { self.toggle(); done("ok") } else if l == "stop" { self.stopTask(); done("ok") } else if l == "reopen" { self.show(); done("ok") }
           else if l == "sound" { done(soundIsPlaying()) }
           else if l == "pointer" { let p = self.light; done("visible \(p.panel.isVisible && p.panel.alphaValue > 0.5) at \(Int(p.at.x)) \(Int(p.at.y)) presses \(p.presses) clicks \(!p.panel.ignoresMouseEvents)") }
@@ -413,12 +538,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             let p = l.split(separator: " ").compactMap { Double($0) }, from = self.mouse(), pull = l.hasPrefix("pull "), at = pull ? NSPoint(x: from.x + p[0], y: from.y - p[1]) : NSPoint(x: self.panel.frame.minX + p[0], y: self.panel.frame.maxY - p[1]); self.pretend = true
             if pull { let a = self.spot; self.shift = nil; self.grab = (from, a.origin); self.mouse = { at }; self.drag(); self.grab = nil; let b = self.spot; done("moved \(Int((b.midX - a.midX).rounded())) \(Int((a.maxY - b.maxY).rounded()))") } else { self.mouse = { at }; self.look(); done("takes \(!self.panel.ignoresMouseEvents) inside \(self.inside)") }
           }
-          else if l == "mouse" { done("takes \(!self.panel.ignoresMouseEvents) solid \(self.solid.count) nest \(self.nest.map { "\(Int($0.x)) \(Int($0.y))" } ?? "none")") }
+          else if l.hasPrefix("clip ") {        // puts something in the test's own clipboard, and pastes it: "clip text <words>", "clip file <path>", "clip picture"
+            let p = l.split(separator: " ", maxSplits: 2).map(String.init), c = self.clips; c.clearContents()
+            if p[1] == "text" { c.setString(p[2], forType: .string) } else if p[1] == "file" { c.writeObjects([URL(fileURLWithPath: p[2]) as NSURL]) } else { c.setData(NSImage(size: NSSize(width: 8, height: 8), flipped: false) { NSColor.green.setFill(); $0.fill(); return true }.tiffRepresentation, forType: .tiff) }
+            done("taken \(self.pasted())")
+          }
+          else if l == "offered" { done(self.offered?.items.map { $0.isSeparatorItem ? "-" : $0.isEnabled ? $0.title : "(\($0.title))" }.joined(separator: ", ") ?? "none") }        // the menu of a right click
+          else if l.hasPrefix("pick ") { if let i = self.offered?.items.first(where: { $0.title == String(l.dropFirst(5)) }) { self.picked(i); done("ok") } else { done("no such line") } }
+          else if l.hasPrefix("ground") { let g = self.ground, n = g.now.map { "\(Int($0.minX)) \(Int($0.minY)) \(Int($0.width)) \(Int($0.height))" } ?? "none"; done("\(n) still \(g.still)") }
+          else if l == "names" { done(Ear.apps.count) } else if l == "speaks" { done(Ear.locale.identifier) }        // how many, never which
+          else if l == "leaves" { done(self.ground.leaves) }        // who moves them: "display" or "page"
+          else if l == "mouse" { done("takes \(!self.panel.ignoresMouseEvents) solid \(self.solid.count + (self.ground.now == nil ? 0 : 1)) nest \(self.nest.map { "\(Int($0.x)) \(Int($0.y))" } ?? "none")") }
           else if l.hasPrefix("look ") { self.picture(String(l.dropFirst(5))); done("ok") }        // "look <kind of background> <x> <y> <w> <h> <file>"
           else if l == "board" { let b = self.board; done("sheets \(b.sheets.filter { $0.isVisible }.count) clicks \(b.sheets.contains { !$0.ignoresMouseEvents }) shapes \(b.pieces) cross \(b.cross.isVisible) \(b.cross.frame)") }
+          else if l == "opened" { done(self.opened?.absoluteString ?? "none"); self.opened = nil }
           else if l == "cross" { (self.board.cross.contentView as? NSButton)?.performClick(nil); done("ok") }
           else if l.hasPrefix("escape ") { self.escapeIs(true); self.escapeIs(false); let gap = Double(l.dropFirst(7)) ?? 0; DispatchQueue.main.asyncAfter(deadline: .now() + gap) { self.escapeIs(true); self.escapeIs(false); done("ok") } }
-          else if l == "taps" { done(self.taps) } else if l == "hide" { self.panel.orderOut(nil); self.js("hidden"); done("ok") }
+          else if l == "taps" { done(self.taps) } else if l == "hide" { self.hide(); done("ok") }
           else if l.hasPrefix("key ") {        // "key down": ⌃⌘ are pressed. "key is up": they were let go, but no word of it came. "key other down": a letter as well, which macOS tells late. "key shift down": ⇧ as well.
             let p = l.split(separator: " ").map(String.init), d = p.last == "down"
             if p[1] == "other" { let at = ProcessInfo.processInfo.systemUptime; self.lastKey = { d && ProcessInfo.processInfo.systemUptime - at > 0.55 ? at : 0 } } else { let f: CGEventFlags = p[1] == "shift" ? (d ? [.maskControl, .maskCommand, .maskShift] : App.talk) : p[1] == "control" ? (d ? .maskControl : []) : d ? App.talk : []; self.flags = { f }; if p[1] != "is" { self.talkKeys() } }; done("ok \(self.pressed)")
@@ -428,6 +564,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             SetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id); let r = SendEventToEventTarget(e, GetApplicationEventTarget()); done(r == noErr ? "ok" : "error \(r)")
           }
           else if l.hasPrefix("points ") { let p = l.dropFirst(7).split(separator: " ").compactMap { Double($0) }; self.mouse = { NSPoint(x: p[0], y: Double(mainTop()) - p[1]) }; done("ok") }        // a mouse of its own, for the tests
+          else if l.hasPrefix("write ") { done(self.dictation.test(String(l.dropFirst(6)))) }
           else if l.hasPrefix("says ") { setenv("CLAUDIUS_KEY_SOUND", String(l.dropFirst(5)), 1); done("ok") }
           else if l.hasPrefix("hear ") { self.ear.report(["text": String(l.dropFirst(5)), "done": true, "more": true]); done("ok") }
           else if l.hasPrefix("click ") {     // real mouse events, in page coordinates

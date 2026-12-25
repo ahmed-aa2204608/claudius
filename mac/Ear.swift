@@ -1,6 +1,7 @@
 // Listening. The microphone stays open, and each thing you say is sent when you
 // have really finished: Claudius goes by the sound of your voice, not only by
 // the words, and waits longer when a sentence sounds unfinished.
+import AppKit
 import AVFoundation
 import Speech
 
@@ -13,11 +14,35 @@ protocol Hearing: AnyObject {
   func hurry() async                               // it is quiet: give the last words now, without ending the phrase
   func finish() async -> String                    // ends the phrase and gives its final words
   func last() async -> String                      // no more sound comes: waits until all of it has been recognised
+  var details: [String: Any] { get }               // word by word, from both recognisers, when there are two
+  var piece: (() -> Void)? { get set }             // a part of it is final now: details has more in it
   func rest() -> Bool                              // makes room for another one. False when both can work side by side
   func wake()
   func close()
 }
-extension Hearing { func rest() -> Bool { false }; func wake() {} }
+extension Hearing { func rest() -> Bool { false }; func wake() {}; var details: [String: Any] { [:] }; var piece: (() -> Void)? { get { nil } set {} } }
+
+// What one recogniser heard, word by word: the word, from when to when it sounded, and how sure it is of it (0 to 1).
+struct Track {
+  typealias Word = (t: String, from: Double, to: Double, sure: Double)
+  private(set) var words: [Word] = [], maybe: [(from: Double, to: Double, texts: [String])] = [], spans: [(from: Double, to: Double)] = []
+  // Recognition gives parts of a finished piece once more, and also pieces that overlap. What lies inside a longer piece is
+  // dropped, and otherwise a piece takes the place of all words that sounded at the same time. So no word is there twice.
+  // While the person still speaks, the second recogniser gives only guesses. The newest one stands for all that is not final yet.
+  private var guess: [Word] = []
+  mutating func suppose(_ list: [Word]) { let end = spans.map(\.to).max() ?? 0; guess = list.filter { ($0.from + $0.to) / 2 > end }.map { ($0.t, $0.from, $0.to, -1) } }        // -1: only a guess, and its times are rough
+  mutating func take(_ list: [Word], _ from: Double, _ to: Double, _ texts: [String]) {
+    if spans.contains(where: { $0.from <= from + 0.05 && $0.to >= to - 0.05 }) { return }
+    spans.removeAll { $0.from >= from - 0.05 && $0.to <= to + 0.05 }; spans.append((from, to))
+    let a = min(from, list.first?.from ?? from), z = max(list.last?.to ?? from, from)
+    words.removeAll { let m = ($0.from + $0.to) / 2; return m > a && m < z }; words.append(contentsOf: list); words.sort { $0.from < $1.from }
+    guess = guess.filter { $0.from >= to - 0.05 }
+    maybe.removeAll { $0.from >= from - 0.05 && $0.to <= to + 0.05 }; if texts.count > 1 { maybe.append((from, to, texts)) }
+  }
+  private static func short(_ x: Double) -> Double { (x * 100).rounded() / 100 }
+  var list: [[Any]] { (words + guess).map { [$0.t, Track.short($0.from), Track.short($0.to), Track.short($0.sure)] } }
+  var others: [[Any]] { maybe.sorted { $0.from < $1.from }.map { [Track.short($0.from), Track.short($0.to), Array($0.texts.prefix(4))] } }
+}
 
 // Recognition can fail to come back. Then it goes on with the words that are there.
 func inTime(_ seconds: Double, _ work: @escaping () async -> Void) async {
@@ -68,24 +93,53 @@ struct Pieces {
 @available(macOS 26, *)
 final class OpenHearing: Hearing {
   var words: (String) -> Void = { _ in }
-  private let locale: Locale, lock = NSLock(); private var said = Pieces(), analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, convert: AVAudioConverter?, format: AVAudioFormat?, reader: Task<Void, Never>?
-  private init(_ l: Locale) { locale = l }
+  var piece: (() -> Void)?
+  private let locale: Locale, names: Bool, lock = NSLock(); private var said = Pieces(), main = Track(), second = Track(), analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, convert: AVAudioConverter?, format: AVAudioFormat?, reader: Task<Void, Never>?, other: Task<Void, Never>?
+  private init(_ l: Locale, _ n: Bool) { locale = l; names = n }
   // Only a language that is already on this Mac, so nothing is downloaded and nothing leaves the computer.
-  static func make() async -> OpenHearing? {
-    guard SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else { return nil }
-    return await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == l.identifier(.bcp47) } ? OpenHearing(l) : nil
+  // names: a second recogniser hears the same sound. This one is better at whole sentences but takes no list of names; the
+  // other one knows the names it is given, and is worse at the rest. The service puts the two together (core/heard.mjs).
+  static func make(names: Bool = false) async -> OpenHearing? {
+    guard SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: Ear.locale) else { return nil }
+    return await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == l.identifier(.bcp47) } ? OpenHearing(l, names) : nil
   }
+  private func dictation() async -> DictationTranscriber? {
+    guard names else { return nil }; let here = await DictationTranscriber.installedLocales, mine = locale.identifier(.bcp47), lang = locale.language.languageCode
+    // Asked for something like British English, macOS can answer with that of Singapore. So the very same comes first, then any of that language. None on this Mac: then without it.
+    guard let l = here.first(where: { $0.identifier(.bcp47) == mine }) ?? here.first(where: { $0.language.languageCode == lang }) else { return nil }
+    return DictationTranscriber(locale: l, contentHints: [.shortForm], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults, .alternativeTranscriptions], attributeOptions: [.transcriptionConfidence, .audioTimeRange])
+  }
+  private static func parts(_ a: AttributedString, _ from: Double, _ to: Double) -> [Track.Word] {
+    a.runs.flatMap { r -> [Track.Word] in        // now and then a run holds more than one word
+      let all = String(a[r.range].characters).split(whereSeparator: \.isWhitespace).map(String.init), t = r.audioTimeRange, z0 = t?.start.seconds ?? from, z1 = t?.end.seconds ?? to, each = (z1 - z0) / Double(max(all.count, 1))
+      return all.enumerated().map { ($1, z0 + each * Double($0), z0 + each * Double($0 + 1), r.transcriptionConfidence ?? 1) }
+    }
+  }
+  private func put(_ text: AttributedString, _ alternatives: [AttributedString], _ from: Double, _ to: Double, second b: Bool) {
+    let w = OpenHearing.parts(text, from, to), more = alternatives.map { String($0.characters).trimmingCharacters(in: .whitespaces) }
+    lock.lock(); if b { second.take(w, from, to, more) } else { main.take(w, from, to, more) }; lock.unlock(); piece?()
+  }
+  private func suppose(_ text: AttributedString, _ from: Double, _ to: Double) {
+    let w = OpenHearing.parts(text, from, to)
+    #if TESTING
+    if ProcessInfo.processInfo.environment["TRACE"] == "2" { print("  guess", w.map { "\($0.t)@\(($0.from * 10).rounded() / 10)" }.joined(separator: " ")) }
+    #endif
+    lock.lock(); second.suppose(w); lock.unlock()
+  }
+  var details: [String: Any] { lock.lock(); defer { lock.unlock() }; return names ? ["a": main.list, "b": second.list, "maybe": main.others + second.others] : [:] }
   func open(_ from: AVAudioFormat) async -> String? {
-    let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-    let an = SpeechAnalyzer(modules: [tr], options: .init(priority: .userInitiated, modelRetention: .processLifetime)), hints = AnalysisContext()
-    hints.contextualStrings = [.general: Ear.expected]; try? await an.setContext(hints)
-    guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]), let c = AVAudioConverter(from: from, to: f) else { return "Speech recognition is not available right now." }
+    let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: names ? [.transcriptionConfidence, .audioTimeRange] : [])
+    let di = await dictation(), all: [any SpeechModule] = di.map { [tr, $0] } ?? [tr]
+    let an = SpeechAnalyzer(modules: all, options: .init(priority: .userInitiated, modelRetention: .processLifetime)), hints = AnalysisContext()
+    hints.contextualStrings = [.general: Ear.names()]; try? await an.setContext(hints)        // only the second one goes by it
+    guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: all), let c = AVAudioConverter(from: from, to: f) else { return "Speech recognition is not available right now." }
     let (stream, k) = AsyncStream<AnalyzerInput>.makeStream(); analyzer = an; feed = k; convert = c; format = f
     reader = Task { [weak self] in do { for try await r in tr.results {
       #if TESTING
       if ProcessInfo.processInfo.environment["TRACE"] != nil { print("  ", r.isFinal ? "final" : "maybe", r.range.start.seconds, r.range.end.seconds, String(r.text.characters)) }
       #endif
-      self?.take(String(r.text.characters), r.isFinal, r.range.start.seconds, r.range.end.seconds) } } catch {} }
+      self?.take(String(r.text.characters), r.isFinal, r.range.start.seconds, r.range.end.seconds); if r.isFinal, let self, self.names { self.put(r.text, r.alternatives, r.range.start.seconds, r.range.end.seconds, second: false) } } } catch {} }
+    if let di { other = Task { [weak self] in do { for try await r in di.results { let a = r.range.start.seconds, z = r.range.end.seconds; if r.isFinal { self?.put(r.text, r.alternatives, a, z, second: true) } else { self?.suppose(r.text, a, z) } } } catch {} } }
     do { try await an.prepareToAnalyze(in: f); try await an.start(inputSequence: stream) } catch { return "Speech recognition could not be started." }
     return nil
   }
@@ -100,15 +154,15 @@ final class OpenHearing: Hearing {
   }
   func hurry() async { let a = analyzer; await inTime(2) { try? await a?.finalize(through: nil) } }
   func last() async -> String {
-    feed?.finish(); let a = analyzer, r = reader
-    await inTime(2.5) { try? await a?.finalizeAndFinishThroughEndOfInput(); await r?.value }; return take()
+    feed?.finish(); let a = analyzer, r = reader, o = other
+    await inTime(2.5) { try? await a?.finalizeAndFinishThroughEndOfInput(); await r?.value; await inTime(0.6) { await o?.value } }; return take()
   }
   func finish() async -> String {
     let a = analyzer; await inTime(2) { try? await a?.finalize(through: nil) }
     for _ in 0..<20 where waiting() { try? await Task.sleep(for: .milliseconds(20)) }
     return take()
   }
-  func close() { feed?.finish(); feed = nil; reader?.cancel(); let a = analyzer; analyzer = nil; Task { await a?.cancelAndFinishNow() } }
+  func close() { feed?.finish(); feed = nil; reader?.cancel(); other?.cancel(); let a = analyzer; analyzer = nil; Task { await a?.cancelAndFinishNow() } }
 }
 
 final class OlderHearing: Hearing {
@@ -119,13 +173,13 @@ final class OlderHearing: Hearing {
   var recognise: (SFSpeechRecognizer?, SFSpeechAudioBufferRecognitionRequest, @escaping (String?, Bool) -> Void) -> SFSpeechRecognitionTask? = { r, q, say in r?.recognitionTask(with: q) { a, e in say(a?.bestTranscription.formattedString, e != nil || a?.isFinal == true) } }
   func open(_ from: AVAudioFormat) async -> String? {
     guard await withCheckedContinuation({ k in SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0) } }) == .authorized else { return Ear.allow }
-    recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    recognizer = SFSpeechRecognizer(locale: Ear.locale) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     guard recognizer?.isAvailable == true else { return "Speech recognition is not available right now." }
     next(); return nil
   }
   private func next() {
-    let r = SFSpeechAudioBufferRecognitionRequest(); r.shouldReportPartialResults = true; r.taskHint = .dictation; r.addsPunctuation = true; r.contextualStrings = Ear.expected
-    if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
+    let r = SFSpeechAudioBufferRecognitionRequest(); r.shouldReportPartialResults = true; r.taskHint = .dictation; r.addsPunctuation = true; r.contextualStrings = Ear.expected + Ear.known.prefix(60)
+    if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true; r.contextualStrings += Ear.apps }        // the names of the apps never leave this Mac
     lock.lock(); request = r; round += 1; let mine = round; lock.unlock()
     task = recognise(recognizer, r) { [weak self] text, done in
       guard let self, self.round == mine else { return }
@@ -172,6 +226,8 @@ struct Level {
 final class Held {
   private let lock = NSLock(); private var kept: [AVAudioPCMBuffer] = [], hearing: Hearing?, level = Level(), heard = 0.0, voiceAt = 0.0, shut = false, latest = "", opening: Task<Void, Never>?
   private(set) var problem: String?; var counts = false        // counts: it is really held, not only a tap
+  var writes = false, piece: (([String: Any]) -> Void)?        // writes: its words go into a field, not to Claudius. piece: more of it is final
+  private(set) var details: [String: Any] = [:]
   let since = ProcessInfo.processInfo.systemUptime
   var words: (String) -> Void = { _ in }, off: (() -> Void)?        // off: switches off its own microphone, if it has one
   private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
@@ -199,6 +255,7 @@ final class Held {
       while locked({ kept.isEmpty && !shut }) { try? await Task.sleep(for: .milliseconds(20)) }
       guard let format = locked({ kept.first?.format }) else { return }
       let h = await make(); h.words = { [weak self] t in guard let self else { return }; self.locked { self.latest = t }; self.words(t) }
+      if writes { h.piece = { [weak self, weak h] in if let self, let h { self.piece?(h.details) } } }
       if let wrong = await h.open(format) { problem = wrong; return h.close() }
       // Recognition misses a short word right at the start of the sound. So it gets a moment of silence first.
       locked { if let q = Held.silence(format) { h.add(q) }; for b in kept { h.add(b) }; kept = []; hearing = h }
@@ -212,7 +269,7 @@ final class Held {
     while now - t < 0.36, locked({ !shut && (heard - from < 0.12 || heard - voiceAt < 0.15) }) { try? await Task.sleep(for: .milliseconds(10)) }
     full(); let o = opening; await inTime(4) { await o?.value }
     guard let h = locked({ hearing }) else { return "" }
-    let all = await h.last(); h.close(); return all.isEmpty ? locked { latest } : all
+    let all = await h.last(); details = h.details; h.close(); return all.isEmpty ? locked { latest } : all
   }
   func drop() { full(); let o = opening; Task { [self] in await o?.value; locked { hearing }?.close() } }
 }
@@ -248,6 +305,34 @@ enum Others {
 final class Ear {
   // What is said to it most, so that it is recognised over other voices.
   static let expected = ["Claudius", "Hey Claudius", "Claudius, stop", "Stop", "Stop the video", "Pause the video", "Close the video", "Mute the video", "Mute", "Close the audio", "Turn off the sound", "Skip the ad", "Close the pop-up"]
+  // The language the person speaks: that of the Mac, or the one they chose.
+  static var locale = Locale.current
+  // The names of the apps on this Mac, so that “open Figma” is not heard as “open pigment”.
+  private(set) static var apps: [String] = []
+  // Names that are likely right now: those the person taught it, open apps, words of window titles. From the service, newest first.
+  static var known: [String] = []
+  // The list for the recogniser that goes by one. Apple allows 100, and a long phrase spoils more than it helps.
+  static func names() -> [String] {
+    var seen: Set<String> = [], all: [String] = []; let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
+    for n in known + open + ["Claudius"] + apps where (2...30).contains(n.count) && n.split(separator: " ").count <= 3 && seen.insert(n.lowercased()).inserted { all.append(n) }
+    return Array(all.prefix(100))
+  }
+  static func learnNames() {
+    DispatchQueue.global(qos: .utility).async {
+      let f = FileManager.default, all = ["/Applications", "/System/Applications", "/Applications/Utilities", "/System/Applications/Utilities", f.homeDirectoryForCurrentUser.path + "/Applications"].flatMap { d in ((try? f.contentsOfDirectory(atPath: d)) ?? []).filter { $0.hasSuffix(".app") && !$0.hasPrefix(".") }.map { String($0.dropLast(4)) } }
+      let names = Array(Set(all)).filter { (2...30).contains($0.count) }.sorted().prefix(150); DispatchQueue.main.async { apps = Array(names) }
+    }
+  }
+  // The service has to know the language: “um” is a noise in English and a word in German.
+  static func told(_ d: [String: Any]) -> [String: Any] { d.merging(["lang": locale.identifier(.bcp47)]) { a, _ in a } }
+  // Languages for Settings, each by its own name. Those that work without the internet first.
+  static func languages() async -> [(id: String, name: String, here: Bool)] {
+    var here: Set<String> = []; if #available(macOS 26, *), SpeechTranscriber.isAvailable { here = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) }) }
+    let all = here.union(SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) })
+    return all.map { id in let n = Locale(identifier: id).localizedString(forIdentifier: id) ?? id; return (id, n.prefix(1).uppercased() + n.dropFirst(), here.contains(id)) }.sorted { $0.here != $1.here ? $0.here : $0.name.localizedCompare($1.name) == .orderedAscending }
+  }
+  // Another language was chosen: open listening goes on with it.
+  func renew() { if on { again() } }
   static let allow = "Allow Claudius under Microphone in System Settings, Privacy & Security, and under Speech Recognition if it is listed there."
   private var engine = AVAudioEngine(), hearing: Hearing?, tick: Timer?, round = 0, level = Level(), lock = NSLock(), change: NSObjectProtocol?
   private var text = "", voiceAt = 0.0, textAt = 0.0, ending = false, heard = 0.0, hurried = -1.0, asked = 0.0, caught = 0.0, sounds = 0, shown: Float = 0
@@ -271,6 +356,7 @@ final class Ear {
   private var now: Double { ProcessInfo.processInfo.systemUptime }
 
   private static func recogniser() async -> Hearing { if #available(macOS 26, *), let new = await OpenHearing.make() { return new }; return OlderHearing() }
+  static func both() async -> Hearing { if #available(macOS 26, *), let new = await OpenHearing.make(names: true) { return new }; return OlderHearing() }
 
   func start() {
     guard !on else { return }
@@ -410,8 +496,9 @@ final class Ear {
   // heard before does not count: only what is said while the key is down is meant for Claudius.
   private var key: Held?, holds: [Held] = [], resting: Hearing?, meter: Timer?
   // The key goes down. It may be only a tap, so nothing is recognised or shown yet.
-  func press() {
-    let k = Held(); key = k; lock.lock(); holds.append(k); lock.unlock(); if on, hearing != nil { return }
+  // writes: what is said goes into the field with the cursor, instead of to Claudius.
+  func press(writes: Bool = false) {
+    let k = Held(); k.writes = writes; key = k; lock.lock(); holds.append(k); lock.unlock(); if on, hearing != nil { return }
     #if TESTING
     own(k)
     #else
@@ -430,6 +517,7 @@ final class Ear {
     refusal = Ear.listen(on: e) { [weak k] b in k?.add(b) }
     #endif
   }
+  private func tell(_ k: Held, _ more: [String: Any]) { var m = more; m["held"] = true; if k.writes { m["write"] = true }; report(m) }
   // It is held: now it counts.
   func hold() {
     guard let k = key else { return }
@@ -440,9 +528,10 @@ final class Ear {
     lock.lock(); k.counts = true; lock.unlock()
     if on, let h = hearing { if h.rest() { resting = h; text = "" } else { drop() } }
     if refusal == nil { loud = soundIsPlaying(); if loud, hushed == 0, Others.aloud { lower(true) } }
-    k.words = { [weak self] t in DispatchQueue.main.async { if let self, self.key === k { self.report(["text": t, "held": true]) } } }
-    report(["text": "", "held": true]); if refusal != nil { return letGo(send: false) }
-    k.open(Ear.recogniser)
+    k.words = { [weak self] t in DispatchQueue.main.async { if let self, self.key === k { self.tell(k, ["text": t]) } } }
+    k.piece = { [weak self] d in DispatchQueue.main.async { if let self, self.key === k { self.tell(k, ["piece": Ear.told(d)]) } } }
+    tell(k, ["text": ""]); if refusal != nil { return letGo(send: false) }
+    k.open(Ear.both)
     meter?.invalidate(); meter = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in guard let self, let k = self.key else { return t.invalidate() }; self.report(["level": Double(k.loudness)]) }
   }
   // Held for very long, perhaps by mistake: the microphone stops. What was said is sent when the key is let go.
@@ -451,12 +540,12 @@ final class Ear {
     guard let k = key else { return }; key = nil; let t = now, wrong = refusal, short = t - k.since < 1; refusal = nil
     let over = { [self] in
       lock.lock(); holds.removeAll { $0 === k }; let free = !holds.contains { $0.counts }; lock.unlock()
-      if free, let r = resting { resting = nil; if r === hearing { r.wake() } }; k.words = { _ in }; lower(false)
+      if free, let r = resting { resting = nil; if r === hearing { r.wake() } }; k.words = { _ in }; k.piece = nil; lower(false)
     }
-    guard send else { k.drop(); over(); if k.counts { var m: [String: Any] = ["text": "", "held": true, "done": true, "dropped": true]; if let wrong { m["error"] = wrong }; report(m) }; return }
+    guard send else { k.drop(); over(); if k.counts { var m: [String: Any] = ["text": "", "done": true, "dropped": true]; if let wrong { m["error"] = wrong }; tell(k, m) }; return }
     Task { @MainActor in
       let said = await k.end(); over()
-      var m: [String: Any] = ["text": said, "held": true, "done": true, "after": Int((now - t) * 1000), "loud": loud]; if said.isEmpty, short { m["dropped"] = true }; if let p = k.problem { m["error"] = p }; report(m)
+      var m: [String: Any] = ["text": said, "done": true, "after": Int((now - t) * 1000), "loud": loud]; m["words"] = Ear.told(k.details); if said.isEmpty, short { m["dropped"] = true }; if let p = k.problem { m["error"] = p }; tell(k, m)
     }
   }
   // Switched off. What was already said is still sent, unless it is dropped.

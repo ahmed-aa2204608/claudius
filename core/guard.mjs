@@ -189,6 +189,12 @@ const BUYS = /^(?:purchase|buy-?now|place-?order|one-?click)$/i
 export function needsYesToOpen(address, signedIn = false) { const d = deed(address); return d ? { question: `Open an address that does something at once (“${d}”)`, firm: signedIn && BUYS.test(d.replace(/_/g, '-')) } : null }
 // A link that only leads to another page. One without an address, or with a script or a method behind it, is a button in disguise.
 const leads = ({ role, url, acts }) => role === 'link' && !acts && /^https?:/i.test(url ?? '') && !/#$/.test(url)
+// Read through accessibility, a link does not tell whether a method hangs on it. One that says nothing but the deed, “Approve”
+// or “Buy”, is taken for a button, unless its address is plainly a page of that name.
+export const deedOnly = (label, url) => {
+  const s = flat(label), w = s.toLowerCase().split(' ').filter(Boolean); if (!w.length || w.length > 2 || !(PAYS.test(s) || DECIDES.test(s) || DECIDES_SIGNS.test(s))) return false
+  let path = ''; try { path = decodeURIComponent(new URL(url).pathname).toLowerCase() } catch {} return !w.some(x => x.length > 2 && path.includes(x))
+}
 const cookies = (label, view) => !!view.dialog && /cookie/i.test(view.text) && DECLINE.some(r => r.test(String(label).trim()))
 
 // facts: what the page itself says about the control. role, url: a link and where it goes. acts: a script or a method hangs on it.
@@ -270,6 +276,17 @@ export function sameLink(was, now) {
   if ((was || '') === (now || '')) return true
   let a, b; try { a = new URL(was); b = new URL(now) } catch { return false }
   const rest = u => JSON.stringify([u.origin, u.username, u.pathname, u.hash, [...u.searchParams].map(([k, v]) => FRESH.test(k) || STAMP.test(v) ? [k] : [k, v])]); return rest(a) === rest(b)
+}
+
+// The title of a tab that may show money or passwords. Only the title is known there, not the address. Names that are ordinary
+// words too count only where a site puts its own name: at the start, or after a dash or a bar.
+const SECRET_TITLE = words('pass ?words?|passcodes?|passwörter|mots? de passe|contraseñas?|парол[ьи]|كلمات? (?:ال)?مرور|online banking|hsbc|barclays|citi(?:bank)?|wells ?fargo|american express|western union|qnb|cbq|qib|paypal|venmo|coinbase|binance|robinhood|etoro|payoneer|charles schwab|metamask|tradingview'), SECRET_NAME = /(?:^|[-–—|·:]\s*)(?:chase|wise|fidelity|vanguard|schwab|stripe|revolut|kraken|plaid)(?![\p{L}\p{N}])/iu
+export const secretTitle = t => { t = String(t ?? ''); return /passwords|money/.test(blockedReason({ name: t }) ?? '') || SECRET_TITLE.test(flat(t)) || SECRET_NAME.test(t) }
+
+// The number of a payment card, by its first digits, its length and its check digit.
+export function cardNumber(text) {
+  for (const m of String(text ?? '').matchAll(/(?<!\d)\d(?:[ -]?\d){13,18}(?!\d)/g)) { const d = m[0].replace(/\D/g, ''); if (/^(?:4(?:\d{15}|\d{18})|(?:5[1-5]|2[2-7])\d{14}|3[47]\d{13}|3(?:0[0-5]|[68]\d)\d{11}|(?:6011|65\d\d|64[4-9]\d|62\d\d)\d{12,15}|35\d{14})$/.test(d) && [...d].reverse().reduce((n, c, i) => n + (i % 2 ? (c * 2 > 9 ? c * 2 - 9 : c * 2) : +c), 0) % 10 === 0) return true }
+  return false
 }
 
 // Things only the person should fill in.

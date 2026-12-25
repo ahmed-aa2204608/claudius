@@ -32,7 +32,10 @@ test('the volume', () => {
 })
 test('opening an app or a site', () => {
   for (const [t, w] of [['Open Spotify.', 'Spotify'], ['open the Calculator app', 'Calculator'], ['Can you launch Notes for me?', 'Notes'], ['Can you open Spotify?', 'Spotify'], ['Can you launch Notes for me', 'Notes'], ['Switch to Google Chrome', 'Google Chrome'], ['Claudius, go to YouTube please.', 'YouTube'], ['open github.com', 'github.com'], ['Open up Hacker News', 'Hacker News']]) assert.equal(direct(t)?.what ?? null, w, t)
+  for (const [t, what, where] of [['Open my Gmail', 'Gmail'], ['Open YouTube in Chrome.', 'YouTube', 'chrome'], ['Can you open github.com in a new tab, please?', 'github.com'], ['open the YouTube website in my browser', 'YouTube'], ['Open my Gmail in Google Chrome', 'Gmail', 'chrome'], ['open reddit in Safari', 'reddit', 'safari']]) assert.deepEqual(direct(t), { kind: 'open', what, ...(where && { where }) }, t)
+  for (const t of ['Open my Notes', 'Open Spotify in a new window', 'Open YouTube in the kitchen', 'Open my Gmail and read the first one']) assert.equal(direct(t), null, t)
   for (const t of ['Open it', 'Open my mail', 'Open the first link', 'Open Spotify and play jazz', 'Open a new tab', 'Open the settings in Chrome', 'Go to the next page on this site', 'Opening hours', 'Open']) assert.equal(direct(t), null, t)
+  for (const t of ['open my browser', 'Open the browser please', 'open my web browser']) assert.deepEqual(direct(t), { kind: 'open', what: 'browser' }, t)
   assert.equal(siteFor('You Tube'), 'https://www.youtube.com'); assert.equal(siteFor('github.com'), 'https://github.com'); assert.equal(siteFor('bbc dot com'), 'https://bbc.com'); assert.equal(siteFor('www.example.org'), 'https://www.example.org')
   for (const t of ['report.pdf', 'constructor', 'Bananas', 'notes.txt', 'javascript.com/x', 'a b.com', '..com']) assert.equal(siteFor(t), null, t)
 })

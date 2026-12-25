@@ -1,0 +1,24 @@
+// Spoken requests through the real service: what Claude gets, when, and when the line in the bar is put right.
+// node test/spoken.mjs [rounds]. Starts a service of its own without a window and asks Claude harmless questions.
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+const rounds = +(process.argv[2] ?? 4), wait = ms => new Promise(r => setTimeout(r, ms)), root = fileURLToPath(new URL('..', import.meta.url)), home = mkdtempSync(path.join(os.tmpdir(), 'qh-spoken-')), port = 4840 + process.pid % 50
+writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ dictate: false, access: 'ask', suggest: false })); writeFileSync(path.join(home, 'names.json'), JSON.stringify([{ word: 'Grafana', heard: ['Grifana'] }]))
+const s = spawn(process.execPath, [path.join(root, 'start.mjs'), '--no-open', '--quiet'], { env: { ...process.env, CLAUDIUS_HOME: home, CLAUDIUS_PORT: String(port), CLAUDIUS_FRESH: '1', CLAUDIUS_ONLY: 'nothing', CLAUDIUS_DIARY: path.join(home, 'diary.log') }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise(r => s.stdout.on('data', d => /ready/.test(d) && r()))
+const { key } = JSON.parse(readFileSync(path.join(home, 'running.json'), 'utf8')), post = (p, b = {}) => fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', headers: { 'x-claudius-key': key, 'content-type': 'application/json' }, body: JSON.stringify(b) }), seen = []
+const ev = await fetch(`http://127.0.0.1:${port}/events`, { headers: { 'x-claudius-key': key } }); (async () => { let b = ''; const dec = new TextDecoder(); try { for await (const c of ev.body) { b += dec.decode(c, { stream: true }); const l = b.split('\n'); b = l.pop(); for (const x of l) if (x) seen.push({ t: Date.now(), ...JSON.parse(x) }) } } catch {} })()
+const said = (t, from = 0) => t.split(' ').map((w, i) => [w, from + i * 0.3, from + i * 0.3 + 0.28, 0.95]), at = (t0, f) => { const m = seen.find(x => x.t >= t0 && f(x)); return m && m.t - t0 }, until = async (f, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await wait(20)) if (f()) return true; return false }
+const checks = [], ok = (n, good, x = '') => { checks.push(!!good); console.log(good ? 'PASS' : 'FAIL', n, x) }, times = { plain: [], doubtful: [] }
+let r = await (await post('/names')).json(); ok('names for the recogniser', r.names.includes('Grafana') && r.names.length <= 100, `${r.names.length}`); ok('dictation is refused while it is switched off', (await post('/write', { begin: true })).status === 403)
+for (let i = 0; i < rounds * 2; i++) {
+  const doubtful = i % 2 === 1, text = 'Um, in one short sentents, what is Grifana used for?', a = said(text), b = said('in one short sentence what is Grafana used for', 0.3)
+  await post('/names'); await post('/hearing', { held: true }); await wait(2500); const t0 = Date.now(); await post('/tell', { text, heard: true, held: true, after: 200, ...(doubtful && { words: { lang: 'en-GB', a, b, maybe: [] } }) })
+  await until(() => at(t0, x => x.type === 'state' && x.state === 'ready') !== undefined); await wait(1200); const o = { user: at(t0, x => x.type === 'user'), first: at(t0, x => x.type === 'words' || x.type === 'said'), mended: at(t0, x => x.type === 'mended') }, line = seen.find(x => x.t >= t0 && x.type === 'user')?.text, better = seen.find(x => x.t >= t0 && x.type === 'mended')?.text
+  times[doubtful ? 'doubtful' : 'plain'].push(o); console.log(doubtful ? 'with the second recogniser' : 'as before', JSON.stringify(o), '|', line, '|', better ?? '', '|', seen.findLast(x => x.t >= t0 && x.type === 'said')?.text?.slice(0, 110)); if (i === 1) { ok('the bar shows the name right at once', /Grafana/.test(line)); ok('  and without “um”', !/\bum\b/i.test(line)); ok('  and a wrong word a moment later', /short sentence, what/.test(better ?? ''), better) }
+}
+const mid = l => l.filter(Number.isFinite).sort((a, b) => a - b)[l.length >> 1]; console.log('first word of the answer, middle: before', mid(times.plain.map(t => t.first)), 'ms, now', mid(times.doubtful.map(t => t.first)), 'ms; line put right after', mid(times.doubtful.map(t => t.mended)), 'ms')
+r = await (await post('/words', { add: 'Inkscape' })).json(); ok('a word can be added and taken away', r.list.includes('Inkscape') && !(await (await post('/words', { drop: 'Inkscape' })).json()).list.includes('Inkscape')); console.log(readFileSync(path.join(home, 'diary.log'), 'utf8').split('\n').filter(l => /speech|repaired|learned/.test(l)).slice(0, 6).join('\n'))
+s.kill('SIGTERM'); await wait(2500); rmSync(home, { recursive: true, force: true, maxRetries: 5 }); console.log(`\nspoken: ${checks.filter(Boolean).length}/${checks.length}`); process.exit(checks.every(Boolean) ? 0 : 1)

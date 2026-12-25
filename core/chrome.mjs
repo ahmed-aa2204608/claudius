@@ -19,11 +19,15 @@ export const SETTING = 'chrome://inspect/#remote-debugging'
 const ALLOWED = new Set(['Accessibility.getFullAXTree', 'Accessibility.getPartialAXTree', 'DOM.describeNode', 'DOM.focus', 'DOM.getContentQuads', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'DOM.scrollIntoViewIfNeeded', 'Input.dispatchKeyEvent', 'Input.dispatchMouseEvent', 'Input.insertText',
   'Page.captureScreenshot', 'Page.getFrameTree', 'Page.getLayoutMetrics', 'Page.getNavigationHistory', 'Page.handleJavaScriptDialog', 'Page.navigate', 'Page.navigateToHistoryEntry', 'Runtime.callFunctionOn', 'Runtime.evaluate'])
 
+// In the tabs of a helper nothing is heard: the person did not ask for a sound, and would not know where it comes from.
+const SILENT = `(()=>{if(window.__still)return;Object.defineProperty(window,'__still',{value:1});const p=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){this.muted=true;return p.apply(this,arguments)};for(const e of ['play','volumechange'])document.addEventListener(e,v=>{if(v.target&&v.target.muted===false)v.target.muted=true},true)})()`
+
 class Chrome extends EventEmitter {
   #next = 1
   #waiting = new Map()        // command number -> { done, session }
   #all = new Map()            // every tab Chrome told about -> its title, address and opener
-  #used = new Map()           // the tabs Claudius works in -> { session, epoch, dialog, made }
+  #used = new Map()           // the tabs Claudius works in -> { session, epoch, dialog, made, owner }. owner: the lease of a helper, or null for the main task
+  #making = 0                 // windows that were asked for and that Chrome has not named yet
   #wire = null                // { send, close } once connected
   state = 'off'; whole = false        // whole: every tab in this browser is Claudius's
 
@@ -32,7 +36,7 @@ class Chrome extends EventEmitter {
   say(state) { if (state !== this.state) { this.state = state; this.emit('state', state) } }
 
   // Connects, or says what the person has to do. One attempt at a time.
-  connect(...how) { return this.joined ? Promise.resolve(null) : this.trying ??= this.join(...how).finally(() => { this.trying = null }) }
+  connect(...how) { if (this.ending) return this.ending.then(() => this.connect(...how)); return this.joined ? Promise.resolve(null) : this.trying ??= this.join(...how).finally(() => { this.trying = null }) }
   async attach(wire, pid) {
     this.#wire = wire; this.pid = pid
     const r = await this.#send('Target.setDiscoverTargets', { discover: true }); if (r.error) { this.disconnect(); return false }
@@ -66,7 +70,9 @@ class Chrome extends EventEmitter {
     if (method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') {
       const t = params.targetInfo; if (t.type !== 'page') return
       this.#all.set(t.targetId, t)
-      if (method === 'Target.targetCreated' && (this.whole || this.#used.has(t.openerId)) && !this.#used.has(t.targetId)) this.#used.set(t.targetId, { made: true })       // opened by a page it works in
+      // Opened by a page it works in, and so it belongs to whoever has that page. While a window is being made, it is not known yet
+      // whose a new one is, and until then nobody gets to see it (owner undefined).
+      const from = this.#used.get(t.openerId); if (method === 'Target.targetCreated' && (this.whole || from) && !this.#used.has(t.targetId)) this.#used.set(t.targetId, { made: true, owner: from ? from.owner : this.#making ? undefined : null })
     }
     if (method === 'Target.targetDestroyed') { this.#all.delete(params.targetId); this.#used.delete(params.targetId) }
     const [tab, mine] = (sessionId && [...this.#used].find(([, u]) => u.session === sessionId)) || []; if (!mine) return
@@ -89,19 +95,36 @@ class Chrome extends EventEmitter {
       const r = await this.#send('Target.attachToTarget', { targetId: id, flatten: true }); if (!r.result) return
       Object.assign(u, { session: r.result.sessionId, epoch: 1, dialog: null }); await this.#send('Page.enable', {}, u.session)
       await this.#send('Emulation.setFocusEmulationEnabled', { enabled: true }, u.session)      // so the page keeps working while the person uses another window
+      if (u.owner) { await this.#send('Page.addScriptToEvaluateOnNewDocument', { source: SILENT }, u.session); await this.#send('Runtime.evaluate', { expression: SILENT }, u.session) }
     })()
     await u.entering; return u.session ? u : null
   }
 
-  // A window of its own, so the person's tabs stay as they are.
-  async window() {
-    const r = await this.#send('Target.createTarget', { url: 'about:blank', newWindow: true, background: true }); if (!r.result) return null
-    if (!this.#used.has(r.result.targetId)) this.#used.set(r.result.targetId, { made: true })
-    return r.result.targetId
+  // A place to work in. The separate browser gets a window. In the person's own Chrome it is a new tab beside theirs, as when
+  // they open one themselves, and their tabs stay as they are.
+  async window(owner = null) {
+    this.#making++; const r = await this.#send('Target.createTarget', { url: 'about:blank', newWindow: this.whole, background: true }).finally(() => { this.#making-- }), id = r.result?.targetId
+    if (id) { const u = this.#used.get(id); if (u) u.owner = owner; else this.#used.set(id, { made: true, owner }) }
+    if (!this.#making) for (const u of this.#used.values()) if (u.owner === undefined) u.owner = null
+    return id ?? null
+  }
+  // The same browser for a helper: with tabs of its own, and those that its pages open. It sees no other tab, nobody else sees
+  // its tabs, and it cannot reach the screen through this. Its windows stay where they are, behind, and make no sound.
+  lease() {
+    const me = {}, chrome = this
+    return { get joined() { return chrome.joined }, get pid() { return chrome.pid }, connect: () => chrome.connect(), window: () => chrome.window(me), going: id => chrome.going(id), made: id => chrome.#used.get(id)?.owner === me && chrome.made(id),
+      use() {}, tabs: async () => [], place: async () => null, show: async () => ({}),
+      call: async (name, args) => name === 'end_session' ? (await chrome.#release(me), { ok: true, data: {}, text: '' }) : ['get_browser_state', 'browser_cdp'].includes(name) ? chrome.call(name, args, me) : { ok: false, data: {}, text: 'A helper has no hands on the screen.' } }
+  }
+  // A helper is done: its tabs close. When nobody has a page open any more, the separate browser closes too, after a moment.
+  async #release(owner) {
+    const ids = [...this.#used].filter(([, u]) => u.owner === owner).map(([id]) => id); await Promise.all(ids.map(id => this.#send('Target.closeTarget', { targetId: id })))
+    if (!this.whole || !ids.length) return; clearTimeout(this.emptying)
+    this.emptying = setTimeout(() => { if (this.joined && !this.#making && !this.#all.size) this.ending ??= Promise.resolve(this.end()).finally(() => { this.ending = null }) }, 5000); this.emptying.unref()
   }
   going(id) { return !!this.#used.get(id)?.going }
   made(id) { return !!this.#used.get(id)?.made }
-  use(id) { if (this.#all.has(id) && !this.#used.has(id)) this.#used.set(id, { made: false }) }
+  use(id) { if (this.#all.has(id) && !this.#used.has(id)) this.#used.set(id, { made: false, owner: null }) }
   show(id) { return this.#send('Target.activateTarget', { targetId: id }) }
 
   // Chrome tells about new titles late, so ask for them when they matter.
@@ -125,13 +148,13 @@ class Chrome extends EventEmitter {
   quit() { return this.#send('Browser.close') }
   end() { this.disconnect() }
 
-  async call(name, args = {}) {
+  async call(name, args = {}, owner = null) {
     if (name === 'get_browser_state') await this.#refresh()
-    if (name === 'get_browser_state') return { ok: this.joined, data: { tabs: [...this.#used.keys()].filter(id => this.#all.has(id)).map(id => ({ tab_id: id, title: this.#all.get(id).title, url: this.#all.get(id).url })) }, text: '' }
+    if (name === 'get_browser_state') return { ok: this.joined, data: { tabs: [...this.#used].filter(([id, u]) => u.owner === owner && this.#all.has(id)).map(([id]) => id).map(id => ({ tab_id: id, title: this.#all.get(id).title, url: this.#all.get(id).url })) }, text: '' }
     if (name === 'end_session') { await this.end(); return { ok: true, data: {}, text: '' } }
     if (name !== 'browser_cdp') return this.driver.call(name, args)
     if (!ALLOWED.has(args.method)) return { ok: false, data: {}, text: `${args.method} is not allowed.` }
-    const u = await this.#enter(args.tab_id); if (!u) return { ok: false, data: {}, text: 'That tab is closed.' }
+    const u = this.#used.get(args.tab_id)?.owner === owner ? await this.#enter(args.tab_id) : null; if (!u) return { ok: false, data: {}, text: 'That tab is closed.' }
     const frozen = () => ({ ok: false, text: '', data: { status: 'refused', refusal: { message: 'The page shows a message.', detail: { dialog: { ...u.dialog } } }, nav_epoch: u.epoch } })
     if (u.dialog && args.method !== 'Page.handleJavaScriptDialog') return frozen()
     const r = await this.#send(args.method, args.params, u.session); if (r.dialog) return frozen()
@@ -180,7 +203,7 @@ export class ClaudiusChrome extends Chrome {
     // line must name this very folder, because the port in an old file could by now belong to the person's own Chrome.
     const left = this.lasting && process.platform !== 'win32' ? await door(dir) : null
     if (left && (await run('ps', ['-ww', '-o', 'args=', '-p', String(left.pid)]).catch(() => ({ stdout: '' }))).stdout.includes(`--user-data-dir=${dir} `) && await this.link(left, 4000)) return null
-    const child = this.child = spawn(app, [`--user-data-dir=${dir}`, '--remote-debugging-pipe', '--no-startup-window', '--no-first-run', '--no-default-browser-check', '--disable-default-apps', '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--use-mock-keychain'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+    const child = this.child = spawn(app, [`--user-data-dir=${dir}`, '--remote-debugging-pipe', '--no-startup-window', '--no-first-run', '--no-default-browser-check', '--disable-default-apps', '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--use-mock-keychain', ...(process.env.CLAUDIUS_HIDDEN ? ['--headless=new', '--mute-audio', '--window-size=1280,900'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })        // hidden: only for tests
     const gone = new Promise(r => { child.once('exit', () => r(false)); child.once('error', () => r(false)) }); this.gone = gone
     child.stdio[3].on('error', () => {}); child.stdio[4].on('error', () => {})
     let rest = ''; child.stdio[4].setEncoding('utf8').on('data', t => { const all = (rest + t).split('\0'); rest = all.pop(); for (const m of all) this.heard(JSON.parse(m)) })

@@ -16,8 +16,8 @@ const spare = await spareChrome(`${base}/mine`, `${base}/other`), d = new Screen
 const reach = new Reach({ driver: d, ownPort: 4787, profile: null, draws: () => true, free: () => full, ask: async q => { asked.push(q.title); return say(q) } }), hands = new Hands(reach), call = (n, a = {}) => reach.call(n, a, hands), act = (...steps) => call('web_act', { steps })
 const marks = []; reach.on('marks', m => marks.push(m))
 try {
-  let r = await call('chrome_tabs'); ok('does nothing in it until it is switched on', /switched off/.test(r.error) && !reach.chrome.joined)
-  reach.useOwn(true); r = await call('web_open', { url: `${base}/work` }); ok('opens its own window, not one of my tabs', r.page === 'Work page' && r.tabs === undefined, r.error ?? asked.join())
+  let r = await call('chrome_tabs'); ok('does nothing in it until it is switched on', /separate Claudius browser/.test(r.error) && !reach.chrome.joined)
+  reach.useOwn(true); r = await call('web_open', { url: `${base}/work` }); const wide = (await d.call('list_windows', { pid: spare.pid })).data.windows.filter(w => (w.layer ?? 0) === 0 && w.bounds.height > 300); ok('opens a tab of its own beside mine, not a window', r.page === 'Work page' && r.tabs === undefined && wide.length === 1, r.error ?? `${wide.length} windows, ${asked.join()}`)
   const all = await reach.chrome.tabs(); ok('my tabs are still as they were', ['My own tab', 'Another tab of mine'].every(t => all.some(x => x.title === t)) && all.length === 3, all.map(t => t.title).join(', '))
   let n = asked.length; await act({ do: 'click', name: 'Show' }); ok('ordinary buttons need no question', asked.length === n); say = q => /Save|Return/.test(q.title) ? 'no' : 'yes'
   r = await act({ do: 'click', name: 'Save' }); ok('Save asks, because it saves in my name', asked.at(-1) === 'Press “Save”?' && r.status === 'failed', asked.at(-1)); r = await act({ do: 'type', name: 'Message', text: 'hi' }, { do: 'click', name: 'Message' }, { do: 'key', keys: ['return'] }); ok('Return in a message box asks', /may send or post/.test(asked.at(-1)) && r.status === 'failed', asked.at(-1))

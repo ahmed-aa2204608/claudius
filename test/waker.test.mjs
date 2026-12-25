@@ -20,3 +20,8 @@ test('the helper is closed at once when Claudius ends, also when it was only jus
   let closed = 0; const a = new Waker({ make: async () => ({ call: async () => null, close: () => closed++ }) }); await a.ready(); a.close(); assert.equal(closed, 1); assert.deepEqual(await a.wake({ text: 'slack' }), [])
   const b = new Waker({ make: async () => { await new Promise(r => setTimeout(r, 60)); return { close: () => closed++ } } }), p = b.ready(); b.close(); await p; await new Promise(r => setTimeout(r, 20)); assert.equal(closed, 2)
 })
+test('their browser is made ready once, by its first row only, for words about a website or when it is in front', async () => {
+  const seen = [], list = [win(2, 'Notes', 5), win(4, 'Google Chrome', 3)], make = async () => ({ call: async (n, a) => n === 'list_windows' ? { data: { windows: list } } : n === 'list_apps' ? { data: { apps: [{ pid: 2, bundle_id: 'x.notes' }, { pid: 4, bundle_id: 'com.google.Chrome' }] } } : (seen.push([a.pid, a.max_elements]), { data: {} }) }), w = more => new Waker({ make, browser: async () => 4, ...more }), nap = () => new Promise(r => setTimeout(r, 310))
+  let k = w(); await k.wake({ text: 'make the text bold' }); assert.deepEqual(seen, []); await nap(); await k.wake({ text: 'what does this page say' }); await nap(); await k.wake({ text: 'open gmail' }); assert.deepEqual(seen, [[4, 1]]); seen.length = 0
+  k = w({ may: () => false }); await k.wake({ text: 'open gmail' }); assert.deepEqual(seen, []); list[1].z_index = 9; k = w(); await k.wake(); assert.deepEqual(seen.find(s => s[0] === 4), [4, 1])
+})

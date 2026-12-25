@@ -35,6 +35,9 @@ export class Marks extends EventEmitter {
     return { drawn: this.now.filter(m => !m.hidden).length, ...(first.spots.some(s => !s) && { note: 'Some of them are scrolled out of view.' }) }
   }
 
+  // Marks at places that somebody else keeps up to date.
+  put(list) { if (!this.draws()) return; this.#round++; this.#put(list, list, false); if (!list.length && this.now.length) this.clear() }
+
   #put(marks, spots, hidden) {
     const next = marks.map((m, i) => { const s = spots[i]
       const size = s && !s.w && { w: m.w ?? (['circle', 'box'].includes(m.shape) ? 60 : 0), h: m.h ?? (['circle', 'box'].includes(m.shape) ? 60 : 0) }

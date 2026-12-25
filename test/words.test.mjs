@@ -26,3 +26,8 @@ test('buttons that everybody knows', () => {
   for (const [t, n] of [['Press not now.', 'not now'], ['Click on the Continue button.', 'continue'], ['Claudius, click got it', 'got it'], ['tap Sign in', 'sign in']]) assert.equal(pressed(t), n, t)
   for (const t of ['Click it.', 'Press play.', 'Press enter.', 'Click the first one and then go back', 'Press the up key', 'Click Next until it says Finished', 'Press Save twice', 'Pressing matters']) assert.equal(pressed(t), null, t)
 })
+test('words about the page they have open', async () => {
+  const { aboutTab } = await import('../core/words.mjs')
+  for (const t of ['What does this page say?', 'summarize this article', 'Is there a phone number on this tab?', 'read the page I have open', 'what am I reading', 'sum this page up', 'Can you summarize this?', 'what does the page say about prices', 'Claudius, what is this page about?', 'fill in this page', 'what is the article about']) assert.ok(aboutTab(t), t)
+  for (const t of ['open youtube', 'close this tab', 'open a new tab', 'what is the weather', 'write a page about cats', 'open the page setup', 'make this document longer', 'stop', 'what is this?', 'play 2048']) assert.ok(!aboutTab(t), t)
+})

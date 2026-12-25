@@ -24,6 +24,22 @@ func soundIsPlaying() -> Bool { ProcessInfo.processInfo.environment["LOUD"] != n
     for t in more where !Ear.unfinished(t) { bad += 1; print("taken as finished:", t) }; for t in end where Ear.unfinished(t) { bad += 1; print("taken as unfinished:", t) }
     print("rules \(bad == 0 ? "ok" : "wrong")"); exit(0)
   }
+  // What the two recognisers make of sound files, as fast as they can: hear <names.json> <files…>. REAL: at the speed of speech.
+  if CommandLine.arguments[1] == "hear" {
+    let a = CommandLine.arguments, real = ProcessInfo.processInfo.environment["REAL"] != nil; Ear.known = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: a[2])))) as? [String] ?? []
+    Task {
+      for p in a[3...] { 
+        guard let f = try? AVAudioFile(forReading: URL(fileURLWithPath: p)) else { print("{\"file\":\"\(p)\",\"error\":1}"); continue }
+        let h = await Ear.both(), t0 = ProcessInfo.processInfo.systemUptime, clock = { ProcessInfo.processInfo.systemUptime }; var pieces: [[String: Any]] = [], fed = 0.0; let lock = NSLock()
+        h.piece = { [weak h] in lock.lock(); pieces.append(["at": clock() - t0, "words": h?.details ?? [:]]); lock.unlock() }
+        if let wrong = await h.open(f.processingFormat) { print("{\"error\":\"\(wrong)\"}"); continue }; let opened = clock() - t0
+        let q = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.processingFormat.sampleRate / 4))!; q.frameLength = q.frameCapacity; h.add(q)
+        while let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 2205), (try? f.read(into: b, frameCount: 2205)) != nil, b.frameLength > 0 { h.add(b); fed += Double(b.frameLength) / b.format.sampleRate; if real { let late = t0 + opened + fed - clock(); if late > 0 { try? await Task.sleep(for: .seconds(late)) } } }
+        let e = clock(), t = await h.last(), end = clock() - e, d = h.details; h.close()
+        print(String(data: try! JSONSerialization.data(withJSONObject: ["file": (p as NSString).lastPathComponent, "text": t, "words": d, "end": Int(end * 1000), "opened": Int(opened * 1000), "seconds": fed, "pieces": ProcessInfo.processInfo.environment["PIECES"] != nil ? pieces : []] as [String: Any], options: [.sortedKeys]), encoding: .utf8)!)
+      }; exit(0)
+    }; RunLoop.main.run()
+  }
   // The older recognition, with a stand-in for Apple's part: its last words come only some time after the sound has ended.
   if CommandLine.arguments[1] == "older" {
     let f = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 2205)!; b.frameLength = 2205
@@ -41,7 +57,7 @@ func soundIsPlaying() -> Bool { ProcessInfo.processInfo.environment["LOUD"] != n
   let e = Ear(); var t0 = 0.0; let now = { ProcessInfo.processInfo.systemUptime }; if let p = ProcessInfo.processInfo.environment["PATIENCE"].flatMap(Double.init) { e.patience = p }
   e.hush = { on in print("{\"at\":\(now() - t0),\"hush\":\(on)}"); return true }
   e.report = { m in guard m["level"] == nil else { return }; if m["ready"] != nil { t0 = now(); return }
-    let o: [String: Any] = ["at": now() - t0, "text": m["text"] ?? "", "done": m["done"] != nil, "held": m["held"] != nil, "dropped": m["dropped"] != nil, "after": m["after"] ?? -1, "error": m["error"] ?? ""]; print(String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!) }
+    let o: [String: Any] = ["at": now() - t0, "text": m["text"] ?? "", "done": m["done"] != nil, "held": m["held"] != nil, "dropped": m["dropped"] != nil, "after": m["after"] ?? -1, "error": m["error"] ?? "", "write": m["write"] != nil, "words": m["words"] ?? [:]]; print(String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!) }
   // KEYS: when the key goes down and up, in seconds. KEY_ONLY: the open microphone is off.
   let keys = (ProcessInfo.processInfo.environment["KEYS"] ?? "").split(separator: ",").map { $0.split(separator: "-").compactMap { Double($0) } }
   func plan() { for k in keys { DispatchQueue.main.asyncAfter(deadline: .now() + k[0]) { e.press() }; if k[1] - k[0] >= 0.25 { DispatchQueue.main.asyncAfter(deadline: .now() + k[0] + 0.27) { e.hold() } }; DispatchQueue.main.asyncAfter(deadline: .now() + k[1]) { e.letGo(send: k[1] - k[0] >= 0.25) } } }

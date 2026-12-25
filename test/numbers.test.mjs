@@ -61,7 +61,7 @@ test('a name and number that disagree stop the whole batch before the first pres
   const screen = new Screen({ driver, ask: async () => 'yes' }), hands = new Hands(screen), act = (...steps) => screen.call('act', { app: 'Calculator', steps }, hands)
   const { controls } = await screen.call('look', { app: 'Calculator' }, hands), n = l => Number(controls.split('\n').find(x => x.endsWith(`"${l}"`)).split(' ')[0])
   const click = (name, on) => ({ do: 'click', ...(name && { name }), ...(on && { on }) })
-  for (const [bad, why] of [[click('Equals', n('Point')), /not “Equals”/], [click(null, n('Point')), /Give its name/], [click('Remove'), /Several controls/], [click('Equals', 999), /no control 999/]]) {
+  for (const [bad, why] of [[click('Equals', n('Point')), /not “Equals”/], [click(null, n('Remove')), /Give its name/], [click('Remove'), /Several controls/], [click('Equals', 999), /no control 999/]]) {
     const r = await act(click('Equals'), bad); assert.equal(r.status, 'failed'); assert.match(r.note, why); assert.match(r.note, /Nothing was done/)
   }
   assert.deepEqual(pressed, [])

@@ -4,65 +4,123 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claudius</title><link rel="stylesheet" href="/bar.css">
 </head>
-<body data-state="connecting" data-size="open">
+<body data-state="connecting" data-kind="none">
 <main id="bar">
-  <button id="tips" class="glass" title="Shrink or open. Drag to move." aria-label="Shrink or open Claudius"><canvas id="wreath"></canvas><span id="roll"><canvas></canvas></span><svg id="leaf" viewBox="-16 -4 32 40" aria-hidden="true"><defs><path id="blade" d="M0 0C2 3.4 8.4 14.6 9.3 21.4 9.900 26.200 8.300 30 5.300 29.900 3.200 29.800 1.900 27.200 0 27.200-1.900 27.200-3.200 29.800-5.300 29.900-8.300 30-9.900 26.200-9.300 21.400-8.400 14.600-2 3.400 0 0Z"/><clipPath id="half"><use href="#blade"/></clipPath><linearGradient id="warm" gradientUnits="userSpaceOnUse" x1="-6" y1="30" x2="0" y2="2"><stop stop-color="#ffc857" stop-opacity=".75"/><stop offset=".55" stop-color="#ffc857" stop-opacity="0"/></linearGradient></defs><use href="#blade" fill="#3fbf8f" stroke="#fff" stroke-width="4.200" stroke-linejoin="round"/><g clip-path="url(#half)"><path fill="#3fbf8f" d="M-20-4h40v50h-40z"/><path fill="#0e6b4e" d="M0-4h24v50H0z"/><path fill="url(#warm)" d="M-20-4H0v50h-20z"/></g></svg></button>
-  <div id="pill" class="glass">
-    <span id="askme" aria-hidden="true"></span><span id="short" role="status">Starting</span>
-    <button id="count" title="Show the steps" aria-expanded="false" aria-controls="steps" hidden></button>
-    <form id="form"><input id="text" dir="auto" autocomplete="off" spellcheck="true" aria-label="Tell Claudius what to do" placeholder="Tell it what to do"><p id="doing" hidden><span dir="auto"></span></p></form>
-    <button id="go" form="form" class="round" title="Send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
-    <button id="mic" class="round" title="Microphone on or off" aria-label="Microphone on or off"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
-    <button id="pause" class="round" title="Pause or resume" hidden><span class="say">Pause</span><svg viewBox="0 0 24 24"><path class="bars" d="M9 6.500v11M15 6.500v11"/><path class="play" d="M9 6.500v11l8.500-5.500z"/></svg></button>
-    <button id="stop" class="round" title="Stop" hidden><span class="say">Stop</span></button>
-    <button id="menu" class="round" title="Settings and history" aria-label="Settings and history" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.500" cy="12" r="1"/></svg></button>
+  <button id="tips" type="button"><canvas id="wreath"></canvas><span id="roll"><canvas></canvas></span><svg id="leaf" viewBox="-16 -4 32 40" aria-hidden="true"><defs><path id="blade" d="M0 0C2 3.4 8.4 14.6 9.3 21.4 9.9 26.2 8.3 30 5.3 29.9 3.2 29.8 1.9 27.2 0 27.2-1.9 27.2-3.2 29.8-5.3 29.9-8.3 30-9.9 26.2-9.3 21.4-8.4 14.6-2 3.4 0 0Z"/><clipPath id="half"><use href="#blade"/></clipPath><linearGradient id="warm" gradientUnits="userSpaceOnUse" x1="-6" y1="30" x2="0" y2="2"><stop stop-color="#ffc857" stop-opacity=".75"/><stop offset=".55" stop-color="#ffc857" stop-opacity="0"/></linearGradient></defs><use href="#blade" fill="#3fbf8f" stroke="#fff" stroke-width="4.2" stroke-linejoin="round"/><g clip-path="url(#half)"><path fill="#3fbf8f" d="M-20-4h40v50h-40z"/><path fill="#0e6b4e" d="M0-4h24v50H0z"/><path fill="url(#warm)" d="M-20-4H0v50h-20z"/></g></svg></button>
+  <button type="button" id="jobs" hidden></button>
+  <div id="tab">
+    <div id="ground" aria-hidden="true"></div>
+    <div id="clip">
+      <div id="pill"><span id="short">Starting</span><button type="button" id="pillGo" hidden></button><button type="button" id="pillStop" class="halt" data-l="stop" hidden></button></div>
+      <div id="full">
+        <div id="head">
+          <h1 id="title" tabindex="-1" hidden></h1>
+          <button type="button" id="count" aria-expanded="false" aria-controls="steps" hidden></button>
+          <form id="form"><textarea id="text" rows="1" dir="auto" spellcheck="true" data-l="field"></textarea><p id="hint" aria-hidden="true"></p><p id="doing" hidden><span dir="auto"></span></p></form>
+          <button id="go" form="form" class="icon key" data-l="send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          <button type="button" id="mic" class="icon" data-l="mic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+          <button type="button" id="clock" class="icon" data-l="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/></svg></button>
+          <button type="button" id="resume" class="chip gold" data-t="resume" hidden></button>
+          <button type="button" id="pause" class="icon" data-l="pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 5.500v13M15.500 5.500v13" stroke-width="3.2"/></svg></button>
+          <button type="button" id="menu" class="icon" data-l="more" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></svg></button>
+          <button type="button" id="stop" class="icon key halt" data-l="stop" hidden></button>
+          <button type="button" id="again" class="chip key" data-t="startAgain" hidden></button>
+          <button type="button" id="readIt" class="chip key" data-t="read" hidden></button>
+          <button type="button" id="close" class="icon soft" data-l="close" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+        </div>
+        <p id="ways" class="cap" hidden></p>
+        <div id="files" role="group" hidden></div>
+        <div id="note" hidden><p dir="auto"></p><button type="button" id="noteGo" class="chip" hidden></button><button type="button" id="noteX" class="icon" data-l="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+        <div id="queue" hidden></div>
+        <div id="pages">
+  <section id="answer" hidden>
+    <div class="top"><button type="button" id="goBack" class="icon" data-l="goBack" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><p id="you" dir="auto"></p><button type="button" id="older" class="icon" data-l="older" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button type="button" id="newer" class="icon" data-l="newer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button><button type="button" id="copy" class="icon" data-l="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M5 15.500V6.500A2.5 2.5 0 0 1 7.5 4H15"/></svg></button><button type="button" id="clear" class="icon" data-l="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+    <div id="sofar" hidden><h2 id="halfTitle" dir="auto"></h2><p id="halfText" class="soft" dir="auto"></p><p class="cap" data-t="soFar"></p></div>
+    <div id="said" class="scroll" tabindex="-1" data-l="answer"></div>
+    <div class="foot" id="answerFoot"><div id="next" role="group"></div><button type="button" id="repeat" class="chip" data-t="again" hidden></button><button type="button" id="wipe" class="chip" data-t="clearMarks" hidden></button><button type="button" id="halfGo" class="chip key" hidden></button></div>
+  </section>
+  <section id="steps" data-l="steps" hidden>
+    <div class="scroll"><ol id="list"></ol></div>
+    <button type="button" id="backTo" class="chip key" hidden></button>
+    <form id="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><input id="addText" dir="auto" autocomplete="off" maxlength="200" data-p="addStep" data-l="addStep"></form>
+  </section>
+  <section id="ask" role="alertdialog" aria-labelledby="askTitle" aria-describedby="askDetail askQuote" hidden>
+    <div id="askTop" class="scroll" data-l="question"><p id="askWho" class="cap" hidden></p><h2 id="askTitle" dir="auto"></h2><p id="askDetail" class="soft" dir="auto"></p></div>
+    <div id="askBox" hidden><blockquote id="askQuote" class="scroll" dir="auto" data-l="exact"></blockquote></div><p id="askRead" class="cap" data-t="readAll" hidden></p>
+    <div class="two"><button type="button" id="askNo"><span></span><kbd aria-hidden="true" data-k="esc"></kbd></button><button type="button" id="askYes"><i aria-hidden="true"></i><span></span><kbd aria-hidden="true" data-k="⌘↩"></kbd></button></div>
+    <p id="askMore" class="cap" hidden></p>
+  </section>
+  <section id="fault" hidden><div class="top"><h2 id="faultTitle" dir="auto"></h2><button type="button" id="faultX" class="icon" data-l="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div><p id="faultText" class="soft" dir="auto"></p><div class="two"><button type="button" id="faultMore" hidden></button><button type="button" id="faultGo" class="key"></button></div><button type="button" id="faultCopy" data-t="details" hidden></button></section>
+  <section id="lesson" hidden><p class="cap" id="lessonStep"></p><h2 id="lessonText" dir="auto"></h2><p id="lessonSaid" class="cap" dir="auto" hidden></p><div class="two"><button type="button" id="lessonEnd" data-t="lessonOver"></button><button type="button" id="lessonNext" class="key" data-t="next"></button></div></section>
+  <section id="history" hidden><input id="find" type="search" dir="auto" autocomplete="off" data-p="find" data-l="find" hidden><div class="scroll" id="log"></div></section>
+  <section id="tasks" hidden><div class="scroll" id="taskList"></div></section>
+  <section id="more" class="rows" hidden>
+    <button type="button" id="toHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/></svg><span data-t="history"></span><kbd data-k="⌘Y"></kbd></button>
+    <button type="button" id="toTasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7h10M10 12h10M10 17h10"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="3"/></svg><span data-t="tasks"></span></button>
+    <button type="button" id="toDictate" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h9M5 16h6"/><path d="M18 10.500v8M15.500 12.500v4M20.500 12.500v4"/></svg><span data-t="dictate"></span><kbd data-k="⌥⌘"></kbd></button>
+    <button type="button" id="toSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg><span data-t="settings"></span><kbd data-k="⌘,"></kbd></button>
+    <button type="button" id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14.500l5-5 5 5"/></svg><span data-t="hide"></span><kbd data-k="esc"></kbd></button>
+    <button type="button" id="quit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M7.5 6.800a7.5 7.5 0 1 0 9 0"/></svg><span data-t="quit"></span></button>
+  </section>
+  <section id="settings" hidden>
+    <div class="pick wide" id="tabs" role="tablist"><button type="button" role="tab" value="general" data-t="general" aria-controls="general"></button><button type="button" role="tab" value="voice" data-t="voice" aria-controls="voice"></button><button type="button" role="tab" value="access" data-t="access" aria-controls="access"></button><button type="button" role="tab" value="memory" data-t="memory" aria-controls="memory"></button></div>
+    <div class="scroll">
+     <div id="general" role="tabpanel" data-l="general">
+      <div class="set"><div id="speedName"><span data-t="pace"></span><small data-t="paceHelp"></small></div><div class="pick" id="speed" role="radiogroup" aria-labelledby="speedName"><button type="button" role="radio" value="calm" data-t="calm"></button><button type="button" role="radio" value="medium" data-t="medium"></button><button type="button" role="radio" value="fast" data-t="fast"></button></div></div>
+      <div class="set"><div id="modelName"><span data-t="model"></span></div><div class="pick" id="model" role="radiogroup" aria-labelledby="modelName"><button type="button" role="radio" value="quick" data-t="quick"></button><button type="button" role="radio" value="balanced" data-t="balanced"></button><button type="button" role="radio" value="careful" data-t="careful"></button></div></div>
+      <div class="set"><div id="sizeName"><span data-t="size"></span></div><div class="pick" id="size" role="radiogroup" aria-labelledby="sizeName"><button type="button" role="radio" value="small" data-t="small"></button><button type="button" role="radio" value="normal" data-t="normal"></button><button type="button" role="radio" value="large" data-t="large"></button></div></div>
+      <div class="set"><div id="themeName"><span data-t="look"></span></div><div class="pick" id="theme" role="radiogroup" aria-labelledby="themeName"><button type="button" role="radio" value="auto" data-t="auto"></button><button type="button" role="radio" value="dark" data-t="dark"></button><button type="button" role="radio" value="light" data-t="light"></button><button type="button" role="radio" value="own" data-t="own"></button></div></div>
+      <div class="set"><div id="langName"><span data-t="language"></span></div><span class="choose"><select id="lang" aria-labelledby="langName"><option value="auto" data-t="auto"></option><option value="en">English</option><option value="ar">العربية</option></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span></div>
+      <div class="set"><div id="showName"><span data-t="showClicks"></span></div><input type="checkbox" role="switch" id="show" aria-labelledby="showName"></div>
+      <div class="set"><div id="suggestName"><span data-t="suggest"></span></div><input type="checkbox" role="switch" id="suggest" aria-labelledby="suggestName"></div>
+      <div class="set" id="loginRow" hidden><div id="loginName"><span data-t="login"></span></div><input type="checkbox" role="switch" id="login" aria-labelledby="loginName"></div>
+      <div class="set" id="hotRow" hidden><div><span data-t="hot"></span><small id="keys"></small></div><button type="button" id="hot" class="chip"></button></div>
+     </div>
+     <div id="voice" role="tabpanel" data-l="voice" hidden>
+      <div class="set" id="talkRow" hidden><div><span data-t="hold"></span></div><kbd data-k="⌃⌘"></kbd></div>
+      <div class="set" id="writeRow" hidden><div id="dictateName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="dictate" aria-labelledby="dictateName"></div>
+      <div class="set" id="speechRow" hidden><div id="speechName"><span data-t="speech"></span></div><span class="choose"><select id="speech" aria-labelledby="speechName"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span></div>
+      <div class="set"><div id="openName"><span data-t="keepOn"></span><small data-t="keepOnHelp"></small></div><input type="checkbox" role="switch" id="open" aria-labelledby="openName"></div>
+      <div class="set" id="waitRow" hidden><div id="patienceName"><span data-t="wait"></span></div><div class="pick" id="patience" role="radiogroup" aria-labelledby="patienceName"><button type="button" role="radio" value="short" data-t="short"></button><button type="button" role="radio" value="normal" data-t="waitNormal"></button><button type="button" role="radio" value="long" data-t="long"></button></div></div>
+     </div>
+     <div id="access" role="tabpanel" data-l="access" hidden>
+      <div class="set"><div id="grantName"><span data-t="when"></span><small id="whenHelp"></small></div><div class="pick" id="grant" role="radiogroup" aria-labelledby="grantName"><button type="button" role="radio" value="ask" data-t="askFirst"></button><button type="button" role="radio" value="full" data-t="justDo"></button></div></div>
+      <div class="set" id="countRow" hidden><div id="countdownName"><span data-t="count"></span><small id="countHelp"></small></div><div class="pick" id="countdown" role="radiogroup" aria-labelledby="countdownName"><button type="button" role="radio" value="4" data-t="four"></button><button type="button" role="radio" value="10" data-t="ten"></button><button type="button" role="radio" value="wait" data-t="forMe"></button></div></div>
+      <div class="set"><div id="browserName"><span data-t="browser"></span></div><div class="pick" id="browser" role="radiogroup" aria-labelledby="browserName"><button type="button" role="radio" value="theirs" data-t="theirs"></button><button type="button" role="radio" value="separate" data-t="separate"></button></div></div>
+      <div class="set" id="ownRow"><div id="ownName"><span data-t="faster"></span><small id="ownHelp"></small></div><input type="checkbox" role="switch" id="own" aria-labelledby="ownName"></div>
+      <div id="chrome" hidden><p id="chromeText"></p><ol id="chromeSteps" hidden><li><span data-t="chromeStep1"></span> <div class="address" dir="ltr"><bdi>chrome://inspect/#remote-debugging</bdi><button type="button" id="copyChrome" class="icon" data-l="copyAddress"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M5 15.500V6.500A2.5 2.5 0 0 1 7.5 4H15"/></svg></button></div></li><li data-t="chromeStep2"></li></ol><div class="foot"><button type="button" id="retry" class="chip" data-t="tryAgain"></button><button type="button" id="apart" class="chip" data-t="apart"></button></div></div>
+      <h3 data-t="macAllows"></h3>
+      <div class="set tick" id="macControl"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="control"></span></div><em></em></div>
+      <div class="set tick" id="macSee"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="see"></span></div><em></em></div>
+      <div class="foot" id="macRow" hidden><button type="button" id="macGo" class="chip key" data-t="openSettings"></button></div>
+      <div class="set"><div><span data-t="limits"></span><small data-t="limitsList"></small></div></div>
+     </div>
+     <div id="memory" role="tabpanel" data-l="memory" hidden>
+      <p class="cap" data-t="told"></p><ul id="told"></ul>
+      <form id="rulesForm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><input id="rules" dir="auto" autocomplete="off" maxlength="400" data-p="addLine" data-l="addLine"></form>
+      <div id="namesBox" hidden><p class="cap" data-t="namesHead"></p><ul id="names"></ul>
+      <form id="namesForm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><input id="newName" dir="auto" autocomplete="off" maxlength="40" data-p="addName" data-l="addName"></form></div>
+      <div class="set" id="pastRow" hidden><div><span data-t="history"></span></div><button type="button" id="clearLog" class="chip" data-t="clearHistory"></button></div>
+     </div>
+     <p id="below" class="cap"><span id="usage"></span><bdi id="version" dir="ltr"></bdi></p>
+    </div>
+  </section>
+  <section id="start" hidden>
+    <div id="startTop" hidden><button type="button" id="startBack" class="icon" data-l="goBack" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><p id="startStep" class="cap"></p></div>
+    <h2 id="startTitle" tabindex="-1"></h2><p id="startText" class="soft"></p>
+    <div id="startMac" hidden><div class="set tick" id="startControl"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="control"></span></div><em></em></div><div class="set tick" id="startSee"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="see"></span></div><em></em></div></div>
+    <div id="startAsk" class="cards" role="radiogroup" aria-labelledby="startTitle" hidden><button type="button" role="radio" value="ask"><b data-t="askFirst"></b><span data-t="askFirstText"></span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i></button><button type="button" role="radio" value="full"><b data-t="justDo"></b><span data-t="justDoText"></span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i></button></div>
+    <div class="set" id="startWriteRow" hidden><div id="startWriteName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="startWrite" aria-labelledby="startWriteName"></div>
+    <p id="startRisk" class="cap" data-t="risk" hidden></p>
+    <div class="two"><button type="button" id="startLater" data-t="later"></button><button type="button" id="startGo" class="key"></button></div>
+  </section>
+        </div>
+      </div>
+    </div>
   </div>
-  <p id="note" role="status" hidden></p>
-  <section id="ask" class="glass" role="alertdialog" aria-labelledby="askTitle" aria-describedby="askDetail" hidden>
-    <h2 id="askTitle"></h2><p id="askDetail"></p>
-    <div><button id="askNo" class="quiet">No</button><button id="askYes"><b>Yes</b><i aria-hidden="true"></i></button></div>
-  </section>
-  <section id="offer" class="glass" role="region" aria-labelledby="offerTitle" hidden>
-    <h2 id="offerTitle">Stop asking me for permission?</h2>
-    <p>With full access, Claudius uses any app, website or file without asking first. Before a step it recognises as sending, posting, paying or deleting, it counts down 4 seconds so you can stop it.</p>
-    <p>The risk: if it misunderstands you, or a web page tricks it, it can act in your name before you notice. Password apps, banks, Terminal, Claude and System Settings stay off limits. You can change this any time under the three dots.</p>
-    <div><button id="offerNo" class="quiet">Keep asking</button><button id="offerYes">Full access</button></div>
-  </section>
-  <section id="permit" class="glass" hidden>
-    <h2>macOS needs your permission first</h2>
-    <p>Claudius works through a helper called Cua Driver. Allow it under Accessibility so it can press buttons and type, and under Screen Recording so it can see. <span id="permitLeft"></span></p>
-    <div><button id="permitGo">Ask macOS</button></div>
-  </section>
-  <section id="steps" class="glass" aria-label="Steps" hidden>
-    <ol id="list"></ol>
-    <form id="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg><input id="addText" dir="auto" autocomplete="off" maxlength="200" aria-label="Add a step" placeholder="Add a step"></form>
-  </section>
-  <section id="reply" hidden><div id="page">
-    <button id="clear" title="Clear text" aria-label="Clear text"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-    <p id="you" dir="auto"></p>
-    <div id="said" aria-live="polite"></div>
-    <div id="next" role="group" aria-label="Suggested next steps" hidden></div>
-    <div class="tools"><button id="wipe" class="quiet" hidden>Clear drawings</button></div>
-  </div></section>
-  <section id="more" hidden>
-    <div class="set"><span id="speedName">Working speed</span><div class="pick" id="speed" role="radiogroup" aria-labelledby="speedName"><button value="calm">Easy to follow</button><button value="medium">Medium</button><button value="fast">Fast</button></div></div>
-    <div class="set"><span id="modelName">Claude model</span><div class="pick" id="model" role="radiogroup" aria-labelledby="modelName"><button value="quick">Quickest</button><button value="balanced">Balanced</button><button value="careful">Most careful</button></div></div>
-    <div class="set"><label for="full">Full access, without asking</label><input type="checkbox" id="full"></div>
-    <div class="set"><label for="own">Use my own Chrome, where I am signed in</label><input type="checkbox" id="own"></div>
-    <div id="chrome" hidden><p id="chromeText" role="status"></p><ol id="chromeSteps" hidden><li>Copy this address and open it in Chrome: <b>chrome://inspect/#remote-debugging</b></li><li>Tick “Allow remote debugging for this browser instance”.</li><li>Press Allow when Chrome asks. It asks again each time Claudius connects.</li></ol><div class="tools"><button id="copy" class="quiet">Copy address</button><button id="retry" class="quiet">Try again</button></div></div>
-    <div class="set"><label for="show">Show me where it clicks</label><input type="checkbox" id="show"></div>
-    <div class="set"><label for="suggest">Suggest next steps after an answer</label><input type="checkbox" id="suggest"></div>
-    <div class="set"><label for="open">Keep the microphone open while the bar is showing</label><input type="checkbox" id="open"></div>
-    <div class="set"><span id="patienceName">When I pause while talking</span><div class="pick" id="patience" role="radiogroup" aria-labelledby="patienceName"><button value="short">Send quickly</button><button value="normal">Wait a little</button><button value="long">Wait longer</button></div></div>
-    <div class="set" id="talkRow" hidden><span>Talk while you hold</span><b class="combo">⌃⌘</b></div>
-    <div class="set" id="hotRow" hidden><span>Show or hide the bar</span><button id="hot" class="quiet"></button></div>
-    <div class="set top"><label for="rules">Always follow these, and what I asked to remember</label><textarea id="rules" dir="auto" rows="2" maxlength="2000" placeholder="For example: answer in Arabic"></textarea></div>
-    <p id="usage" hidden></p>
-    <div id="log" aria-label="Conversation"></div>
-    <div class="tools"><span id="keys"></span><button id="plain" class="quiet" hidden>Reset colours</button><button id="again" class="quiet" hidden>Start again</button><button id="quit" class="quiet">Quit Claudius</button></div>
-  </section>
 </main>
-<div id="pen" aria-hidden="true"></div><span id="ruler" aria-hidden="true"></span>
+<div id="pen" aria-hidden="true"></div>
+<p id="tell" class="only" role="status"></p><p id="alarm" class="only" role="alert"></p>
 <script src="/bar.js" type="module"></script>
 </body>
 </html>

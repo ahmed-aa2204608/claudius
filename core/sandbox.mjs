@@ -10,7 +10,11 @@ const enter = vm.runInContext(`'use strict'; (post => {
   const waiting = new Map(), text = JSON.stringify, parse = JSON.parse, E = Error, P = Promise; let next = 1
   const send = m => { let t; try { t = text(m) } catch { return false } try { post(t) } catch { } return true }
   const ask = (call, args) => new P((yes, no) => { const id = next++; waiting.set(id, [yes, no]); if (!send({ id, call, args })) no(new E('Only plain values can be used here.')) })
-  const api = { key: (...a) => ask('key', a), click: (...a) => ask('click', a), type: (...a) => ask('type', a), read: (...a) => ask('read', a), cells: (...a) => ask('cells', a), wait: ms => ask('wait', [ms]), say: t => { send({ say: String(t) }) } }
+  // Forgetting await is the commonest slip. Then what looks like a list is only a promise of one, and everything after it goes wrong
+  // without a word. So the first use of it says what is missing.
+  const late = (name, p) => { const no = () => { throw new E(name + ' needs await in front of it: await ' + name + '(…).') }; return new Proxy(p, { get: (t, k) => k === 'then' || k === 'catch' || k === 'finally' ? t[k].bind(t) : typeof k === 'symbol' && k !== Symbol.iterator && k !== Symbol.toPrimitive ? t[k] : no(), ownKeys: no, has: no }) }
+  let acts = 0, first = null; const act = (call, a) => { acts++; return first ? first.then(() => ask(call, a)) : ask(call, a) }        // no move before the board was seen as it is
+  const api = { key: (...a) => act('key', a), click: (...a) => act('click', a), type: (...a) => act('type', a), drag: (...a) => act('drag', a), path: (...a) => act('path', a), scroll: (...a) => act('scroll', a), hover: (...a) => act('hover', a), read: (...a) => late('read', ask('read', a)), cells: (...a) => late('cells', ask('cells', a)), wait: ms => ask('wait', [ms]), say: t => { send({ say: String(t) }) } }
   // Looks ahead: your moves, then what luck may add, deeper and deeper until the time is up.
   api.best = (state, { moves, play, chance, score, id = s => text(s), ms = 25 }) => {
     const end = Date.now() + ms, LATE = {}; let seen, n = 0
@@ -53,14 +57,18 @@ const enter = vm.runInContext(`'use strict'; (post => {
     const fits = (q, v) => { const l = near(q); return l.some(o => o.v === v || (empty(o.v) && empty(v))) && (l.every(o => o.v === v || (empty(o.v) && empty(v))) || know(q)?.v === v) }
     const learn = (q, v) => { mem().push({ v, c: q.c, mark: q.mark }) }
     const shot = calm => api.cells(x, y, w, h, rows, cols, { calm })
-    let last = null
+    let last = null, acted = acts, opening = null
+    // What the start board looks like is taken now, before the program makes its first move.
+    if (!mem().length && start) { opening = shot(true).then(q => q, () => null); const mine = first = opening.then(() => { if (first === mine) first = null }) }
     return {
       // The board as rows of values. should: what your move must have made. more: how many new things the game adds to it.
-      look: async (should, more = 0) => {
+      look: (should, more = 0) => late('g.look', (async () => {
+        // A move that was never pressed cannot show. Waiting for it would go on for ever.
+        const none = should && acts === acted, unmoved = () => { if (none) throw new E('Nothing was pressed since the last look, so the board cannot show your move. Press it first, such as await key(m), then look.') }; acted = acts
         const t0 = Date.now(); let was = '', still = t0
         if (!mem().length) {
           if (!start || start.length !== rows || start.some(r => r.length !== cols)) throw new E('Give grid the board as you see it in the picture: ' + rows + ' rows of ' + cols + ' values, 0 for an empty square.')
-          const q = await shot(true)
+          const q = await opening ?? await shot(true)
           q.forEach((r, i) => r.forEach((s, k) => { const l = know(s); if (!l) learn(s, start[i][k]); else if (l.v !== start[i][k]) throw new E('The board does not fit the picture: row ' + (i + 1) + ', column ' + (k + 1) + ' looks like ' + text(l.v) + ', but ' + text(start[i][k]) + ' was given. Check the edges of the grid and the values.') }))
         }
         for (;;) {
@@ -72,7 +80,7 @@ const enter = vm.runInContext(`'use strict'; (post => {
             if (!wrong && added.length === more && (more || calm > 60)) { const o = should.map(r => [...r]); for (const [i, k, a] of added) o[i][k] = a; return o }
           }
           if (calm > (should ? 250 : 60)) {
-            const o = out(); v.forEach((r, i) => r.forEach((l, k) => {
+            unmoved(); const o = out(); v.forEach((r, i) => r.forEach((l, k) => {
               if (l || !should) return
               const again = know(q[i][k]); if (again) { o[i][k] = again.v; return }
               // Something new in a free place: it is the one thing the game adds that was not seen yet.
@@ -80,9 +88,9 @@ const enter = vm.runInContext(`'use strict'; (post => {
               if (is !== null) { learn(q[i][k], is); o[i][k] = is }
             })); return o
           }
-          if (Date.now() - t0 > 2500) return out()
+          if (Date.now() - t0 > 2500) { unmoved(); return out() }
         }
-      },
+      })()),
       // What the square at this row and column (from 0) shows is worth this.
       learn: (r, k, value) => { if (last) learn(last[r][k], value) }
     }
@@ -93,7 +101,7 @@ const enter = vm.runInContext(`'use strict'; (post => {
     data: t => { Object.defineProperty(globalThis, 'data', { value: parse(t), configurable: true }) },
     memory: t => { Object.defineProperty(globalThis, 'memory', { value: parse(t), configurable: true }) },
     answer: t => { const m = parse(t), w = waiting.get(m.id); waiting.delete(m.id); if (w) m.error === undefined ? w[0](m.result) : w[1](new E(m.error)) },
-    watch: p => p.then(v => send({ done: v === undefined ? null : v, memory: globalThis.memory }), e => send({ failed: String(e && e.message || e), at: String(e && e.stack || ''), memory: globalThis.memory }))
+    watch: p => p.then(v => { text(v); if (!send({ done: v === undefined ? null : v, memory: globalThis.memory })) throw new E('memory may only hold plain values.') }).catch(e => send({ failed: String(e && e.message || e), at: String(e && e.stack || ''), memory: globalThis.memory }) || send({ failed: String(e && e.message || e) }))
   }
 })`, room)(t => { process.stdout.write(t + '\n') })
 

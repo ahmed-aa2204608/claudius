@@ -24,49 +24,60 @@ export class LiveSession extends EventEmitter {
   #setup() {
     // After a crash such a folder is left over. The next session takes it away, going by the process number in its name.
     for (const f of readdirSync(os.tmpdir())) { const pid = Number(/^qh-set-(\d+)-/.exec(f)?.[1]); if (pid) try { process.kill(pid, 0) } catch (e) { if (e.code === 'ESRCH') try { rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true }) } catch {} } }
-    this.dir = mkdtempSync(path.join(os.tmpdir(), `qh-set-${process.pid}-`)); this.tidy = () => { process.off('exit', this.tidy); try { rmSync(this.dir, { recursive: true, force: true }) } catch {} }
-    process.on('exit', this.tidy); const put = (name, text) => { const f = path.join(this.dir, name); writeFileSync(f, text, { mode: 0o600 }); return f }
-    return { mcp: put('setup.json', JSON.stringify(this.mcpConfig ?? { mcpServers: {} })), prompt: put('prompt.txt', this.systemPrompt ?? '') }
+    const dir = this.dir = mkdtempSync(path.join(os.tmpdir(), `qh-set-${process.pid}-`)), tidy = () => { process.off('exit', tidy); try { rmSync(dir, { recursive: true, force: true }) } catch {} }
+    process.on('exit', tidy); const put = (name, text) => { const f = path.join(dir, name); writeFileSync(f, text, { mode: 0o600 }); return f }
+    return { tidy, mcp: put('setup.json', JSON.stringify(this.mcpConfig ?? { mcpServers: {} })), prompt: put('prompt.txt', this.systemPrompt ?? '') }
   }
 
-  start() {
+  // resume: with the conversation of the one before, which only is there when copies are kept.
+  start(resume = null) {
     const files = this.#setup()
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-      '--include-partial-messages', '--replay-user-messages', '--restricted', '--strict-mcp-config', ...(this.keep ? [] : ['--no-session-persistence']),
+      '--include-partial-messages', '--replay-user-messages', '--restricted', '--strict-mcp-config', ...(this.keep ? resume ? ['--resume', resume] : [] : ['--no-session-persistence']),
       '--mcp-config', files.mcp, '--tools', this.tools.join(','), ...(this.allow.length ? ['--allowedTools', this.allow.join(',')] : []),
       ...(this.onAsk ? ['--permission-mode', 'manual', '--permission-prompt-tool', 'stdio'] : []),
       '--model', this.model, '--effort', this.effort, '--system-prompt-file', files.prompt]
-    this.child = spawn(this.command, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'],
+    const child = this.child = spawn(this.command, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, MCP_TOOL_TIMEOUT: '86400000' } })   // a paused task may wait a long time
-    this.child.on('error', e => { this.tidy(); this.emit('problem', e.message) })
-    this.child.on('exit', code => { this.tidy(); this.busy = false; for (const a of this.asked.values()) a.abort(); this.emit('closed', code) })
-    this.child.stderr.on('data', d => this.emit('log', String(d)))
-    readline.createInterface({ input: this.child.stdout }).on('line', l => {
+    child.stdin.on('error', () => {})        // it may end just while something is written to it
+    child.on('error', e => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('problem', e.message) })
+    child.on('exit', code => { files.tidy(); if (this.child !== child) return; this.#over(); this.emit('closed', code) })
+    child.stderr.on('data', d => this.emit('log', String(d)))
+    readline.createInterface({ input: child.stdout }).on('line', l => {
+      if (this.child !== child) return
       let m; try { m = JSON.parse(l) } catch { return }
       this.#handle(m)
     })
   }
 
-  #write(m) { this.child.stdin.write(JSON.stringify(m) + '\n') }
+  // Nobody answers any more: whoever still waits for something is let go.
+  #over() { this.busy = this.tidying = this.next = false; this.size = 0; this.waiting.clear(); clearTimeout(this.resting); for (const a of this.asked.values()) a.abort(); this.asked.clear(); for (const done of this.controls.values()) done(null); this.controls.clear() }
+  // A new Claude in place of one that ended or cannot go on. It knows nothing of the conversation before.
+  // atOnce: the old one hangs, so it is ended at once. knows: the new one takes up the kept conversation instead.
+  restart({ atOnce = false, knows = false } = {}) { const old = this.child; this.child = null; this.#over(); if (old?.pid && old.exitCode === null && old.signalCode === null) { old.stdin.end(); const end = how => { try { old.kill(how) } catch {} }, hard = () => end('SIGKILL'); process.once('exit', hard); old.once('exit', () => process.off('exit', hard)); if (atOnce) hard(); else { setTimeout(end, 2000).unref(); setTimeout(hard, 4000).unref() } } const id = knows && this.keep ? this.id : null; this.id = null; this.start(id) }        // one that hangs does not hear a polite request
+  get alive() { return !!this.child?.pid && this.child.exitCode === null && this.child.signalCode === null }
+
+  #write(m) { if (this.child?.stdin.writable) this.child.stdin.write(JSON.stringify(m) + '\n') }
 
   // A long conversation has to be shortened now and then, and Claude cannot answer for some 12 seconds while that happens.
   // So it is done when nobody is waiting: some time after a task, when the conversation has become long.
   rest() {
     clearTimeout(this.resting); if (this.size < (Number(process.env.CLAUDIUS_LONG) || 120000)) return
-    this.resting = setTimeout(() => { if (!this.busy && this.child?.exitCode === null) { this.tidying = this.busy = true; this.#write({ type: 'user', message: { role: 'user', content: '/compact' }, parent_tool_use_id: null }) } }, Number(process.env.CLAUDIUS_REST) || 25000); this.resting.unref()
+    this.resting = setTimeout(() => { if (!this.busy && this.alive) { this.tidying = this.busy = true; this.#write({ type: 'user', message: { role: 'user', content: '/compact' }, parent_tool_use_id: null }) } }, Number(process.env.CLAUDIUS_REST) || 25000); this.resting.unref()
   }
 
-  // With a picture, if there is one.
+  // With a picture, or several, if there are any.
   say(text, picture) {
     clearTimeout(this.resting); if (this.tidying) this.next = true       // comes right after the shortening
     const uuid = randomUUID()
-    this.busy = true; this.waiting.add(uuid)
-    this.#write({ type: 'user', uuid, message: { role: 'user', content: picture ? [{ type: 'text', text }, { type: 'image', source: { type: 'base64', media_type: picture.mimeType, data: picture.data } }] : text }, parent_tool_use_id: null,
+    this.busy = true; this.waiting.add(uuid); const pictures = [picture ?? []].flat()
+    this.#write({ type: 'user', uuid, message: { role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map(p => ({ type: 'image', source: { type: 'base64', media_type: p.mimeType, data: p.data } }))] : text }, parent_tool_use_id: null,
       client_composed: true, priority: 'next', origin: { kind: 'human' } })
     return uuid
   }
 
   interrupt() {
+    if (!this.alive) return Promise.resolve(null)
     const request_id = randomUUID(); this.waiting.clear()
     return new Promise(resolve => {
       this.controls.set(request_id, resolve)
@@ -75,7 +86,7 @@ export class LiveSession extends EventEmitter {
   }
 
   // Takes effect from the next thing Claude writes. The conversation goes on.
-  setModel(model) { this.model = model; if (this.child?.exitCode === null) this.#write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_model', model } }) }
+  setModel(model) { this.model = model; if (this.alive) this.#write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_model', model } }) }
 
   close() { this.child?.stdin.end() }
 
@@ -92,7 +103,8 @@ export class LiveSession extends EventEmitter {
     this.emit('raw', m)
     if (m.type === 'system' && m.subtype === 'compact_boundary') { const c = m.compact_metadata ?? m.compactMetadata ?? {}; this.size = c.post_tokens ?? c.postTokens ?? 0; this.emit('tidied', { ms: c.duration_ms ?? c.durationMs ?? 0, before: c.pre_tokens ?? c.preTokens ?? 0 }) }
     if (m.type === 'assistant' && !m.parent_tool_use_id && m.message?.usage) { const u = m.message.usage; this.size = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) }
-    if (m.type === 'system' && m.subtype === 'init') this.emit('ready', m)
+    if (m.type === 'system' && m.subtype === 'init') { if (this.keep) this.id = m.session_id ?? null; this.emit('ready', m) }
+    else if (m.type === 'system' && m.subtype === 'api_retry') this.emit('trying', m)        // Claude cannot be reached, and Claude Code tries again by itself
     else if (m.type === 'rate_limit_event') this.emit('usage', m.rate_limit_info ?? {})
     else if (m.type === 'user' && m.isReplay) { this.waiting.delete(m.uuid); this.emit('delivered', m.uuid) }
     else if (m.type === 'control_response') {

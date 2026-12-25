@@ -7,10 +7,13 @@ import { load, save } from './store.mjs'
 
 export const PROGRAM = { name: 'web_program', description: `Play or work on the open page by yourself at full speed: write a small JavaScript program once, and Claudius runs it, with ten or more steps a second. Use it for every game and puzzle, and for anything that repeats more than about ten times. Never play a game with single web_act calls. The user can stop, pause or steer it at any moment. It runs in a closed room: no page objects, no network, only these.
 await key('left') presses a key, as in web_act. Options: key('space', { hold: 200, times: 3 }).
-await click('Name') presses a control by name. await click(x, y) presses a point.
+await click('Name') presses a control by name. await click(x, y) presses a point. Options last: { with: ['shift'], double: true, right: true, middle: true, times: 2 }.
+await drag(x, y, x2, y2) drags in a straight line. await path([[x, y], …], { smooth: true }) draws one stroke through all points without letting go; smooth makes it a curve. Both take { with: ['shift'] } too.
+await scroll('down', 3) scrolls screens; await scroll('up', 3, x, y) turns the wheel over a point, which zooms most maps. await hover(x, y) only points.
 await type('Name', 'text') replaces what is in a field.
-await read('css selector') gives [{ text, cls, id, x, y, w, h, value, checked, colour, back }] for up to 500 things on the page.
-grid(x, y, w, h, rows, cols, start, adds) is for a board that is only drawn, on a canvas. x, y, w, h are its outer edges, start is the board as you see it in the picture now (rows of values, 0 for empty), and adds lists the values the game itself puts on it, such as [2, 4]. It gives g. await g.look(should, more) gives the board as rows of values. Always pass should, the board your move must have made, and more, how many new things the game then adds by itself (1 in 2048): it waits until they are there, and learns new values from should. A value it has never seen where nothing should be is null: work out what it is and teach it with g.learn(row, col, value), both from 0. If the board is not what should be there, your move did not count or your rules are wrong: plan again from what it really shows.
+await read('css selector') gives [{ text, cls, id, x, y, w, h, value, checked, colour, back }] for up to 500 things on the page. x, y is its top left corner, so its middle is x + w / 2, y + h / 2.
+If the values on a board are text on the page, take them from read, which is simplest: try that first.
+const g = grid(x, y, w, h, rows, cols, start, adds) is for a board that is only drawn, on a canvas; make it before the first move. x, y, w, h are its outer edges, start is the board as you see it in the picture now (rows of values, 0 for empty), and adds lists the values the game itself puts on it, such as [2, 4]. await g.look(should, more) gives the board as rows of values. Always pass should, the board your move must have made, and more, how many new things the game then adds by itself (1 in 2048): it waits until they are there, and learns new values from should. A value it has never seen where nothing should be is null: work out what it is and teach it with g.learn(row, col, value), both from 0. If the board is not what should be there, your move did not count or your rules are wrong: plan again from what it really shows.
 await cells(x, y, w, h, rows, cols) is the raw look: rows of { c: '#rrggbb', ink: 0 to 1, mark }, once the picture stands still, or at once with { calm: false } as the last value, for a game that never stands still.
 await wait(ms). say('short line') tells the user how it is going; use it now and then.
 best(state, { moves, play, chance, score, id, ms }) looks ahead and gives the best move, or null when none is left: moves(s) lists moves; play(s, m) gives the new state, or null if that move does nothing; chance(s), if the game adds something by luck, lists [probability, state] pairs; score(s) is a number, higher is better; id(s) is a short text for the state; ms is the time to think, 25 by default.
@@ -70,6 +73,14 @@ export function squares(p, rows, cols) {
   }))
 }
 
+// Did anything change between two pictures of the same size? Gives the box around what did, as parts of the width and height, or null.
+export function changes(a, b) {
+  if (!a || !b || a.w !== b.w || a.h !== b.h) return { x: 0, y: 0, w: 1, h: 1 }
+  let n = 0, l = a.w, t = a.h, r = -1, d = -1
+  for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) { const p = a.at(x, y), q = b.at(x, y); if (Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2])) < 14) continue; n++; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); d = Math.max(d, y) }
+  return n < 3 ? null : { x: l / a.w, y: t / a.h, w: (r - l + 1) / a.w, h: (d - t + 1) / a.h }        // one or two dots are a cursor that blinks
+}
+
 // Runs inside the page: what a selector finds. Nothing is changed there.
 export const READ = `(sel,max)=>{const out=[];for(const e of document.querySelectorAll(sel)){if(out.length>=max)break;const r=e.getBoundingClientRect(),s=getComputedStyle(e);out.push({text:String(e.innerText??e.textContent??'').trim().slice(0,200),cls:String(e.className?.baseVal??e.className??'').slice(0,200),id:e.id||'',x:r.x+scrollX,y:r.y+scrollY,w:r.width,h:r.height,value:'value' in e&&typeof e.value!=='object'?String(e.value).slice(0,200):undefined,checked:typeof e.checked==='boolean'?e.checked:undefined,colour:s.color,back:s.backgroundColor,type:e.type||'',autocomplete:e.getAttribute('autocomplete')||'',name:(e.name||'')+' '+(e.id||''),label:(e.getAttribute('aria-label')||'')+' '+(e.placeholder||'')})}return out}`
 
@@ -80,4 +91,16 @@ export class Shelf {
   of(site) { return this.all.filter(p => p.site === site) }
   find(site, name) { return this.of(site).find(p => p.name.toLowerCase() === String(name).trim().toLowerCase()) }
   keep(p) { this.all = [...this.all.filter(o => !(o.site === p.site && o.name.toLowerCase() === p.name.toLowerCase())), p].slice(-60); try { save(this.file, this.all) } catch {} }
+}
+// Has the whole view moved, as when a map goes somewhere else? box: where the drawing is, in parts of the picture. A shape that was
+// added or taken away changes a corner of it, a map that moved changes nearly every part that shows something.
+export function shifted(a, b, [bx, by, bw, bh], n = 8) {
+  if (!a || !b || a.w !== b.w || a.h !== b.h) return false
+  const X = i => Math.floor((bx + bw * i / n) * a.w), Y = i => Math.floor((by + bh * i / n) * a.h), far = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 40; let rich = 0, other = 0
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x0 = X(i), y0 = Y(j), p0 = a.at(x0, y0), q0 = b.at(x0, y0); let some = 0, off = 0, all = 0
+    for (let y = y0; y < Y(j + 1); y++) for (let x = x0; x < X(i + 1); x++) { const p = a.at(x, y), q = b.at(x, y); all++; if (far(p, p0) || far(q, q0)) some++; if (far(p, q)) off++ }
+    if (some > all * .01 || off > all * .5) { rich++; if (off > all * .01) other++ }
+  }
+  return rich >= 6 && other / rich >= .6
 }
