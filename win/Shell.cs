@@ -282,6 +282,7 @@ sealed class Bar : Form {
   // Takes the keyboard: only after a press into a field, or the shortcut. The window that had it gets it back afterwards.
   public void Take() {
     if (!shown) return; var f = GetForegroundWindow(); if (f != Handle && PidOf(f) != Environment.ProcessId) before = f;
+    ear?.Warm();        // the person opened it: the voice model loads now, so that the first words are not late
     if (!taken) { taken = true; NoActivate(false); } SetForegroundWindow(Handle); web.Focus(); Js("focus"); Attend(); Shell.Log($"take front-is-bar={GetForegroundWindow() == Handle}");
   }
   void GiveBack() { if (!taken) return; taken = false; NoActivate(true); if (GetForegroundWindow() == Handle && before != IntPtr.Zero) SetForegroundWindow(before); keyLost = Environment.TickCount64; Shell.Log($"give back front-is-before={GetForegroundWindow() == before}"); }
