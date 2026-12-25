@@ -10,7 +10,7 @@ import { small } from './words.mjs'
 
 const IDLE = 3, MOST = 10        // how often Claude is sent back without anything new, and in one job at all
 const LONG = { idle: 5, most: 10, room: 900000 }, WHOLE = 7200000        // the same for a job with several parts, with the time it may take without anything new; and after two hours of work nobody is sent back any more. Open parts (goals.mjs) and the check at the end count together
-const LOOKS = /look$|^see_screen$|^watch|^apps$|^chrome_tabs$|^check$/, OWN = new Set(['parts', 'adjust', 'recall', 'read_file', 'check', 'lesson', 'draw', 'helper', 'schedule'])        // no steps towards the goal by themselves
+const LOOKS = /look$|^see_screen$|^watch|^apps$|^chrome_tabs$|^check$/, OWN = new Set(['parts', 'adjust', 'recall', 'read_file', 'scan_files', 'check', 'lesson', 'draw', 'helper', 'schedule'])        // no steps towards the goal by themselves
 
 // Why something did not work, from what our own tools say. The first that fits counts.
 const REASONS = [
@@ -263,9 +263,9 @@ export class Ledger {
 
   // Looking at something for the first time is getting on, too: a job may consist of reading sixty notes.
   #seen(name, args) {
-    const reads = /^(?:read|outline)_file$/.test(name); if (!reads && !LOOKS.test(name)) return; this.unseen = false
+    const reads = /^(?:read|outline)_file$|^scan_files$/.test(name); if (!reads && !LOOKS.test(name)) return; this.unseen = false
     const k = JSON.stringify([name, args, reads ? 0 : this.did.length]); if (this.#read.has(k)) return; if (this.#read.size > 3000) this.#read.clear(); this.#read.add(k); this.moved = this.now(); if (!this.big) return; if (!this.checked) this.idle = 0
-    if (reads) { this.#since++; this.#tried({ file: true, web: false, place: clip(args.file ?? 'the file', 60), what: name === 'read_file' ? 'read' : 'looked at the build of', bad: false, reason: null, title: '' }) }        // for the check, which has to know what was read
+    if (reads) { this.#since++; this.#tried({ file: true, web: false, place: clip(name === 'scan_files' ? [args.files ?? 'all their files'].flat().join(', ') : args.file ?? 'the file', 60), what: name === 'read_file' ? 'read' : name === 'scan_files' ? args.find ? `searched for ${clip([args.find].flat().join(', '), 80)} in` : args.read ? 'read all of' : 'compared all files of' : 'looked at the build of', bad: false, reason: null, title: '' }) }        // for the check, which has to know what was read
   }
   // The list of steps is cut now and then. How many there were in all is counted apart from it.
   #tried(t) { this.tries.push(t); this.count++; if (this.tries.length > 200) this.tries.splice(0, 100) }

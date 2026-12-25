@@ -2,7 +2,10 @@
 // memory and never onto the disk, with a limit for each: a small archive can hold a very large file. It runs in a thread of
 // its own (see take), which is ended when it takes too long, so that a file made for mischief cannot hold up Claudius.
 import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { pictures as inside } from './pictures.mjs'
+import { Zip } from './zip.mjs'
 
 const ROOM = 60 * 1024 * 1024
 const zip = (args, limit = ROOM) => new Promise((ok, bad) => execFile('/usr/bin/unzip', args, { maxBuffer: limit, timeout: 20000, encoding: 'utf8', env: { LC_ALL: 'en_US.UTF-8' } }, (e, out) => !e || e.code === 1 ? ok(out) : bad(e)))
@@ -71,7 +74,10 @@ export async function sheets(file) {
 // A saved web page as plain text. Nothing in it is run or fetched.
 export const web = async text => [unescape(text.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg|head)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/\s+/g, ' ').replace(/<\/(?:td|th)\s*>/gi, ' | ').replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6]|\/section|\/article|\/table|\/ul|\/ol)\b[^<>]*>/gi, '\n').replace(/<[^<>]*>/g, '')).replace(/[ \t]*\n\s*/g, '\n').replace(/ \| *(?=\n|$)/g, '').trim()]
 
-const WAYS = { word, slides, sheets, web }
+// What pictures are in it, and where. A file that cannot be looked at like this has none for us.
+export const pictures = async file => { try { return inside(Zip.open(await readFile(file))) } catch { return [] } }
+
+const WAYS = { word, slides, sheets, web, pictures }
 export const take = (way, what, ms = 25000) => new Promise((ok, bad) => {
   const w = new Worker(new URL(import.meta.url), { workerData: { office: way, what }, resourceLimits: { maxOldGenerationSizeMb: 1024 } }), end = f => x => { clearTimeout(late); w.terminate(); f(x) }, late = setTimeout(() => end(bad)(new Error('It took too long to read.')), ms)
   w.once('message', m => m.bad ? end(bad)(new Error(m.bad)) : end(ok)(m.good)); w.once('error', end(bad))

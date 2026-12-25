@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { story, wordFile } from './change-text.mjs'
+import { png } from './papers.mjs'
 
 const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qh-change-'))), user = path.join(dir, 'user'), docs = path.join(user, 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); after(() => rmSync(dir, { recursive: true, force: true })); for (const d of ['Documents', 'Desktop', 'Downloads']) mkdirSync(path.join(user, d), { recursive: true })
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Live } = await import('../core/live.mjs'), { Paper } = await import('../core/paper.mjs'), { Book } = await import('../core/cells.mjs'), { Zip } = await import('../core/zip.mjs'), { Keep } = await import('../core/keep.mjs'), { inFront, opened } = await import('../core/opened.mjs'), fresh = await import('../core/fresh.mjs')
@@ -97,4 +98,17 @@ test('a step that was written into one text is read when it is clear, and else r
   const { put, go } = make(), at = put('text.xlsx', fresh.book({ sheets: [{ name: 'Sales', rows }] }))
   const r = await go('text.xlsx', [{ do: 'sheet, add: "Sums, all"' }, { do: '{"do":"cells","at":"A1:B1","values":[["add: this","x"]]}' }, { do: 'look, at: "A1:B1", bold: true' }]); assert.ok(!r.error, r.error); assert.equal(sheet(at, 1).name, 'Sums, all'); assert.equal(sheet(at, 1).get(1, 1).v, 'add: this')
   const old = readFileSync(at); for (const d of ['sheet add More', 'cells, at: "A1", values: [[1', '{"do":"fly","at":"A1"}']) assert.match((await go('text.xlsx', [{ do: d }])).error, /do as one word/, d); assert.ok(readFileSync(at).equals(old))
+})
+
+test('pictures inside a document are named, can be seen, and go onto a slide or into another document', async () => {
+  const { change, files, put, go } = make(), pic = at => { png(at, 40, 20); return readFileSync(at) }, a = path.join(docs, 'boat.png'), b = path.join(docs, 'house.png'); pic(a); writeFileSync(b, Buffer.concat([pic(b)]))
+  put('Report.docx', fresh.word({ text: '# The year\n\nHello there.\n\n## Boats\n\nThey came in May.\n\n![a red boat](a)\n\n## The house\n\nIt got a roof.\n\n![the old house](b)\n\nThe end.', pictures: x => readFileSync(x === 'a' ? a : b) }))
+  const o = await change.call('outline_file', { file: 'Report.docx' }), r = await files.call('read_file', { file: 'Report.docx' }); for (const l of [o.pictures, r.pictures]) { assert.match(l[0], /^f1#1: .*under “Boats”.*it shows: “a red boat”, 40 × 20/); assert.match(l[1], /^f1#2: .*under “The house”, after “It got a roof\.”, before “The end\.”/) } assert.match(o.pictures[1], /in paragraph \d+/); assert.match(r.note, /f1#1/)
+  assert.equal((await files.call('read_file', { file: 'f1#2' })).images?.length, 1); assert.match((await files.call('read_file', { file: 'f1#3' })).error, /has 2 pictures/); assert.match((await files.call('read_file', { file: 'f9#1' })).error, /not given/)
+  // The folder for new files is not there: it is made.
+  rmSync(path.join(user, 'Desktop'), { recursive: true }); const m = await change.call('make_file', { name: 'Talk.pptx', folder: 'Desktop', slides: [{ title: 'The year' }, { title: 'The house', body: ['a', 'b', 'c'], picture: 'f1#2', about: 'the old house' }] }); assert.ok(!m.error, m.error)
+  const deck = await change.call('outline_file', { file: m.file }); assert.match(deck.pictures[0], /#1: on slide 2, under “The house”, it shows: “the old house”/); assert.ok(new Paper(readFileSync(path.join(user, 'Desktop/Talk.pptx')), 'deck').zip.names.some(n => /media\/image/.test(n)))
+  put('Other.docx', fresh.word({ text: '# Other\n\nSome words are here.' })); assert.ok(!(await go('Other.docx', [{ do: 'picture', picture: 'f1#1', after: 2 }])).error); assert.equal((await files.call('read_file', { file: 'Other.docx' })).pictures.length, 1)
+  const w = await change.call('make_file', { name: 'New.docx', text: '# New\n\nThree words here.\n\n![boat](Report.docx#1)' }); assert.ok(!w.error, w.error); assert.match((await change.call('make_file', { name: 'No.docx', text: '# New\n\nThree words here.\n\n![x](secret.docx#1)' })).error, /not given you this file/)
+  assert.match((await go('Other.docx', [{ do: 'picture', picture: 'Report.docx', after: 1 }])).error, /has 2 pictures/); assert.match((await change.call('make_file', { name: 'A.pptx', slides: [{ title: 'x', picture: 'New.docx' }] })).outcome, /Made/, 'the only one in it')
 })

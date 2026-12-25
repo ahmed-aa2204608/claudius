@@ -1,6 +1,6 @@
 // Files: only what the person gave or named can be read, tricks with places lead nowhere, and the text comes with its pages.
 import assert from 'node:assert/strict'
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -94,4 +94,29 @@ test('pictures come as pictures, large ones smaller', mac, async () => {
 })
 test('a page made for mischief cannot hold up Claudius', { timeout: 60000 }, async () => {
   const { take } = await import('../core/office.mjs'); let ticks = 0; const t = setInterval(() => ticks++, 20); await assert.rejects(take('web', '<script>'.repeat(400000), 700), /too long/); clearInterval(t); assert.ok(ticks > 15, `${ticks}`)
+})
+
+// ---- many files at once, and folders
+const scan = (f, o = {}) => f.call('scan_files', o), notes = () => { const d = at('Documents/Letters'); rmSync(d, { recursive: true, force: true }); mkdirSync(path.join(d, 'Old'), { recursive: true }); const story = Array.from({ length: 30 }, (_, i) => `The boat number ${i} was painted in the colour of autumn.`).join('\n'), day = (n, x) => utimesSync(path.join(d, n), new Date(2025, x, 1), new Date(2025, x, 1))
+  for (const [n, t, x] of [['Harbour.txt', story, 3], ['Tin 4.txt', story, 5], ['Harbour 2.txt', `New: we meet at six.\n${story}`, 6], ['Harbour (1).txt', 'Something else is in here, about soup and bread and salt.', 7], ['Old/list.md', 'Still to buy: lemons and string.\nMilk is there.', 1], ['Workshop.txt', 'We have run out of blue paint.', 2]]) { writeFileSync(path.join(d, n), t); day(n, x) } return d }
+test('a folder they give opens the files in it and nothing else', async () => {
+  const d = notes(), f = make(), other = put(at('Documents/outside.txt'), 'private'); mkdirSync(path.join(d, '.git')); put(path.join(d, '.git/x.txt'), 'hidden words'); put(path.join(d, 'passwords.txt'), 'hidden words'); put(path.join(d, 'vault.txt'), '-----BEGIN PRIVATE KEY-----\nhidden words'); symlinkSync(other, path.join(d, 'way.txt')); symlinkSync(at('Documents'), path.join(d, 'up'))
+  assert.match((await scan(f)).error, /not given you any files/); assert.match((await scan(f, { files: [d] })).error, /has not given/); assert.equal(f.give([d]), null); assert.match(f.along(), /f1 “Letters” \(folder\).*scan_files/)
+  const all = JSON.stringify([await scan(f), await scan(f, { read: true }), await scan(f, { find: ['hidden words', 'private'] })]); assert.doesNotMatch(all, /hidden words”|-----BEGIN|outside|private\b(?!”)[^”]*painted/); assert.ok(!/x\.txt|passwords\.txt|way\.txt/.test(all)); assert.match(all, /vault\.txt”: it stays closed/)
+  assert.match((await read(f, 'f1')).error, /is a folder. Use scan_files/); for (const x of ['Letters/Workshop.txt', 'Workshop.txt', path.join(d, 'Workshop.txt'), 'Letters/Old/list.md']) assert.ok((await read(f, x)).text, x)
+  for (const x of ['Letters/../outside.txt', '../outside.txt', other, path.join(d, 'way.txt'), 'Letters/up/outside.txt', 'Letters/passwords.txt', 'Letters/.git/x.txt', '.git/x.txt']) assert.match((await read(f, x)).error, /has not given/, x)
+  assert.equal(f.again([d]).includes('Letters'), true); const g = make(); g.give([d]); await read(g, 'Workshop.txt'); g.drop('all'); assert.match((await read(g, 'Workshop.txt')).error, /has not given/)
+  assert.deepEqual(make().hear(`Look through ${d}`).map(x => x.at), [d]); assert.deepEqual(make().hear('Look through ~/Documents/Letters, please').map(x => x.at), [d]); assert.deepEqual(make().hear(`Read this:\n${d}`), [], 'pasted')
+  for (const x of [user, at('Documents'), at('Downloads'), at('Desktop'), path.dirname(user), '/', '/Users', at('Library/Mobile Documents/com~apple~CloudDocs'), at('.ssh')]) { assert.match(make().give([x]) ?? 'taken', /was not taken/, x); assert.deepEqual(make().hear(`Look through ${x}`), [], x) }
+})
+test('many files are compared by what is in them, not by their names', async () => {
+  const f = make(); f.give([notes()]); const r = await scan(f); assert.equal(r.files, 6); assert.equal(r.same.length, 1); assert.equal(r.same[0].how, 'the very same content'); assert.match(r.same[0].files[0], /Tin 4\.txt”, 2025-06-01.*the newest/); assert.match(r.same[0].files[1], /Harbour\.txt”, 2025-04-01/)
+  assert.equal(r.nearly.length, 1); assert.match(r.nearly[0].files.join(), /Harbour 2\.txt/); assert.deepEqual([r.nearly[0].only_in_first, r.nearly[0].only_in_second].flat(), ['New: we meet at six.']); assert.ok(!JSON.stringify([r.same, r.nearly]).includes('(1)')); assert.equal(r.list.length, 6)
+  const g = make(), a = at('Documents/one.txt'), b = at('Documents/two.docx'); put(a, 'A letter with some words in it.\nAnd a second line.'); word(b, line('A letter with some words in it.') + line('And a second line.')); g.give([a, b]); assert.equal((await scan(g)).same[0].how, 'the same text')
+})
+test('all files are searched or read in one call', async () => {
+  const f = make(); f.give([notes()]); let r = await scan(f, { find: ['buy', 'run out', 'zebra'] }); assert.equal(r.found, 'in 2 of 6'); assert.match(JSON.stringify(r.in), /lemons and string/); assert.match(JSON.stringify(r.in), /blue paint/); assert.match(r.nothing_in, /Harbour\.txt/); assert.equal((await scan(f, { find: ['zebra'] })).found, 'nowhere')
+  r = await scan(f, { read: true }); for (const t of ['lemons', 'blue paint', 'soup and bread', 'New: we meet']) assert.ok(r.text.includes(t), t); assert.match(r.note, /That was all of them/)
+  const d = at('Documents/Long'); mkdirSync(d, { recursive: true }); for (let i = 0; i < 9; i++) put(path.join(d, `n${i}.txt`), `${'words and more of them '.repeat(300)}end${i}`); const g = make(); g.give([d]); r = await scan(g, { read: true }); const next = Number(/from: (\d+)/.exec(r.note)[1]); assert.ok(next > 2 && next < 9); let seen = r.text; for (let k = next; k;) { r = await scan(g, { read: true, from: k }); seen += r.text; k = Number(/from: (\d+)/.exec(r.note)?.[1] ?? 0) } for (let i = 0; i < 9; i++) assert.ok(seen.includes(`end${i}`))
+  const t = Date.now(), many = at('Documents/Many'); mkdirSync(many, { recursive: true }); for (let i = 0; i < 520; i++) put(path.join(many, `m${i}.txt`), `Letterhead of the harbour office. ${`Line ${i} speaks of thing ${i * 7}. `.repeat(20)}`); const h = make(); h.give([many]); r = await scan(h); assert.equal(r.files, 500); assert.match(r.note, /more files than 500/); assert.ok(Date.now() - t < 15000, `${Date.now() - t} ms`)
 })

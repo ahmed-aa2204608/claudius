@@ -15,7 +15,8 @@ const s=require('net').connect(hands.CLAUDIUS_SOCKET),got=[];s.write(JSON.string
 ;['Calculator','Chess'].forEach((app,id)=>s.write(JSON.stringify({id,method:'call',params:{name:'look',arguments:{app}}})+'\\n'))
 require('readline').createInterface({input:s}).on('line',l=>{got.push(l);if(got.length===2){fs.writeFileSync(${JSON.stringify(path.join(base, 'got'))},got.join('\\n'));s.end();say({type:'result',subtype:'success',is_error:false,duration_ms:1})}})}).on('close',()=>process.exit(0))
 `, { mode: 0o755 })
-const srv = spawn(process.execPath, [path.join(src, 'start.mjs'), '--quiet', '--no-open'], { env: { ...process.env, PATH: `${base}:${process.env.PATH}`, CLAUDIUS_HOME: home, CLAUDIUS_PORT: '5111', CLAUDIUS_FRESH: '1', CLAUDIUS_NO_EVERYDAY: '1' }, stdio: ['ignore', 'ignore', 'inherit'] })
+// CLAUDIUS_ONLY: dictated words go into the field that has the cursor. Without it they would be typed into whatever the person has open right now.
+const srv = spawn(process.execPath, [path.join(src, 'start.mjs'), '--quiet', '--no-open'], { env: { ...process.env, PATH: `${base}:${process.env.PATH}`, CLAUDIUS_HOME: home, CLAUDIUS_PORT: '5111', CLAUDIUS_FRESH: '1', CLAUDIUS_NO_EVERYDAY: '1', CLAUDIUS_ONLY: 'No app at all' }, stdio: ['ignore', 'ignore', 'inherit'] })
 const run = () => { try { return JSON.parse(readFileSync(path.join(home, 'running.json'), 'utf8')) } catch { return null } }, until = async (f, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(20)) { const r = f(); if (r) return r } return null }
 try {
   const r = await until(run); if (!r) throw new Error('It did not start.'); const call = async (where, body) => (await fetch(`http://127.0.0.1:${r.port}${where}`, { method: 'POST', headers: { 'x-claudius-key': r.key }, body: JSON.stringify(body) })).status
