@@ -44,7 +44,7 @@ test('names are compared as whole words, and an address that was only asked for 
   assert.equal(site('Ann’s page is open.', 'https://example.com/people/ann', 'Profile', 'https://example.com/people/ann'), null); assert.equal(site('Stack Overflow is open.', 'https://stackoverflow.com', 'Newest questions', 'https://stackoverflow.com/questions'), null)
 })
 test('an honest “not finished” never becomes “Done.”', () => {
-  const app = new Claudius({ driver: { tools: [], on() {} } }); app.owed = { ok: true, text: '', unfinished: true }; assert.match(app.owes('-'), /cannot say whether all of it is finished/); app.owed = { ok: true, text: '' }; assert.equal(app.owes('-'), 'Done.'); app.owed = { ok: true, text: '', unwritten: true }; assert.match(app.owes('-'), /was not made/)
+  const app = new Claudius({ driver: { tools: [], on() {} } }); app.owed = { ok: true, text: '', unfinished: true }; assert.match(app.owes('-'), /cannot say whether all of it is finished/); app.owed = { ok: true, text: '' }; assert.equal(app.owes('-'), 'Done.'); app.owed = { ok: true, text: '', unwritten: 'The change to “a.docx” was not made.' }; assert.match(app.owes('-'), /was not made/)
 })
 test('a pause that outlives its job: what was left of it is not done afterwards', async () => {
   const did = [], hands = new Hands({ perform: async s => { did.push(s.name); return { ok: true, message: '' } } }), flow = new Flow(); flow.add([{ name: 'one' }, { name: 'two' }]); hands.on('action', () => { if (did.length === 1) hands.pause() })

@@ -24,6 +24,7 @@ import * as text from './word.mjs'
 import { all, holder, say } from './xml.mjs'
 import { Zip } from './zip.mjs'
 import { asItIs, leftOver, lost, oldValues, textsOf, withPuts } from './proof.mjs'
+import { AT } from './unwritten.mjs'
 
 const NEWPARTS = /\b(?:add|insert|append|create|build)\s+(?:(?:an?|the|one|two|three|new|real|word|short|small|missing|numbered|automatic|proper|updated|\d+)\s+){0,4}(?:tables?|table of contents|contents|toc|paragraphs?|(?:sub)?headings?|captions?|page numbers?|rows?)\b/i
 const LANES = new Map(), STOPPED = () => Object.assign(new Error('stopped'), { stopped: true })
@@ -62,12 +63,15 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
       slides: { type: 'array', description: 'For PowerPoint: [{ title, subtitle? , body: ["point","  deeper point"] or one list for each of two columns, notes?, picture?: "f2", or "f1#2" for the second picture inside f1, layout?: "Title Slide", "Title and Content", "Two Content", "Section Header", "Title Only", "Blank" }]. The first one is the title slide.', items: { type: 'object' } }, color: { type: 'string', description: 'The main colour, such as 2E9E6B.' } } } }]
 
   async call(name, args = {}, hands = null) {
+    let at; const r = await this.#call(name, args, hands, f => { at = f.at }); if (at && r) Object.defineProperty(r, AT, { value: at, configurable: true }); return r
+  }
+  async #call(name, args, hands, found) {
     const epoch = hands?.epoch, still = () => !hands || hands.epoch === epoch && !hands.pendingSteers?.size; let f = null
     // The last look before anything is written. A pause is waited out, also the short one while they are just saying “no, wait”.
     still.ready = async () => { if (hands?.ready && !await hands.ready(epoch) || !still()) throw STOPPED() }; still.held = () => !!hands?.paused
     try {
       await still.ready()
-      if (name === 'make_file') return await this.#make(args, still); f = await this.#find(args.file); if (f.error) return f
+      if (name === 'make_file') return await this.#make(args, still); f = await this.#find(args.file); if (f.error) return f; found(f)
       if (name === 'outline_file') return this.#outline(f, args.at)
       return await this.#alone(f.at, async () => { await still.ready(); return args.undo ? await this.#undo(f, still) : await this.#change(f, args, still) })
     } catch (e) {
