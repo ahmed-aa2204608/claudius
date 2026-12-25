@@ -35,6 +35,6 @@ test('the volume', async () => {
 })
 test('an app opens by its name, and one that is off limits does not', async () => {
   const w = says({ apps: { list: [{ name: 'Notepad', id: 'Microsoft.WindowsNotepad_x!App' }, { name: 'Microsoft Word', path: 'C:\\W\\WINWORD.EXE' }, { name: '1Password', id: 'a.1password' }] }, launch: {} }), r = reach(w), go = n => r.launch(n, {})
-  assert.deepEqual(await go('notepad'), { did: 'Notepad is open.' }); assert.deepEqual(w.did.at(-1), ['launch', { id: 'Microsoft.WindowsNotepad_x!App' }]); assert.deepEqual(await go('Word'), { did: 'Microsoft Word is open.' }); assert.deepEqual(w.did.at(-1), ['launch', { path: 'C:\\W\\WINWORD.EXE' }])
+  assert.deepEqual(await go('notepad'), { did: 'Notepad is open.' }); assert.deepEqual(w.did.at(-1), ['launch', { app: 'Microsoft.WindowsNotepad_x!App' }]); assert.deepEqual(await go('Word'), { did: 'Microsoft Word is open.' }); assert.deepEqual(w.did.at(-1), ['launch', { path: 'C:\\W\\WINWORD.EXE' }])
   const n = w.did.filter(([q]) => q === 'launch').length; assert.equal(await go('1Password'), null); assert.equal(await go('Nothing Like It'), null); assert.equal(w.did.filter(([q]) => q === 'launch').length, n); assert.equal(await reach(none).launch('Notepad', {}), null)
 })

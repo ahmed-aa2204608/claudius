@@ -33,7 +33,7 @@ export class Helper extends EventEmitter {
     for (const [ask, args] of this.#asked.values()) child.stdin.write(JSON.stringify({ id: this.#next++, ask, ...args }) + '\n')
     return true
   }
-  ask(ask, args = {}, ms = 4000) {
+  ask(ask, args = {}, ms = 4000) {        // id is the number of the question, so no argument may be called that
     if (!this.#start()) return Promise.resolve({ ok: false, why: 'The Windows helper is not there.' })
     return new Promise(done => {
       const id = this.#next++, child = this.child, late = setTimeout(() => { if (this.#waiting.delete(id)) done({ ok: false, late: true, why: 'Windows did not answer.' }) }, ms)

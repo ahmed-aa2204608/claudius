@@ -126,7 +126,7 @@ export class Reach extends EventEmitter {
       if (!win && this.system !== 'darwin') return null
       const b = plainly || /chrome|browser|edge|safari|firefox|brave|vivaldi|arc|opera/i.test(app.name) ? await this.everyday() : null; if (b && (plainly || app.id === b.bundle_id || win && !otherThan(app.name, b) && KINDS.some(([k]) => k.test(app.name)))) return await b.front(p => this.#bring(p)) ? { did: `${b.name} is open.` } : null
       if (!app) return null
-      if (win) return process.env.CLAUDIUS_FRESH ? null : (await this.windows.ask('launch', app.id ? { id: app.id } : { path: app.path }, 8000)).ok ? { did: `${app.name} is open.` } : null
+      if (win) return process.env.CLAUDIUS_FRESH ? null : (await this.windows.ask('launch', app.id ? { app: app.id } : { path: app.path }, 8000)).ok ? { did: `${app.name} is open.` } : null
       return await new Promise(r => execFile('open', [...(process.env.CLAUDIUS_FRESH ? ['-g'] : []), ...(app.path ? [app.path] : ['-b', app.id])], { timeout: 8000 }, e => r(!e))) ? { did: `${app.name} is open.` } : null
     }
     const url = siteFor(what), host = url && new URL(url).host.replace(/^www\./, ''); if (!url) return null
