@@ -1,7 +1,7 @@
 // Starting on Windows, tried with stand-ins: where Claude Code is, what holds it, and which panel opens.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -49,4 +49,8 @@ test('a Claude Code that does not know our options is named as too old, once, an
   assert.deepEqual(await run("console.log(JSON.stringify({ type: 'system' })); process.stderr.write('unknown option in a tool'); process.exitCode = 1\n"), [['closed', 1, 'unknown option in a tool']]); rmSync(dir, { recursive: true, force: true })
   assert.match(old('win32'), /PowerShell/); assert.match(old('darwin'), /Terminal/)
   assert.ok(knowsUs('--restricted  x (choices: "acceptEdits", "manual")')); assert.ok(!knowsUs('(choices: "acceptEdits", "default")')); assert.ok(!knowsUs(''))
+})
+
+test('a file that is no program is reported like one that is missing, and nothing private stays behind', async () => {
+  const s = new LiveSession({ find: () => ({ file: 'bad\0name', first: [] }), systemPrompt: 'private', mcpConfig: {} }), told = new Promise(r => s.once('problem', r)); assert.doesNotThrow(() => s.start()); assert.ok(await told); assert.equal(s.alive, false); assert.equal(existsSync(s.dir), false)
 })

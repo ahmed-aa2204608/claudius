@@ -41,8 +41,9 @@ export class LiveSession extends EventEmitter {
       '--mcp-config', files.mcp, '--tools', this.tools.join(','), ...(this.allow.length ? ['--allowedTools', this.allow.join(',')] : []),
       ...(this.onAsk ? ['--permission-mode', 'manual', '--permission-prompt-tool', 'stdio'] : []),
       '--model', this.model, '--effort', this.effort, '--system-prompt-file', files.prompt]
-    const child = this.child = spawn(code.file, [...code.first, ...args], { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-      env: { ...process.env, MCP_TOOL_TIMEOUT: '86400000' } })   // a paused task may wait a long time
+    // Windows says at once, and not later as an event, that a file is no program.
+    let child; try { child = this.child = spawn(code.file, [...code.first, ...args], { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      env: { ...process.env, MCP_TOOL_TIMEOUT: '86400000' } }) } catch (e) { files.tidy(); this.child = null; this.#over(); setImmediate(() => this.emit('problem', e.message)); return }   // a paused task may wait a long time
     // On Windows the helper sees to it that Claude and what it starts end with us, however we end. Each has a name of its own there, because several run at once.
     if (system === 'win32' && child.pid) { const name = `claude ${child.pid}`; windows.keep(name, 'hold', { pid: child.pid, children: true }); child.once('exit', () => windows.forget(name)) }
     child.stdin.on('error', () => {})        // it may end just while something is written to it
