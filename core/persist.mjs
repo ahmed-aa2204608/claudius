@@ -205,6 +205,8 @@ export class Ledger {
   go() { if (!this.#held || --this.#held) return; const now = this.now(), d = now - this.#heldAt; this.started = Math.min(now, this.started + d); this.moved = Math.min(now, this.moved + d) }
   // The person said no to something. Until they say something else, nothing that has to be asked is tried again.
   no(question) { this.refused = { title: String(question?.title ?? ''), kind: question?.kind } }
+  // They ask for it again in their own words. What went out before stays known, so a second time still needs a pressed yes.
+  anew() { this.refused = null }
   // Would this question only ask for the same thing once more?
   settled(question) {
     const r = this.refused; if (!r || !(question.kind === 'step' && !r.only ? r.kind === 'step' : r.title === question.title)) return false

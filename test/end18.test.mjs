@@ -39,3 +39,9 @@ test('N: an old price that still stands in the text with the name of its row is 
   const q = ok(await t.go('n.docx', [{ do: 'set', at: n, text: 'Life jacket: one costs 71 euros in the shop.' }, { do: 'set', at: no('71'), text: '72' }])); assert.match(q.as_it_is_now, /old value 71 of Life jacket/)
   const { oldValues } = await import('../core/proof.mjs'), doc = { list: () => Array.from({ length: 20 }, (_, i) => ({ text: `A rope ${i} costs 12.`, where: 'body', no: i })) }; const s = oldValues(doc, [{ name: 'Rope', was: '12.00', now: '15' }]); assert.equal(s.match(/old value/g).length, 12); assert.match(s, /and 8 more/); assert.equal(oldValues(doc, [{ name: 'Rope', was: '12.00', now: '12' }]), '')
 })
+
+test('a no holds until they ask again themselves, and what went out before stays known', () => {
+  const l = new Ledger(); l.begin('Press Send message'); const q = { kind: 'step', title: 'Send this with “Send message”?' }
+  l.no(q); assert.equal(l.settled(q), true); l.anew(); assert.equal(l.settled(q), false)
+  l.acts.push({ title: q.title }); l.no(q); l.anew(); assert.ok(l.twice(q), 'what went out before is still told, and waits for a pressed yes')
+})

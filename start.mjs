@@ -292,6 +292,7 @@ let pressing = 0
 const skipOnly = text => spotted(text) === 'skip' ? 'skip' : null
 function press(kind, name, text) {
   const mine = ++pressing, t0 = Date.now(); let shown = false
+  if (kind === 'press') app.ledger.anew()        // they name the button themselves: an earlier no to it is over, and they are asked again
   const show = () => { if (shown) return; shown = true; if (working()) app.letGo(); else send('user', { text }) }
   return new Promise(taken => {
     const asks = () => { show(); taken(true) }; app.once('ask', asks)
