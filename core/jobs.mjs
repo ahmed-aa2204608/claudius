@@ -11,7 +11,8 @@ import { apart } from './words.mjs'
 import { meant, order, sites as sitesIn, titled } from './crew.mjs'
 import { Files, MOST as FILES } from './files.mjs'
 import { clip } from './pick.mjs'
-import { PIECES } from './prompt.mjs'
+import { PIECES, forSystem } from './prompt.mjs'
+import { MISSING, endTree } from './os/claude.mjs'
 import { load, save } from './store.mjs'
 import { sayOf, trouble, trying } from './trouble.mjs'
 import { Web } from './web.mjs'
@@ -38,7 +39,7 @@ Do not write between the steps. Your last message is the result. The user reads 
   PIECES.steps, PIECES.closing, PIECES.popups?.split('\n')[0], PIECES.finishing,
   'If only the user can do something, such as signing in, giving a password or pressing something in an app, do everything else first. Then tell them exactly how it is done, in order: where to go, what to press, what they will see.',
   PIECES.safety, 'Messages that begin with (From Claudius are from this app itself. Follow them. New words of the user can come at any time; the newest count.', PIECES.limits
-].filter(Boolean).join('\n')
+].filter(Boolean).map(t => forSystem(t)).join('\n')
 
 // What a helper has in place of the screen: only websites, in a lease of the separate browser (see chrome.mjs).
 export class Side extends EventEmitter {
@@ -158,7 +159,7 @@ export class Jobs extends EventEmitter {
     on(c.session, 'trying', m => { const t = trying(m); if (t?.hopeless) { gaveUp ??= t.kind; c.session.interrupt() } else if (t?.say) this.#step(j, t.say) })
     on(c.session, 'turnEnd', m => {
       if (c.session.busy) return
-      if (m.is_error || gaveUp) { const kind = gaveUp ?? trouble(m).kind; if (kind === 'other' && !again && c.again()) { again = true; return } return this.#end(j, 'failed', sayOf(kind).replace(/,? (?:then )?press “Try again”(?: then| to go on)?/, '')) }
+      if (m.is_error || gaveUp) { const kind = gaveUp ?? trouble(m).kind; if (kind === 'other' && !again && c.again()) { again = true; return } return this.#end(j, 'failed', forSystem(sayOf(kind)).replace(/,? (?:then )?press “Try again”(?: then| to go on)?/, '')) }
       if (c.hands.paused) return        // looked at again when it goes on
       const last = apart(words).text.trim(), said = !nothing(last) ? last : j.said || c.owes?.('-') || c.ledger?.admitted || 'Done.', how = c.ledger?.outcome({ said, halted: c.halted }) ?? 'ok'
       this.#end(j, ['broke', 'gaveUp', 'limit', 'refused'].includes(how) ? 'failed' : 'done', said, how)
@@ -168,7 +169,7 @@ export class Jobs extends EventEmitter {
       if (!c.task?.fall()) return this.#end(j, 'failed', 'Claude ended several times in the middle of it.')
       const knows = c.task.falls === 1 && !!c.options?.keep && !!c.session.id; if (knows) c.session.restart({ knows }); else { c.renew(); if (c.files?.known) c.tellLater(c.files.known) } this.#step(j, 'Claude broke off, going on'); if (!c.takeUp({ knows })) this.#end(j, 'failed', 'Claude broke off in the middle of it.')
     })
-    on(c.session, 'problem', () => this.#end(j, 'failed', 'Claude Code could not be started. Check that it is installed.'))
+    on(c.session, 'problem', p => this.#end(j, 'failed', p === MISSING ? p : 'Claude Code could not be started. Check that it is installed.'))
     const d = new Date(this.now()); c.tellLater(`From Claudius: it is ${d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${j.about ? ` ${j.about}` : ''}`); if (j.files.length) this.#hand(j, j.files)
     // Should one that was cut off come to the same thing again, the question says that it was done before.
     c.tell(j.task); if (c.ledger?.acts) c.ledger.acts.push(...j.acts.map(title => ({ title, kept: true })), ...j.started ? [{ title: j.started, doubt: true, kept: true }] : []); j.started = ''; this.#look(j)
@@ -181,7 +182,7 @@ export class Jobs extends EventEmitter {
   // Everything stands still at once, whatever Claude answers. Then its tabs close and its Claude ends, if need be by force.
   #dismiss(c) {
     const child = c.session?.child; try { c.stop?.()?.catch?.(() => {}) } catch {} const end = Promise.resolve().then(() => c.close()).catch(e => this.emit('fault', e))
-    const gone = new Promise(r => { if (!child?.pid || child.exitCode !== null || child.signalCode) return r(); child.once('exit', r); setTimeout(() => { if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL') }, 300) }); (this.leaving ??= new Set()).add(gone); gone.then(() => this.leaving.delete(gone)); return Promise.all([end, gone])
+    const gone = new Promise(r => { if (!child?.pid || child.exitCode !== null || child.signalCode) return r(); child.once('exit', r); setTimeout(() => { if (child.exitCode === null && !child.signalCode) endTree(child, 'SIGKILL') }, 300) }); (this.leaving ??= new Set()).add(gone); gone.then(() => this.leaving.delete(gone)); return Promise.all([end, gone])
   }
   async close() { this.closing = true; clearInterval(this.watch); clearTimeout(this.telling); this.telling = null; await Promise.allSettled([...this.list.filter(j => j.c).map(j => { const { c } = j; j.c = null; return this.#dismiss(c) }), ...this.leaving ?? []]) }
 

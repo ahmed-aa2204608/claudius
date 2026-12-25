@@ -25,3 +25,7 @@ test('a helper that broke off is started again, and goes on with what it had to 
 test('without the helper every question is answered with no, and nothing is started', async () => {
   const h = new Helper({ there: () => false }); assert.equal((await h.ask('idle')).ok, false); assert.equal(h.child, undefined)
 })
+test('no question brings an argument called id, because that is the number of the question', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), core = fileURLToPath(new URL('../core/', import.meta.url))
+  for (const f of readdirSync(core, { recursive: true }).map(String).filter(f => f.endsWith('.mjs'))) assert.ok(!/\.(?:ask|keep)\((?:'[^']*', )?'(?:launch|hold|age|port|holders|shrink|replace|volume|open|watch)'[^)]*\{ id:/.test(readFileSync(path.join(core, f), 'utf8')), f)
+})

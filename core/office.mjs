@@ -8,7 +8,10 @@ import { pictures as inside } from './pictures.mjs'
 import { Zip } from './zip.mjs'
 
 const ROOM = 60 * 1024 * 1024
-const zip = (args, limit = ROOM) => new Promise((ok, bad) => execFile('/usr/bin/unzip', args, { maxBuffer: limit, timeout: 20000, encoding: 'utf8', env: { LC_ALL: 'en_US.UTF-8' } }, (e, out) => !e || e.code === 1 ? ok(out) : bad(e)))
+// On Windows there is no such program, so core/zip.mjs reads the archive there, with the same limit for each part.
+let own = null; const system = workerData?.system ?? process.platform
+const ours = async (args, limit) => { const list = args[0] === '-Z1', file = args[1]; if (own?.file !== file) own = { file, zip: Zip.open(await readFile(file), { one: Infinity, all: Infinity }) }; if (list) return own.zip.names.join('\n'); const b = own.zip.bytes(args[2], limit); if (!b) throw new Error('no such part'); return b.toString('utf8') }
+const zip = (args, limit = ROOM) => system === 'win32' ? ours(args, limit) : new Promise((ok, bad) => execFile('/usr/bin/unzip', args, { maxBuffer: limit, timeout: 20000, encoding: 'utf8', env: { LC_ALL: 'en_US.UTF-8' } }, (e, out) => !e || e.code === 1 ? ok(out) : bad(e)))
 const NAMES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 export const unescape = s => s.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|(\w{2,8}));/gi, (all, x, d, name) => { if (name) return NAMES[name.toLowerCase()] ?? all; const n = x ? parseInt(x, 16) : Number(d); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '' })
 const attr = (tag, name) => { const m = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag); return m ? unescape(m[1]) : null }
@@ -85,9 +88,17 @@ export const web = async text => [unescape(text.replace(/<!--[\s\S]*?-->|<(scrip
 // What pictures are in it, and where. A file that cannot be looked at like this has none for us.
 export const pictures = async file => { try { return inside(Zip.open(await readFile(file))) } catch { return [] } }
 
-const WAYS = { word, slides, sheets, web, pictures }
-export const take = (way, what, ms = 25000) => new Promise((ok, bad) => {
-  const w = new Worker(new URL(import.meta.url), { workerData: { office: way, what }, resourceLimits: { maxOldGenerationSizeMb: 1024 } }), end = f => x => { clearTimeout(late); w.terminate(); f(x) }, late = setTimeout(() => end(bad)(new Error('It took too long to read.')), ms)
+// Text of the kinds that a Mac reads with its own programs: OpenDocument, RTF and PDF.
+export const odt = async file => {
+  const x = (await zip(['-p', file, 'content.xml'])).replace(/<(office:annotation|text:tracked-changes|text:note-citation)\b[\s\S]*?<\/\1>/g, ''), body = /<office:text\b[^>]*>([\s\S]*)<\/office:text>/.exec(x)?.[1] ?? ''
+  const t = body.replace(/\s*\n\s*/g, ' ').replace(/<text:s(?:\s[^>]*?text:c="(\d{1,3})")?[^>]*\/>/g, (_, n) => ' '.repeat(Number(n ?? 1))).replace(/<text:tab\b[^>]*\/>/g, '\t').replace(/<text:line-break\b[^>]*\/>/g, '\n').replace(/<table:table-cell\b[^>]*>([\s\S]*?)<\/table:table-cell>/g, (_, c) => `${c.replace(/<\/text:(?:p|h)>(?=[\s\S]*<text:(?:p|h)\b)/g, ' ').replace(/<\/text:(?:p|h)>/g, '')} | `).replace(/(?: \| )?\s*<\/table:table-row>/g, '\n').replace(/<\/text:(?:p|h)>|<text:(?:p|h)\b[^>]*\/>/g, '\n').replace(/<[^<>]*>/g, '')
+  return [unescape(t).trim()]
+}
+export const rtf = async file => [(await import('./os/rtf.mjs')).text(await readFile(file))], pdf = async file => (await import('./os/pdf.mjs')).text(await readFile(file))
+
+const WAYS = { word, slides, sheets, web, pictures, odt, rtf, pdf }
+export const take = (way, what, ms = 25000, system = process.platform) => new Promise((ok, bad) => {
+  const w = new Worker(new URL(import.meta.url), { workerData: { office: way, what, system }, resourceLimits: { maxOldGenerationSizeMb: 1024 } }), end = f => x => { clearTimeout(late); w.terminate(); f(x) }, late = setTimeout(() => end(bad)(new Error('It took too long to read.')), ms)
   w.once('message', m => m.bad ? end(bad)(new Error(m.bad)) : end(ok)(m.good)); w.once('error', end(bad))
 })
 if (!isMainThread && workerData?.office) WAYS[workerData.office](workerData.what).then(good => parentPort.postMessage({ good }), e => parentPort.postMessage({ bad: String(e?.message ?? e).slice(0, 200) }))

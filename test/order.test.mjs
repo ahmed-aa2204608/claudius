@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
-const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qh-order-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
+const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-order-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none.exe'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Zip } = await import('../core/zip.mjs'), fresh = await import('../core/fresh.mjs')
 const files = new Files({ user: path.join(dir, 'user') }), change = new Change({ files, look: async () => '' }), at = path.join(docs, 'Order.pptx')
 const pages = async () => { const l = []; for (let i = 1; ; i++) { const r = await files.call('read_file', { file: 'Order.pptx', pages: String(i) }); if (r.error) return l; l.push(r.text) } }, titles = async () => (await pages()).map(t => t.replace(/^\[page \d+\]\n/, '').replace(/^\(This slide is hidden\.\)\n/, '').split('\n')[0])

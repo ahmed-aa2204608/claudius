@@ -21,6 +21,7 @@ export class Helper extends EventEmitter {
     if (this.up) return true
     const now = Date.now(); this.#falls = this.#falls.filter(t => now - t < 60000); if (this.closed || !this.there() || this.#falls.length >= 5) return false
     this.#falls.push(now); const [file, args] = this.command(), child = this.child = spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    child.unref(); child.stdin.unref?.(); child.stdout.unref?.()        // a test, or the starter, may end although the helper is still there: it ends by itself then
     const gone = () => { for (const [id, w] of this.#waiting) if (w.child === child) { this.#waiting.delete(id); w.done({ ok: false, why: 'The helper stopped.' }) } }
     child.on('error', gone); child.on('exit', gone); child.stdin.on('error', () => {})
     readline.createInterface({ input: child.stdout }).on('line', l => {
@@ -32,7 +33,7 @@ export class Helper extends EventEmitter {
     for (const [ask, args] of this.#asked.values()) child.stdin.write(JSON.stringify({ id: this.#next++, ask, ...args }) + '\n')
     return true
   }
-  ask(ask, args = {}, ms = 4000) {
+  ask(ask, args = {}, ms = 4000) {        // id is the number of the question, so no argument may be called that
     if (!this.#start()) return Promise.resolve({ ok: false, why: 'The Windows helper is not there.' })
     return new Promise(done => {
       const id = this.#next++, child = this.child, late = setTimeout(() => { if (this.#waiting.delete(id)) done({ ok: false, late: true, why: 'Windows did not answer.' }) }, ms)

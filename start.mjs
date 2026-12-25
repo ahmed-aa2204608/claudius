@@ -51,7 +51,8 @@ import { Claudius } from './core/claudius.mjs'
 import { repeats } from './core/closing.mjs'
 import { sounds } from './core/persist.mjs'
 import { apart, called, direct, kept, media, named, order, points, aboutTab, pressed, quick, retried, spotted, urgent, usageAsked, usageSaid, small } from './core/words.mjs'
-import { sayOf, trouble, trying } from './core/trouble.mjs'
+import { sayOf as whatToSay, trouble, trying } from './core/trouble.mjs'
+import { forSystem } from './core/prompt.mjs'
 import { Diary } from './core/diary.mjs'
 import { ScreenDriver } from './core/driver.mjs'
 import { Change } from './core/change.mjs'
@@ -67,6 +68,8 @@ import { Names, corrected } from './core/names.mjs'
 import { Speech } from './core/speech.mjs'
 import { isNo, isYes } from './panel/talk.js'
 import { home, openLink, runFile } from './core/place.mjs'
+import { MISSING } from './core/os/claude.mjs'
+import { helper, isWindows } from './core/os/win.mjs'
 import { MODELS, PLAIN, Settings, connects } from './core/settings.mjs'
 import { save } from './core/store.mjs'
 import { Task } from './core/task.mjs'
@@ -80,6 +83,7 @@ const practice = process.argv.includes('--practice')
 const desk = practice ? new PracticeDesk() : null
 const screenDriver = practice ? null : new ScreenDriver()
 if (screenDriver) try { await screenDriver.start() } catch (e) { console.error(e.message); screenDriver.close(); process.exit(1) }
+const sayOf = (...a) => forSystem(whatToSay(...a))
 const settings = new Settings(), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
 const free = () => settings.now.access === 'full', past = new Past({ on: () => settings.now.history }), given = new Files()        // given: the files the person hands over or names
 const log = new Log({ on: () => settings.now.log }), jobFile = path.join(home, 'job.json'), task = new Task({ file: jobFile, on: () => settings.now.history, secret: (t, how) => secret(t, how) || log.knows(t), files: () => given.job }); let left = Task.left(jobFile)        // left: what it was at when it was closed
@@ -244,12 +248,12 @@ app.session.on('usage', u => {
 app.session.on('tidied', ({ ms, before }) => diary.note('conversation shortened', `${(ms / 1000).toFixed(1)} s, it had ${Math.round(before / 1000)}k`))
 // There is no dead end here: without a running Claude Code, new words and “Try again” start one.
 const stands = say => { broken = { kind: 'other' }; send('said', { text: say }); setState('ready'); send('next', { list: ['Try again'] }) }
-app.session.on('problem', p => { diary.note('Claude Code did not start', p); stands('Claude Code could not be started. Check that it is installed, then press “Try again”.') })
+app.session.on('problem', p => { diary.note('Claude Code did not start', p); stands(p === MISSING ? `${p} Then press “Try again”.` : 'Claude Code could not be started. Check that it is installed, then press “Try again”.') })
 // Claude Code ended by itself. A new one takes its place, unless that happens again and again.
 let busy_ = false, stood = false; app.session.prependListener('closed', () => { busy_ = working(); stood = app.hands.paused || !!app.held })        // before the hands stop, which changes the state and ends a pause
 app.session.on('closed', code => {
   if (quitting) return; const was = busy_, now = Date.now(); ends = [...ends.filter(t => now - t < 300000), now]; diary.note('Claude Code ended', String(code)); words = told = ''
-  if (ends.length > 3) { log.end('broke', 'Claude ended several times'); return stands('Claude ended several times in a row. Open Terminal and type claude to see what it says, then press “Try again”.') }
+  if (ends.length > 3) { log.end('broke', 'Claude ended several times'); return stands(forSystem('Claude ended several times in a row. Open Terminal and type claude to see what it says, then press “Try again”.')) }
   // In the middle of a job, it is taken up where it stood. Claude Code still has the conversation, if copies of it are kept.
   log.note(`Claude Code ended (${code}).`); if (was && !stood && !app.halted && task.fall()) {        // only the person ends a pause
     const knows = task.falls === 1 && settings.now.log && !!app.session.id; if (knows) app.session.restart({ knows }); else renew(); if (app.takeUp({ knows })) { diary.note('did', `took the job up again${knows ? '' : ', with a new Claude'}`); send('step', { text: 'Claude broke off, going on' }); return setState('working') }
@@ -262,6 +266,8 @@ let checked = 0
 const lost = down => { if (quitting || Date.now() - checked < 5000) return; checked = Date.now(); if (down) { allowed_ = { control: false, see: false }; send('permissions', allowed_) } checkPermissions(true) }
 screenDriver?.on('revived', () => { diary.note('did', 'started the screen helper again'); if (!allowed_.control) send('note', { text: '' }) }); screenDriver?.on('down', why => { diary.note('the screen helper does not start', why); send('note', { text: 'The part of Claudius that works the screen does not start. I keep trying. If this stays, close Claudius and start it again.' }); lost(true) }); screenDriver?.on('refused', () => lost(false))
 
+// The page has to know the system before it draws its first word, so on Windows that stands in the page itself.
+const dressed = (name, data) => isWindows && name.endsWith('.html') ? String(data).replace('<html ', '<html data-system="win32" ') : data
 const allowed = req => {
   const a = Buffer.from(String(req.headers['x-claudius-key'] ?? '')), b = Buffer.from(key)
   return a.length === b.length && timingSafeEqual(a, b)
@@ -369,7 +375,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && files[url.pathname]) {
     const [name, type] = files[url.pathname]
     return res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-frame-options': 'DENY',
-      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" }).end(await readFile(new URL(`./panel/${name}`, import.meta.url)))
+      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" }).end(dressed(name, await readFile(new URL(`./panel/${name}`, import.meta.url))))
   }
   if (!allowed(req)) return res.writeHead(401).end()
   if (req.method === 'GET' && url.pathname === '/events') {
@@ -527,7 +533,7 @@ const server = http.createServer(async (req, res) => {
   else if (url.pathname === '/answer') {
     let a = {}; try { a = JSON.parse(body) } catch {}
     if (!['yes', 'no'].includes(a.reply) || questions.answer(String(a.id), a.reply) === false) return res.writeHead(409).end()
-  } else if (url.pathname === '/permit' && !practice) { askedMac = true; await screenDriver.askMac(); checkPermissions() }
+  } else if (url.pathname === '/permit' && !practice) { if (!isWindows) { askedMac = true; await screenDriver.askMac() } checkPermissions() }
   else if (url.pathname === '/reset') { if (!desk) return res.writeHead(404).end(); if (app.session.busy) return res.writeHead(409).end(); desk.reset() }
   else return res.writeHead(404).end()
   res.writeHead(204).end()
@@ -561,9 +567,11 @@ async function quit(why) {
   try { if (JSON.parse(readFileSync(runFile, 'utf8')).pid === process.pid) rmSync(runFile, { force: true }) } catch {}
   speech.close(); watch.close(); await Promise.race([side.close().then(() => app.close()), new Promise(r => setTimeout(r, 4000))])
   if (queued) flush(); clearTimeout(after); for (const v of viewers) v.end()                       // let the last message reach the panel
-  setTimeout(() => { server.closeAllConnections(); process.exit(0) }, 250)
+  setTimeout(() => { server.closeAllConnections(); helper.close(); process.exit(0) }, 250)
 }
 process.on('SIGINT', () => quit('')); process.on('SIGTERM', () => quit(''))
+// Windows has no polite request to end: SIGTERM is a hard stop there, so closing goes through /quit. A closed console window still says so first.
+if (isWindows) for (const s of ['SIGHUP', 'SIGBREAK']) process.on(s, () => quit(''))
 
 // With the panel closed nobody can see or answer it, so it does not stay on for long.
 const patience = Number(process.env.CLAUDIUS_IDLE_MS ?? 600000); let alone = Date.now()

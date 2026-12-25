@@ -13,7 +13,7 @@ import { inFile } from './filework.mjs'
 import { Goals } from './goals.mjs'
 import { Hands } from './hands.mjs'
 import { Judge, Ledger, undone } from './persist.mjs'
-import { ALWAYS, NEXT, PROMPT, instructionsFor } from './prompt.mjs'
+import { ALWAYS, NEXT, PROMPT, instructionsFor, toolFor } from './prompt.mjs'
 import { LiveSession } from './session.mjs'
 import { Task } from './task.mjs'
 import { changes } from './words.mjs'
@@ -37,6 +37,8 @@ export class Claudius extends EventEmitter {
     // Steps that Claude is still writing begin at once, unless the person has just said something.
     this.early = new Early({ begin: (name, args) => this.#do(name, args), may: () => !this.halted && !this.hands.pendingSteers.size })
     this.driver.on?.('loose', ([key, text]) => this.goals.loose(key, text))
+    // On Windows the pipe is open to reading for other users of the computer, but only this user can write to it, and nothing is ever
+    // sent before the right token has arrived. So nobody else learns anything there.
     const pipe = `qh-${randomBytes(6).toString('hex')}`
     this.socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : path.join(os.tmpdir(), pipe)
   }
@@ -105,7 +107,7 @@ export class Claudius extends EventEmitter {
         return trusted || socket.destroy()
       }
       const reply = r => socket.writable && socket.write(JSON.stringify({ id: m.id, ...r }) + '\n')
-      if (m.method === 'tools') return reply({ result: offered(this.#tools()) })
+      if (m.method === 'tools') return reply({ result: offered(this.#tools()).map(t => toolFor(t)) })
       const { name, arguments: args = {} } = m.params ?? {}
       // What can only be seen is looked at together with the last step, instead of being believed.
       const look = bySight(sentence(args.closing), name, args); if (look) args.picture = true

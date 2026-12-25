@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { helper } from './os/win.mjs'
 import { home } from './place.mjs'
 
 const run = promisify(execFile)
@@ -164,11 +165,12 @@ class Chrome extends EventEmitter {
 }
 
 // Where a running Chrome says it can be reached. Null when it is closed or does not offer it.
-async function door(dir) {
+export async function door(dir, { system = process.platform, windows = helper } = {}) {
   let port, where; try { [port, where] = readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').trim().split('\n') } catch { return null }
   if (!/^\d+$/.test(port) || !/^\/devtools\/browser\/[\w-]+$/.test(where ?? '')) return null
-  if (process.platform === 'win32') return { address: `ws://127.0.0.1:${port}${where}` }
-  // The file can be left over from last time, so check that a Chrome is really there.
+  // The file can be left over from last time, so check that a Chrome is really there. On Windows the helper knows who listens at the
+  // port. When it cannot say, nothing is connected: it could be any program.
+  if (system === 'win32') { const r = await windows.ask('port', { port: Number(port) }); return r.ok && r.pid && /^chrome\.exe$/i.test(r.exe ?? '') ? { address: `ws://127.0.0.1:${port}${where}`, pid: r.pid } : null }
   const ask = (...a) => run(...a).then(r => r.stdout, e => e.stdout ?? ''), all = (await ask('pgrep', ['-x', 'Google Chrome'])).trim().split(/\s+/).join(',')
   const pid = all && Number(/^p(\d+)$/m.exec(await ask('lsof', ['-w', '-nP', '-a', '-p', all, `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp']))?.[1]); if (!pid) return null
   return { address: `ws://127.0.0.1:${port}${where}`, pid }
@@ -184,32 +186,36 @@ export class OwnChrome extends Chrome {
   }
 }
 
-// Where Chrome is installed, for the separate browser.
-function program() {
-  const places = process.platform === 'darwin' ? ['/Applications', path.join(os.homedir(), 'Applications')].map(d => path.join(d, 'Google Chrome.app/Contents/MacOS/Google Chrome'))
-    : process.platform === 'win32' ? [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).map(d => path.join(d, 'Google/Chrome/Application/chrome.exe')) : ['/usr/bin/google-chrome', '/opt/google/chrome/chrome']
-  return places.find(existsSync)
+// Where Chrome is installed, for the separate browser. Every Windows has Edge, which is built from the same parts, so that one serves when Chrome is missing.
+export function program({ system = process.platform, env = process.env, there = existsSync } = {}) {
+  if (system === 'win32') { const of = (...p) => [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map(d => path.win32.join(d, ...p)); return [...of('Google', 'Chrome', 'Application', 'chrome.exe'), ...of('Microsoft', 'Edge', 'Application', 'msedge.exe')].find(f => there(f)) }
+  const places = system === 'darwin' ? ['/Applications', path.join(os.homedir(), 'Applications')].map(d => path.join(d, 'Google Chrome.app/Contents/MacOS/Google Chrome'))
+    : ['/usr/bin/google-chrome', '/opt/google/chrome/chrome']
+  return places.find(f => there(f))
 }
 // Its profile. Sign-ins made in earlier versions are in the folder the driver used.
 function folder() { const old = path.join(os.homedir(), 'Library/Application Support/CuaDriver/BrowserProfiles/quickhand'); return process.platform === 'darwin' && existsSync(old) ? old : path.join(home, 'browser') }
 
+// The numbers of the browsers that were started here. It can be the same program as the person's own, and must never be taken for that.
+export const ownBrowsers = new Set()
 export class ClaudiusChrome extends Chrome {
   whole = true
   constructor(driver, { lasting = true } = {}) { super(driver); this.lasting = lasting }       // not lasting: an empty profile that is thrown away afterwards
   async join() {
-    const app = program(); if (!app) return 'Google Chrome is not installed, so websites cannot be opened. Tell the user.'
+    const app = program(); if (!app) return process.platform === 'win32' ? 'Neither Google Chrome nor Microsoft Edge was found, so websites cannot be opened. Tell the user.' : 'Google Chrome is not installed, so websites cannot be opened. Tell the user.'
     const dir = this.dir = this.lasting ? folder() : mkdtempSync(path.join(os.tmpdir(), 'qh-web-')); mkdirSync(dir, { recursive: true, mode: 0o700 })
     // The browser of an earlier version may still be open. Go on in that one, so that its pages are not lost. Its command
     // line must name this very folder, because the port in an old file could by now belong to the person's own Chrome.
     const left = this.lasting && process.platform !== 'win32' ? await door(dir) : null
     if (left && (await run('ps', ['-ww', '-o', 'args=', '-p', String(left.pid)]).catch(() => ({ stdout: '' }))).stdout.includes(`--user-data-dir=${dir} `) && await this.link(left, 4000)) return null
     const child = this.child = spawn(app, [`--user-data-dir=${dir}`, '--remote-debugging-pipe', '--no-startup-window', '--no-first-run', '--no-default-browser-check', '--disable-default-apps', '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--use-mock-keychain', ...(process.env.CLAUDIUS_HIDDEN ? ['--headless=new', '--mute-audio', '--window-size=1280,900'] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })        // hidden: only for tests
+    if (child.pid) { ownBrowsers.add(child.pid); child.once('exit', () => ownBrowsers.delete(child.pid)) }
     const gone = new Promise(r => { child.once('exit', () => r(false)); child.once('error', () => r(false)) }); this.gone = gone
     child.stdio[3].on('error', () => {}); child.stdio[4].on('error', () => {})
     let rest = ''; child.stdio[4].setEncoding('utf8').on('data', t => { const all = (rest + t).split('\0'); rest = all.pop(); for (const m of all) this.heard(JSON.parse(m)) })
     gone.then(() => { if (this.child === child) { this.child = null; this.disconnect('closed') } })
     const ok = await Promise.race([this.attach({ send: t => child.stdio[3].write(t + '\0'), close: () => {} }, child.pid), gone])
-    if (!ok) { child.kill(); return 'The Claudius browser did not start. Another copy of Claudius may be using it. Ask the user to close the other one.' }
+    if (!ok) { const up = child.pid && child.exitCode === null; child.kill(); ownBrowsers.delete(child.pid); return process.platform === 'win32' && up ? 'The Claudius browser started, but it did not answer through its private connection, so it was closed again. Trying once more will not help. Tell the user, and that websites can open in their own browser instead (Settings, Access).' : 'The Claudius browser did not start. Another copy of Claudius may be using it. Ask the user to close the other one.' }
     return null
   }
   // Closes properly, so that sign-ins are kept.

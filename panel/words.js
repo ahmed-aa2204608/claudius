@@ -73,24 +73,47 @@ const ALL = {
   file: ['Remove {0}', 'أزل {0}'], sumUp: ['Summarise it', 'لخّصه'], sumUpAll: ['Summarise them', 'لخّصها'], intoTable: ['Put it in a table', 'ضعه في جدول'], intoTableAll: ['Put them in a table', 'ضعها في جدول'], whatsIn: ['What is in it?', 'ماذا فيه؟'], whatsInAll: ['What is in them?', 'ماذا فيها؟'],  upload: ['Upload it to this page', 'ارفعه إلى هذه الصفحة'], lessonOver: ['End', 'إنهاء'], lessonOf: ['Lesson {0} of {1}', 'الدرس {0} من {1}']
 }
 export const KEYS = Object.keys(ALL)
+// What is said differently on Windows. Everything else is the same on both. The service writes the system into the page, so it is known from the first word on.
+const WINDOWS = {
+  ask: ['Ask, or hold Right Ctrl and talk', 'اطلب، أو اضغط Right Ctrl وتحدّث'], noWords: ['I heard no words. Hold Right Ctrl while you talk.', 'لم أسمع كلمات. اضغط Right Ctrl أثناء الكلام.'],
+  noWordsWrite: ['I heard no words. Hold the keys while you talk.', 'لم أسمع كلمات. اضغط المفاتيح أثناء الكلام.'], dictateHelp: ['Hold the keys, talk, let go. Claude corrects the words before they are typed.', 'اضغط المفاتيح، تحدّث، ثم ارفع إصبعك. يصحّح Claude الكلمات قبل كتابتها.'],
+  ways: ['Enter change this · Alt+Enter after this', 'Enter تغيير هذا · Alt+Enter بعد هذا'], openSettings: ['Open Settings', 'افتح الإعدادات'],
+  asMac: ['Same as this PC', 'مثل لغة هذا الجهاز'], onMac: ['Heard on this PC', 'يُفهم على هذا الجهاز'], viaApple: ['Heard over the internet', 'يُفهم عبر الإنترنت'], login: ['Open at sign-in', 'افتح عند تسجيل الدخول'],
+  macAllows: ['What Windows allows', 'ما يسمح به Windows'], control: ['Click and type', 'النقر والكتابة'], see: ['See the window', 'رؤية النافذة'], macMissing: ['I cannot see or click yet. Close me and start me again.', 'لا أستطيع الرؤية أو النقر بعد. أغلقني ثم شغّلني مجددًا.'],
+  limitsList: ['Password apps, banks, PowerShell and other terminals, Claude and Settings', 'تطبيقات كلمات المرور والبنوك وPowerShell والطرفيات الأخرى وClaude والإعدادات'],
+  hello: ['Hello. I use your PC for you.', 'مرحبًا. أستخدم جهازك بدلًا عنك.'], permitText: ['The part that does the clicking does not answer yet.', 'الجزء الذي ينقر لا يستجيب بعد.'],
+  tryText: ['Hold Right Ctrl and say “Open Notepad”. Or type it.', 'اضغط Right Ctrl وقل «Open Notepad». أو اكتبها.'], tryPlain: ['Type “Open Notepad” and press Enter.', 'اكتب «Open Notepad» واضغط Enter.'], tryWords: ['Open Notepad', 'Open Notepad'],
+  noClaude: ['I did not find Claude Code on this PC.', 'لم أجد Claude Code على هذا الجهاز.'], barred: ['This PC does not let me do it. I can show you how to do it yourself.', 'لا يسمح لي هذا الجهاز بذلك. أستطيع أن أريك كيف تفعله بنفسك.'],
+  micOffText: ['Let apps use the microphone: Settings, Privacy & security, Microphone.', 'اسمح للتطبيقات باستخدام الميكروفون: الإعدادات، الخصوصية والأمان، الميكروفون.'], keyNeeds: ['Use Ctrl, Alt or Shift together with another key.', 'استخدم Ctrl أو Alt أو Shift مع مفتاح آخر.']
+}
+// The keys that stand beside the buttons, and what they are on Windows.
+const WINKEYS = { '⌘↩': 'Ctrl+Enter', '⌘Y': 'Ctrl+Y', '⌘,': 'Ctrl+,', '⌃⌘': 'Right Ctrl', esc: 'Esc' }
+let windows = typeof document !== 'undefined' && document.documentElement?.dataset?.system === 'win32'
+export const onWindows = () => windows
+export const systemIs = s => { windows = s === 'win32' }        // for tests
+const phraseOf = key => windows && WINDOWS[key] || ALL[key]
 let lang = 0
 export const speak = wish => { const l = wish === 'ar' || wish === 'en' ? wish : /^ar\b/i.test((typeof navigator === 'undefined' ? '' : navigator.language) ?? '') ? 'ar' : 'en'; lang = l === 'ar' ? 1 : 0; return l }
 // In a sentence that runs the other way, a name or a number that is put in keeps its own order, and so do the keys: each
 // stands between two marks that nobody sees.
 const other = /[\u0590-\u08ff]/, apart = a => a === undefined || a === null || a === '' ? '' : lang || other.test(a) ? `\u2068${a}\u2069` : `${a}`
-export const t = (key, ...a) => { const s = ALL[key]?.[lang] ?? key; return (lang ? s.replace(/[⌃⌥⇧⌘]+(?:↩|[A-Za-z]*)|↩/g, k => `\u2066${k}\u2069`) : s).replace(/\{(\d)\}/g, (_, i) => apart(a[i])) }
+export const t = (key, ...a) => { const s = phraseOf(key)?.[lang] ?? key; return (lang ? s.replace(windows ? PC : /[⌃⌥⇧⌘]+(?:↩|[A-Za-z]*)|↩/g, k => `\u2066${k}\u2069`) : s).replace(/\{(\d)\}/g, (_, i) => apart(a[i])) }
 export const dots = (...a) => a.filter(Boolean).map(apart).join(' · ')
-export const both = key => ALL[key]
+export const both = key => phraseOf(key)
+// The names of keys on Windows, alone or joined with +.
+const PC = /(?:Right Ctrl|\b(?:Ctrl|Alt|Shift|Win|Enter|Esc)\b)(?:\+(?:Alt|Shift|Space|Enter|Esc|F\d+|[A-Z0-9]\b|[,.]))*/g
 // Words with the names of keys in them: each key is drawn as a small cap.
 export function keyed(e, text) {
   if (e.keyed === text) return; e.keyed = text; const out = []; let at = 0
-  for (const m of text.matchAll(/\u2066?([⌃⌥⇧⌘]+(?:↩|,(?!\s)|[A-Za-z]*)|↩|^esc$)\u2069?/g)) { out.push(text.slice(at, m.index)); at = m.index + m[0].length; const k = document.createElement('span'); k.className = 'keys'; k.dir = 'ltr'; k.append(...m[1].match(/[⌃⌥⇧⌘↩]|[^⌃⌥⇧⌘↩]+/g).map(c => { const i = document.createElement('i'); i.textContent = c; if (c === '⌃') i.className = 'low'; return i })); out.push(k) }
+  if (windows) {
+    for (const m of text.matchAll(new RegExp(`\u2066?(${PC.source})\u2069?`, 'g'))) { out.push(text.slice(at, m.index)); at = m.index + m[0].length; const k = document.createElement('span'); k.className = 'keys'; k.dir = 'ltr'; k.append(...m[1].split('+').map(c => { const i = document.createElement('i'); i.textContent = c; return i })); out.push(k) }
+  } else for (const m of text.matchAll(/\u2066?([⌃⌥⇧⌘]+(?:↩|,(?!\s)|[A-Za-z]*)|↩|^esc$)\u2069?/g)) { out.push(text.slice(at, m.index)); at = m.index + m[0].length; const k = document.createElement('span'); k.className = 'keys'; k.dir = 'ltr'; k.append(...m[1].match(/[⌃⌥⇧⌘↩]|[^⌃⌥⇧⌘↩]+/g).map(c => { const i = document.createElement('i'); i.textContent = c; if (c === '⌃') i.className = 'low'; return i })); out.push(k) }
   e.replaceChildren(...out, text.slice(at))
 }
 // Puts the phrases into the page: data-t for the words, data-l for what a screen reader says and the tooltip, data-p for a placeholder, data-k for keys.
 export function dress(root) {
   for (const e of root.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t)
-  for (const e of root.querySelectorAll('[data-k]')) keyed(e, e.dataset.k)
+  for (const e of root.querySelectorAll('[data-k]')) keyed(e, windows ? WINKEYS[e.dataset.k] ?? '' : e.dataset.k)
   for (const e of root.querySelectorAll('[data-l]')) { e.setAttribute('aria-label', t(e.dataset.l)); if (e.tagName === 'BUTTON') e.title = t(e.dataset.l) }
   for (const e of root.querySelectorAll('[data-p]')) e.placeholder = t(e.dataset.p)
 }
@@ -108,7 +131,7 @@ const KNOWN = [
   [/^Allow the microphone, then/, () => ({ kind: 'tell', key: 'micAsk' })], [/^No microphone was found/, () => ({ kind: 'tell', key: 'noMic' })], [/^The microphone could not/, () => ({ kind: 'tell', key: 'micFail' })],
   [/^I don’t write in password fields/, () => ({ kind: 'tell', key: 'noSecretField' })], [/^I don’t write there/, () => ({ kind: 'tell', key: 'notThere' })], [/^I can’t write there/, () => ({ kind: 'tell', key: 'cannotThere' })], [/^Click into a text field first/, () => ({ kind: 'tell', key: 'clickField' })],
   [/^The cursor was somewhere else by then\.( I stopped)?/, m => ({ kind: 'tell', key: m[1] ? 'cursorHalf' : 'cursorAway' })], [/^I couldn’t see in time/, () => ({ kind: 'tell', key: 'cursorSlow' })], [/^(.+) did not take (all of )?the words/, m => ({ kind: 'tell', key: m[2] ? 'notAllTaken' : 'notTaken', args: [m[1]] })], [/^Speech recognition (?:is not|could not)/, () => ({ kind: 'tell', key: 'noSpeech' })],
-  [/^Another app already uses that shortcut/, () => ({ kind: 'tell', key: 'keyTaken', act: 'shortcut' })], [/^Use ⌃, ⌥ or ⌘/, () => ({ kind: 'tell', key: 'keyNeeds' })],
+  [/^Another app already uses that shortcut/, () => ({ kind: 'tell', key: 'keyTaken', act: 'shortcut' })], [/^Use (?:⌃, ⌥ or ⌘|Ctrl, Alt or)/, () => ({ kind: 'tell', key: 'keyNeeds' })],
   [/^Another question came up just now/, () => ({ kind: 'tell', key: 'another2' })], [/^To say yes, press the button/, () => ({ kind: 'tell', key: 'pressYes' })], [/^I don’t save passwords/, () => ({ kind: 'tell', key: 'noSecrets' })], [/^There is no room for more/, () => ({ kind: 'tell', key: 'noRoom' })]
 ]
 export function plain(text) { for (const [re, f] of KNOWN) { const m = re.exec(text); if (m) return { args: [], ...f(m) } } return { kind: 'tell', key: null, args: [], text } }

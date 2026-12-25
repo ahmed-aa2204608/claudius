@@ -57,7 +57,7 @@
   <section id="more" class="rows" hidden>
     <button type="button" id="toHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/></svg><span data-t="history"></span><kbd data-k="⌘Y"></kbd></button>
     <button type="button" id="toTasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7h10M10 12h10M10 17h10"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="3"/></svg><span data-t="tasks"></span></button>
-    <button type="button" id="toDictate" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h9M5 16h6"/><path d="M18 10.500v8M15.500 12.500v4M20.500 12.500v4"/></svg><span data-t="dictate"></span><kbd data-k="⌥⌘"></kbd></button>
+    <button type="button" id="toDictate" class="onmac" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h9M5 16h6"/><path d="M18 10.500v8M15.500 12.500v4M20.500 12.500v4"/></svg><span data-t="dictate"></span><kbd data-k="⌥⌘"></kbd></button>
     <button type="button" id="toSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg><span data-t="settings"></span><kbd data-k="⌘,"></kbd></button>
     <button type="button" id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14.500l5-5 5 5"/></svg><span data-t="hide"></span><kbd data-k="esc"></kbd></button>
     <button type="button" id="quit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M7.5 6.800a7.5 7.5 0 1 0 9 0"/></svg><span data-t="quit"></span></button>
@@ -78,7 +78,7 @@
      </div>
      <div id="voice" role="tabpanel" data-l="voice" hidden>
       <div class="set" id="talkRow" hidden><div><span data-t="hold"></span></div><kbd data-k="⌃⌘"></kbd></div>
-      <div class="set" id="writeRow" hidden><div id="dictateName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="dictate" aria-labelledby="dictateName"></div>
+      <div class="set onmac" id="writeRow" hidden><div id="dictateName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="dictate" aria-labelledby="dictateName"></div>
       <div class="set" id="speechRow" hidden><div id="speechName"><span data-t="speech"></span></div><span class="choose"><select id="speech" aria-labelledby="speechName"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span></div>
       <div class="set"><div id="openName"><span data-t="keepOn"></span><small data-t="keepOnHelp"></small></div><input type="checkbox" role="switch" id="open" aria-labelledby="openName"></div>
       <div class="set" id="waitRow" hidden><div id="patienceName"><span data-t="wait"></span></div><div class="pick" id="patience" role="radiogroup" aria-labelledby="patienceName"><button type="button" role="radio" value="short" data-t="short"></button><button type="button" role="radio" value="normal" data-t="waitNormal"></button><button type="button" role="radio" value="long" data-t="long"></button></div></div>
@@ -89,10 +89,10 @@
       <div class="set"><div id="browserName"><span data-t="browser"></span></div><div class="pick" id="browser" role="radiogroup" aria-labelledby="browserName"><button type="button" role="radio" value="theirs" data-t="theirs"></button><button type="button" role="radio" value="separate" data-t="separate"></button></div></div>
       <div class="set" id="ownRow"><div id="ownName"><span data-t="faster"></span><small id="ownHelp"></small></div><input type="checkbox" role="switch" id="own" aria-labelledby="ownName"></div>
       <div id="chrome" hidden><p id="chromeText"></p><ol id="chromeSteps" hidden><li><span data-t="chromeStep1"></span> <div class="address" dir="ltr"><bdi>chrome://inspect/#remote-debugging</bdi><button type="button" id="copyChrome" class="icon" data-l="copyAddress"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M5 15.500V6.500A2.5 2.5 0 0 1 7.5 4H15"/></svg></button></div></li><li data-t="chromeStep2"></li></ol><div class="foot"><button type="button" id="retry" class="chip" data-t="tryAgain"></button><button type="button" id="apart" class="chip" data-t="apart"></button></div></div>
-      <h3 data-t="macAllows"></h3>
-      <div class="set tick" id="macControl"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="control"></span></div><em></em></div>
-      <div class="set tick" id="macSee"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="see"></span></div><em></em></div>
-      <div class="foot" id="macRow" hidden><button type="button" id="macGo" class="chip key" data-t="openSettings"></button></div>
+      <h3 class="onmac" data-t="macAllows"></h3>
+      <div class="set tick onmac" id="macControl"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="control"></span></div><em></em></div>
+      <div class="set tick onmac" id="macSee"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="see"></span></div><em></em></div>
+      <div class="foot onmac" id="macRow" hidden><button type="button" id="macGo" class="chip key" data-t="openSettings"></button></div>
       <div class="set"><div><span data-t="limits"></span><small data-t="limitsList"></small></div></div>
      </div>
      <div id="memory" role="tabpanel" data-l="memory" hidden>
@@ -110,7 +110,7 @@
     <h2 id="startTitle" tabindex="-1"></h2><p id="startText" class="soft"></p>
     <div id="startMac" hidden><div class="set tick" id="startControl"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="control"></span></div><em></em></div><div class="set tick" id="startSee"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i><div><span data-t="see"></span></div><em></em></div></div>
     <div id="startAsk" class="cards" role="radiogroup" aria-labelledby="startTitle" hidden><button type="button" role="radio" value="ask"><b data-t="askFirst"></b><span data-t="askFirstText"></span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i></button><button type="button" role="radio" value="full"><b data-t="justDo"></b><span data-t="justDoText"></span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.5 4.500L19 7.5"/></svg></i></button></div>
-    <div class="set" id="startWriteRow" hidden><div id="startWriteName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="startWrite" aria-labelledby="startWriteName"></div>
+    <div class="set onmac" id="startWriteRow" hidden><div id="startWriteName"><span data-t="dictate"></span><small data-t="dictateHelp"></small></div><input type="checkbox" role="switch" id="startWrite" aria-labelledby="startWriteName"></div>
     <p id="startRisk" class="cap" data-t="risk" hidden></p>
     <div class="two"><button type="button" id="startLater" data-t="later"></button><button type="button" id="startGo" class="key"></button></div>
   </section>

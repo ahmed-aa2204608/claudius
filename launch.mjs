@@ -6,7 +6,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sweep } from './core/driver.mjs'
-import { home, openPanel, runFile } from './core/place.mjs'
+import { home, openPanel, realHere, runFile } from './core/place.mjs'
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), here = path.dirname(fileURLToPath(import.meta.url))
 const [what = 'start', ...flags] = process.argv.slice(2)
@@ -40,7 +40,7 @@ async function start() {
   if (run) return { run, was: 'open', where: show(run) }
   let port = Number(process.env.CLAUDIUS_PORT ?? 4767); for (let i = 0; i < 20 && !await free(port); i++) port++
   mkdirSync(home, { recursive: true, mode: 0o700 })
-  const practice = flags.includes('--practice') || process.platform !== 'darwin', log = path.join(home, 'claudius.log'), out = openSync(log, 'w', 0o600)
+  const practice = flags.includes('--practice') || !realHere(), log = path.join(home, 'claudius.log'), out = openSync(log, 'w', 0o600)
   const child = spawn(process.execPath, [path.join(here, 'start.mjs'), '--quiet', '--no-open', ...(practice ? ['--practice'] : [])],
     { cwd: here, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: { ...ownEnvironment(), CLAUDIUS_PORT: String(port) } })
   let ended = null; child.on('exit', c => ended = c ?? 1).on('error', e => ended = e.message); child.unref(); closeSync(out)
@@ -55,8 +55,8 @@ try {
     let first = ''; if (flags.includes('--say')) for await (const c of process.stdin) first += c
     const { run, was, where } = await start(), place = { bar: ' Its bar is at the top of the screen.', browser: ' Its panel opened in the browser.' }[where] ?? ''
     console.log(`Claudius ${was === 'open' ? 'was already running' : 'is running'}.${place}`)
-    if (run.practice) console.log(process.platform === 'darwin' ? 'It is in practice mode, so it cannot touch real apps.' : 'Real app and website control only works on macOS so far, so it opened in practice mode.')
-    else if (!run.permissions.control || !run.permissions.see) console.log('macOS permission is still needed. Claudius has an "Ask macOS" button for it.')
+    if (run.practice) console.log(realHere() ? 'It is in practice mode, so it cannot touch real apps.' : process.platform === 'win32' ? 'The screen driver is missing, so it opened in practice mode and cannot touch real apps. Run the installer again: node install.mjs' : 'Real app and website control only works on macOS so far, so it opened in practice mode.')
+    else if (!run.permissions.control || !run.permissions.see) console.log(process.platform === 'win32' ? 'Claudius cannot see or press anything in apps yet. Close it and start it again.' : 'macOS permission is still needed. Claudius has an "Ask macOS" button for it.')
     if (first.trim()) { const r = await ask(run, '/tell', 'POST', JSON.stringify({ text: first.trim().slice(0, 4000) })); console.log(r?.ok ? 'Your first request was sent.' : 'Your first request could not be sent. Type it in Claudius.') }
   } else { console.log('Use start, stop or status.'); process.exitCode = 1 }
 } catch (e) { console.log(e.message); process.exitCode = 1 }

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { png } from './papers.mjs'
-const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qh-parts-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
+const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-parts-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none.exe'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Paper } = await import('../core/paper.mjs'), { Zip } = await import('../core/zip.mjs'), { Links } = await import('../core/parts.mjs'), { Ledger } = await import('../core/persist.mjs'), fresh = await import('../core/fresh.mjs')
 const make = one => { const files = new Files({ user: path.join(dir, 'user') }), change = new Change({ files, look: async () => '', one: one ?? (async () => { throw new Error('Claude was asked') }) }); return { files, put: (n, b) => { const at = path.join(docs, n); writeFileSync(at, b); files.give([at]); return at }, go: (file, steps) => change.call('change_file', { file, steps }), see: file => change.call('outline_file', { file }).then(r => r.outline) } }
 const paper = (at, kind = 'word') => new Paper(readFileSync(at), kind), lines = at => paper(at).parts[0].list.map(p => p.text)

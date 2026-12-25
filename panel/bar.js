@@ -5,7 +5,7 @@ import { aloud, build, headline, parse, address, roomy, rtl, words } from '/answ
 import { Spring } from '/feel.js'
 import { fits, isNo, isStop, isYes } from '/talk.js'
 import { away as lightAway, countdown, enter, last, mood, place, progress, repeat, rolls, seal, settle, shape, veil, voice as sounds, wake, write, writes } from '/look.js'
-import { dots, dress, keyed, phrase, plain, question, speak, stepping, t } from '/words.js'
+import { dots, dress, keyed, onWindows, phrase, plain, question, speak, stepping, t } from '/words.js'
 
 const $ = id => document.getElementById(id), root = document.documentElement, body = document.body, now = () => performance.now(), put = (e, text) => { if (e.textContent !== text) e.textContent = text }, hide = (id, on) => { if ($(id).hidden !== !!on) $(id).hidden = !!on }
 const key = location.hash.slice(1) || sessionStorage.getItem('claudius') || ''
@@ -19,7 +19,7 @@ let parts = { done: 0, all: 0, list: [] }, asks = [], fault = null, note = null,
 let entry = null, entries = [], past = [], viewing = null, draft = null, offers = [], cleared = true, stale = false, scrolled = false, files = [], dropping = false        // entry: the request now, with its answer. stale: what stands there was said before the person changed the task. scrolled: they have moved this answer themselves
 let page = null, first = 0, mending = false, listed = false, small = false, calm = false, near = true, touched = true, unseen = false, away = false, resting = 0, backTo = null, news = []        // backTo: the page an older answer was opened from. news: helpers that ended and were not looked at yet. page: opened by hand. first: page of the first start. small: closed by hand. calm: left alone
 let voice = 'off', heard = '', loud = false, clean = false, wanted = false, byKey = false, spoken = '', writing = null, holds = Promise.resolve(), acting = null        // acting: stop, pause or resume was pressed, and the service has not answered yet. voice: off or open. loud: something else is playing sound. byKey: ⌃⌘ are held
-const busy = () => ['working', 'paused'].includes(state), half = () => !!fault && (fault.act === 'again' || limited()) && !!entry?.parts.length && !cleared, missing = () => !practice && !(allowed.control && allowed.see), current = () => asks[0] ?? null, counting = () => !!current()?.ms, cut = (s, n) => s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s
+const busy = () => ['working', 'paused'].includes(state), half = () => !!fault && (fault.act === 'again' || limited()) && !!entry?.parts.length && !cleared, missing = () => !onWindows() && !practice && !(allowed.control && allowed.see), current = () => asks[0] ?? null, counting = () => !!current()?.ms, cut = (s, n) => s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s
 
 // A service that takes a message and never answers counts as one that refused it. A request may take longer, as long as anything comes from it: while it is busy with one, it sends an empty line now and then.
 const SLOW = { '/permit': 60000, '/quit': 15000 }; let newsAt = 0
@@ -80,7 +80,7 @@ function doing(hearing) {
 function hint() {
   if (files.length && !busy()) return t(files.length > 1 ? 'withAll' : 'withIt')
   if (first === 5) return t('typeHere'); if (practice) return t('practice'); if (!shell) return t('askPlain')
-  const n = +(kept.get('hint') ?? 0), day = new Date().toDateString(); if (!first && kept.get('first') === 'done' && n < (settings?.dictate ? 3 : 4) && kept.get('hintDay') !== day && entries.length > 0) { kept.set('hintDay', day); kept.set('hint', n + 1) }        // four hints after the first start, one a day. The last one is about dictation
+  const n = +(kept.get('hint') ?? 0), day = new Date().toDateString(); if (!first && kept.get('first') === 'done' && n < (settings?.dictate || onWindows() ? 3 : 4) && kept.get('hintDay') !== day && entries.length > 0) { kept.set('hintDay', day); kept.set('hint', n + 1) }        // four hints after the first start, one a day. The last one is about dictation
   return kept.get('hintDay') === day && !first ? t(`hint${kept.get('hint')}`) : t('ask')
 }
 
@@ -547,7 +547,7 @@ press('lessonNext', () => post('/lesson', { go: 'next' })); press('lessonEnd', (
 const startPage = () => first || 2
 function starting() {
   const n = startPage(), T = { 1: ['hello', 'helloText', 'start'], 2: ['permit', 'permitText', 'openSettings'], 3: ['whenAsk', 'whenText', 'goOn'], 4: ['webs', 'websText', 'goOn'], 5: ['tryIt', shell ? 'tryText' : 'tryPlain', 'tryWords'] }[n]
-  put($('startTitle'), t(T[0])); keyed($('startText'), t(T[1])); put($('startGo'), t(T[2])); put($('startLater'), t(n === 5 ? 'finish' : 'later')); hide('startTop', !first); hide('startBack', n < 2); if (first) put($('startStep'), t('pageOf', n)); $('start').setAttribute('aria-label', first ? t('pageOf', n) : t(T[0])); hide('startMac', n !== 2); if (!first && !mending) startTold = 0; hide('startAsk', n !== 3); hide('startWriteRow', n !== 5 || !shell); hide('startRisk', n !== 3 || choice !== 'full'); ticks()
+  put($('startTitle'), t(T[0])); keyed($('startText'), t(T[1])); put($('startGo'), t(T[2])); put($('startLater'), t(n === 5 ? 'finish' : 'later')); hide('startTop', !first); hide('startBack', n < 2); if (first) put($('startStep'), t('pageOf', n)); $('start').setAttribute('aria-label', first ? t('pageOf', n) : t(T[0])); hide('startMac', n !== 2); if (!first && !mending) startTold = 0; hide('startAsk', n !== 3); hide('startWriteRow', n !== 5 || !shell || onWindows()); hide('startRisk', n !== 3 || choice !== 'full'); ticks()
 }
 function ticks() { for (const [ids, on] of [[['startControl', 'macControl'], allowed.control], [['startSee', 'macSee'], allowed.see]]) for (const id of ids) { $(id).classList.toggle('done', !!on); $(id).classList.toggle('now', !on && (id.endsWith('Control') || allowed.control)); put($(id).lastElementChild, t(on ? 'on' : 'waitsYou')) } hide('macRow', !missing()) }
 function goTo(n) { if (!first) { mending = false; return show() } if (n === 2 && !missing()) n = 3; if (n > 5) { first = 0; kept.set('first', 'done') } else { first = n; kept.set('first', n) } show(); if (first === 5) $('text').focus() }
@@ -624,7 +624,7 @@ const clockTime = s => new Date(s * 1000).toLocaleTimeString(tag(), { hour: 'num
 function usage(m) { const h = m.hours, w = m.week, n = x => Math.round(x.used * 100); put($('usage'), h || w ? t('usage', [h && (h.resets ? t('usageHours', n(h), clockTime(h.resets)) : t('usageHoursOnly', n(h))), w && t('usageWeek', n(w))].filter(Boolean).join(' · ')) : ''); if (shownPage === 'settings') { cutRows(); soften() } }
 let theirKeys = null, lastUsage = null
 function tongue() { const l = speak(kept.get('lang') ?? 'auto'); root.lang = l; root.dir = l === 'ar' ? 'rtl' : 'ltr'; $('lang').value = kept.get('lang') ?? 'auto'; dress(document); put($('ownHelp'), t(chromeIs === 'setup' ? 'oneStep' : 'fasterHelp')); startTold = 0; shortcuts(); if (lastUsage) usage(lastUsage); if (settings) told(); if (nameList) named_(); toShell({ do: 'names', words: { toggle: t('toggleBar'), stop: t('stopTaskNow'), swap: t('swapTalk'), quit: t('quit') } }); for (const e of $('speech').querySelectorAll('[data-words]')) e[e.tagName === 'OPTGROUP' ? 'label' : 'textContent'] = t(e.dataset.words); asked = null; $('hint').keyed = null; if (page === 'history') past_(); tasks(); ticks() }
-function shortcuts() { const k = theirKeys; keyed($('keys'), k || !shell ? t('escape', /⌃⌥Esc/.test(k?.text ?? '') ? t('or', '⌃⌥Esc') : '') : ''); keyed($('hot'), k?.hot ?? ''); hide('hotRow', !k?.hot); hide('talkRow', !shell) }
+function shortcuts() { const k = theirKeys ?? (shell && onWindows() ? { text: '', hot: 'Ctrl+Alt+Space' } : null); keyed($('keys'), k || !shell ? t('escape', /⌃⌥Esc/.test(k?.text ?? '') ? t('or', '⌃⌥Esc') : '') : ''); keyed($('hot'), k?.hot ?? ''); hide('hotRow', !k?.hot); hide('talkRow', !shell) }
 
 // ---- what the service says
 function handle(m) {
@@ -895,8 +895,8 @@ $('mic').onkeydown = e => { if (['Enter', ' '].includes(e.key) && !e.repeat) { e
 // A button that is held down with Return or the space bar is pressed once, and not again and again.
 addEventListener('keydown', e => { if (e.repeat && ['Enter', ' '].includes(e.key) && e.target.closest?.('button')) { e.preventDefault(); e.stopPropagation() } }, true)
 addEventListener('keydown', e => {
-  touched = true; const k = e.key.toLowerCase(), cmd = e.metaKey || !shell && e.ctrlKey, on = f => { e.preventDefault(); f() }
-  if (cmd && k === 'd' && !shell) return on(swap)
+  touched = true; const k = e.key.toLowerCase(), cmd = onWindows() ? e.ctrlKey && !e.altKey : e.metaKey || !shell && e.ctrlKey, on = f => { e.preventDefault(); f() }
+  if (cmd && k === 'd' && (!shell || onWindows())) return on(swap)        // on the Mac the app sees to that key. Ctrl with Alt is AltGr on Windows, which only writes
   if (e.repeat && (e.key === 'Escape' || cmd && e.key === 'Enter')) return e.preventDefault()        // a key that is held counts once
   if (cmd && e.key === 'Enter' && current()) return on(() => reply('yes'))
   if (cmd && k === '.') return on(() => state === 'paused' ? resume() : state === 'working' && pause())
@@ -939,4 +939,4 @@ window.native = {
   picked: id => MENU[id]?.(),
   eyes: m => { body.classList.toggle('solid', !!m.solid); body.classList.toggle('sharp', !!m.sharp) }
 }
-tongue(); theme(); hide('talkRow', !shell); hide('writeRow', !shell); hide('toDictate', !shell); tab('general'); { const s = sessionStorage.getItem('claudius.draft'); if (s) { $('text').value = s; typed() } } show(); toShell({ do: 'hello' }); connect()
+tongue(); theme(); hide('talkRow', !shell); hide('writeRow', !shell || onWindows()); hide('toDictate', !shell || onWindows()); tab('general'); { const s = sessionStorage.getItem('claudius.draft'); if (s) { $('text').value = s; typed() } } show(); toShell({ do: 'hello' }); connect()
