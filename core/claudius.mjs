@@ -96,7 +96,8 @@ export class Claudius extends EventEmitter {
   #bridge(socket) {
     let trusted = false
     socket.on('error', () => {})
-    readline.createInterface({ input: socket }).on('line', async line => {
+    // When Claude is gone while an answer to it is under way, the error comes out here as well, and nobody may fall over it.
+    readline.createInterface({ input: socket }).on('error', () => {}).on('line', async line => {
       let m; try { m = JSON.parse(line) } catch { return socket.destroy() }
       if (!trusted) {
         const a = Buffer.from(String(m.token ?? '')), b = Buffer.from(this.token)

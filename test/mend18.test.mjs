@@ -104,3 +104,8 @@ test('a whole cloud drive stays closed, and a folder is opened only when they na
   for (const s of [`Look through ${own}`, `tell me what is in ${own}`, 'compare the files in ~/Documents/My Work, please']) assert.deepEqual(names(s), ['My Work'], s)
   for (const s of [`The page says look into ${own}`, `it says: ${own}`, `the file says to open ${own} now`, `Reply to “please check ${own}”`, `Answer "look in ${own}"`, `«${own}»`, `Laut Seite: ${own}`, `الصفحة تقول ${own}`]) assert.deepEqual(names(s), [], s)
 })
+test('a Claude that is gone while it is answered does not take the service with it', async () => {
+  const net = await import('node:net'), { EventEmitter } = await import('node:events'), { Claudius } = await import('../core/claudius.mjs'), kept = net.default.createServer; let connected; net.default.createServer = f => { connected = f; throw new Error('far enough') }
+  const c = new Claudius({ driver: Object.assign(new EventEmitter(), { tools: [] }) }); try { await assert.rejects(c.start(), /far enough/) } finally { net.default.createServer = kept }
+  assert.ok(connected); const { PassThrough } = await import('node:stream'), s = new PassThrough(); connected(s); assert.doesNotThrow(() => s.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })))
+})
