@@ -60,21 +60,22 @@ export class Claudius extends EventEmitter {
       // An honest “it did not work” counts more than the sentence that was written with a step before it.
       if (this.ledger.heard(this.words) && /[\p{L}\p{N}]/u.test(this.words)) this.owed = null
       const show = m.checked ? null : this.ledger.box(this.words ?? '', this.closed); if (show) return this.#goOn(show.send)
-      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) ? null : this.goals.unfinished(); if (more) return this.#goOn(more)
-      const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) { if (v.review) this.owed = null; return this.#goOn(v.send) }
+      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
+      const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) { if (v.review) this.judge.warm(); return this.#goOn(v.send) }
       if (v?.judge) return this.#check(v.judge, m)
       if (this.ledger.skipped.length) { this.emit('leftOut', this.ledger.skipped); this.ledger.skipped = [] }
       this.lines = []; this.task.end(); this.driver.finish?.(); this.session.rest()
     })
     this.hands.on('state', s => { const m = this.parked; if (s === 'paused' || !m) return; this.parked = null; if (s === 'running') setImmediate(() => { if (!this.session.busy && !this.halted && !this.hands.paused) this.session.emit('turnEnd', m) }) })
-    this.session.on('message', () => { this.words = '' }); this.session.on('words', w => { this.words += w })
+    this.session.on('message', () => { this.ledger.along(this.words); this.words = '' }); this.session.on('words', w => { this.words += w })
     this.session.on('tidied', () => { this.remind = this.session.busy })
     // Claude is gone. Nobody would read what the hands still do, so they stop, and nothing waits for an answer any more.
     for (const e of ['closed', 'problem']) this.session.on(e, () => { this.early.lose(); this.owed = this.checking = null; this.closed = false; this.unread.clear(); this.goals.clear(); this.hands.stop(); this.#dropQuestions() })
     this.session.start()
   }
 
-  #goOn(text) { this.emit('goingOn'); this.session.say(text) }
+  // What it said just now stands. A sentence written with an earlier step must not come after it, should a dash be all that follows.
+  #goOn(text) { if (/[\p{L}\p{N}]/u.test(this.words ?? '')) this.owed = null; this.emit('goingOn'); this.session.say(text) }
   // Code cannot tell whether this is finished. While a quick Claude looks at it, the turn counts as not over yet. If it is, the end
   // of the turn is told once more, marked as checked.
   #check(facts, m) {

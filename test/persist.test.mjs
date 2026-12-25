@@ -167,3 +167,18 @@ test('the quick check says what is missing, and an answer of one word still coun
   const answer = text => new Judge({ make: () => Object.assign(new EventEmitter(), { alive: true, start() {}, close() {}, say() { setImmediate(() => { this.emit('words', text); this.emit('turnEnd') }) } }) })
   for (const [t, word, missing] of [['GO: the last two files', 'GO', 'the last two files'], ['GO', 'GO', ''], ['DONE', 'DONE', ''], ['DONE: all of it', 'DONE', ''], ['hm', null, '']]) { const j = answer(t); assert.equal(await j.ask('x'), word); assert.equal(j.missing, missing); j.close() }
 })
+
+test('the check hears what was said on the way, and the same complaint twice does not hold up a job that is done', () => {
+  const l = job(LONG); act(l, [{ do: 'click', name: 'Add slide' }], page('Deck')); l.along('The two have the same text.'); assert.match(l.facts('All is there.'), /ON THE WAY: The two have the same text\./)
+  l.heard('All is there.'); assert.ok(l.back('GO', 'proof that the first slide was compared')); assert.equal(l.back('GO', 'proof that the first slide was compared with it'), null); assert.ok(l.back('GO', 'the picture from chapter two'), 'something else is')
+  l.heard('I could not find the picture.'); assert.ok(l.back('GO', 'the picture from chapter two'), 'and so is what it says itself was not done')
+})
+
+test('sent back because of an open part, a dash alone does not end a longer job without the check', () => {
+  const l = job(LONG); act(l, [{ do: 'click', name: 'Add slide' }], page('Deck')); l.took('web_look', {}, page('Deck').now); l.heard('One slide is made.'); l.heard('-'); assert.match(l.verdict({ said: '-', parts: 3 }).judge, /LAST WORDS: One slide is made\./)
+})
+
+test('reading a file after it was sent back is a step, so the check looks once more', () => {
+  const l = job(LONG); l.took('change_file', { file: 'f2', steps: [{ do: 'slide' }] }, { status: 'done', written: true }); l.took('outline_file', { file: 'f2' }, { slides: 6 }); l.heard('Six slides are made.'); assert.ok(l.verdict({ said: 'Six slides are made.' }).judge); assert.ok(l.back('GO', 'the picture from chapter two'))
+  l.took('read_file', { file: 'f1' }, { text: 'x' }); const said = 'The picture is still missing. Send me the image.'; l.heard(said); assert.match(l.verdict({ said }).judge, /worked: read on f1/)
+})
