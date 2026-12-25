@@ -32,7 +32,7 @@ export class Claudius extends EventEmitter {
     this.options = { model, effort, command, cwd: os.tmpdir(), ...session }; this.goals = new Goals(); this.extras = [...extras, this.goals]; this.instructions = instructions; this.suggest = suggest; this.news = ''; this.free = free
     // What was tried in this job, and a second look at the end, so that it is not given up early (see persist.mjs).
     this.ledger = new Ledger({ lessons: () => this.#tools().some(t => t.name === 'lesson') }); this.hands.before = s => { this.agreed = false; return this.ledger.stop(s) }; this.hands.after = (s, r) => this.#after(s, r)
-    this.judge = new Judge({ make: text => new LiveSession({ command, model: 'haiku', effort: 'low', cwd: os.tmpdir(), systemPrompt: text, allow: [] }) }); this.goals.moves = () => this.ledger.moves; this.goals.steps = () => this.ledger.tries.length; this.goals.on('change', v => { this.ledger.parts = v.list; if (v.list.length) this.task.went({ parts: v.list }) })
+    this.judge = new Judge({ make: text => new LiveSession({ command, model: 'haiku', effort: 'low', cwd: os.tmpdir(), systemPrompt: text, allow: [] }) }); this.goals.moves = () => this.ledger.moves; this.goals.steps = () => this.ledger.count; this.goals.shared = this.ledger; this.goals.on('change', v => { this.ledger.parts = v.list; if (v.list.length) this.task.went({ parts: v.list }) })
     this.token = randomBytes(24).toString('hex')
     // Steps that Claude is still writing begin at once, unless the person has just said something.
     this.early = new Early({ begin: (name, args) => this.#do(name, args), may: () => !this.halted && !this.hands.pendingSteers.size })
@@ -60,13 +60,13 @@ export class Claudius extends EventEmitter {
       // An honest “it did not work” counts more than the sentence that was written with a step before it.
       if (this.ledger.heard(this.words) && /[\p{L}\p{N}]/u.test(this.words)) this.owed = null
       const show = m.checked ? null : this.ledger.box(this.words ?? '', this.closed); if (show) return this.#goOn(show.send)
-      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
+      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) || this.ledger.theirs(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
       const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) { if (v.review) this.judge.warm(); return this.#goOn(v.send) }
       if (v?.judge) return this.#check(v.judge, m)
       if (this.ledger.skipped.length) { this.emit('leftOut', this.ledger.skipped); this.ledger.skipped = [] }
       this.lines = []; this.task.end(); this.driver.finish?.(); this.session.rest()
     })
-    this.hands.on('state', s => { const m = this.parked; if (s === 'paused' || !m) return; this.parked = null; if (s === 'running') setImmediate(() => { if (!this.session.busy && !this.halted && !this.hands.paused) this.session.emit('turnEnd', m) }) })
+    this.hands.on('state', s => { if ((s === 'paused') !== !!this.still) { this.still = s === 'paused'; this.ledger[this.still ? 'hold' : 'go']() } const m = this.parked; if (s === 'paused' || !m) return; this.parked = null; if (s === 'running') setImmediate(() => { if (!this.session.busy && !this.halted && !this.hands.paused) this.session.emit('turnEnd', m) }) })
     this.session.on('message', () => { this.ledger.along(this.words); this.words = '' }); this.session.on('words', w => { this.words += w })
     this.session.on('tidied', () => { this.remind = this.session.busy })
     // Claude is gone. Nobody would read what the hands still do, so they stop, and nothing waits for an answer any more.
@@ -173,8 +173,8 @@ export class Claudius extends EventEmitter {
     // So nothing runs out into a yes now: the hands give back, Claude reads it, and asks for the step again if it still holds.
     if (ms && this.unread.size) { for (const id of this.unread) this.hands.steer(id, true); return Promise.resolve('interrupted') }
     return new Promise(resolve => {
-      const id = randomBytes(8).toString('hex')
-      this.questions.set(id, resolve); this.emit('ask', { id, job: this.job, name: this.name, ...question, ms })
+      const id = randomBytes(8).toString('hex'); this.ledger.hold()        // how long they think about it is no time of the job
+      this.questions.set(id, r => { this.ledger.go(); resolve(r) }); this.emit('ask', { id, job: this.job, name: this.name, ...question, ms })
       // The countdown waits while everything stands still, for example while the person is talking. It also waits for its
       // turn: only one question is shown at a time, and none may run out before the person has seen it. Nor does it run while no bar is connected that could show it.
       if (ms) { let end = Date.now() + ms; const t = setInterval(() => {

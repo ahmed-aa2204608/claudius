@@ -9,7 +9,7 @@ import { REFUSED, robotIn, robotName } from './robot.mjs'
 import { small } from './words.mjs'
 
 const IDLE = 3, MOST = 10        // how often Claude is sent back without anything new, and in one job at all
-const LONG = { idle: 5, most: 24, room: 900000 }, WHOLE = 7200000        // the same for a job with several parts, with the time it may take without anything new; and after two hours nobody is sent back any more
+const LONG = { idle: 5, most: 10, room: 900000 }, WHOLE = 7200000        // the same for a job with several parts, with the time it may take without anything new; and after two hours of work nobody is sent back any more. Open parts (goals.mjs) and the check at the end count together
 const LOOKS = /look$|^see_screen$|^watch|^apps$|^chrome_tabs$|^check$/, OWN = new Set(['parts', 'adjust', 'recall', 'read_file', 'check', 'lesson', 'draw', 'helper', 'schedule'])        // no steps towards the goal by themselves
 
 // Why something did not work, from what our own tools say. The first that fits counts.
@@ -85,26 +85,52 @@ export const undone = t => /\b(?:did not|didn[’']t|have not|haven[’']t) (?:y
 const MANY = /\b(?:all|every|each|both|whole|entire|rest of|one by one)\b|\b(?:[3-9]|\d{2,}) (?!(?:am|pm|o[’']clock|percent|%|years?|minutes?|seconds?|hours?)\b)\p{L}{3,}s\b|\bthen\b.*\bthen\b/iu
 
 // Is it a job with several parts? Then they are written down at the start, closing words wait, and the end is compared with the request.
-// Short requests never are, so that they cost no extra round.
-const WORK = /\b(?:make|put|change|find|save|add|write|create|build|fill|move|sort|copy|rename|replace|repair|fix|correct|collect|gather|compare|keep|throw|remove|delete|highlight|mark|format|draw|calculate|check|translate|convert|insert|send|book|order|download|upload|open|tell|summari[sz]e|list|turn|set|clean|combine|merge|split|update|prepare|search|read)\b/gi
+// Short requests never are, nor are questions, so that they cost no extra round.
+const WORK = /\b(?:make|put|change|find|save|add|write|create|build|fill|move|sort|copy|rename|replace|repair|fix|correct|collect|gather|compare|keep|throw|remove|delete|highlight|mark|format|draw|calculate|check|translate|convert|insert|send|book|order|download|upload|summari[sz]e|list|set|clean|combine|merge|split|update|prepare)\b/gi
 const CHANGES = /\b(?:make|put|change|save|add|write|create|build|fill|move|sort|copy|rename|replace|repair|fix|correct|collect|gather|keep|throw|remove|delete|highlight|mark|format|draw|convert|translate|insert|clean|combine|merge|split|update|prepare)\b/i
 const EVERYTHING = /\b(?:everything|everyone|everybody|nothing twice)\b/i, GATHER = /\b(?:collect|gather|compare|go through|from (?:all )?(?:my|the|these|those) \p{L}+s)\b/iu
+const BRIEFLY = /\b(?:short|quick|brief) answer\b|\bin (?:one|a) (?:sentence|word|line)\b|\b(?:quickly|briefly)\b|\bkurz(?:e antwort)?\b|\bin einem (?:satz|wort)\b|(?:باختصار|بسرعة|في جملة)/iu, PUZZLE = /\b(?:can[’']?t|cannot) be right\b|\bfind out (?:why|what)\b/i
+// German and Arabic: words of work, “all”, and “and then”. Only the usual ones; length, commas, sentences and numbers say the rest.
+const THEIRS_TOO = [
+  { is: t => (t.match(/(?<!\p{L})(?:und|der|die|das|den|dem|ist|nicht|mit|eine?[nmr]?|für|auf|dann|bitte|mir|alle|jede[nmrs]?|zu)(?!\p{L})/giu) ?? []).length > 1, least: 12,
+    work: /(?<!\p{L})(?:mach|leg|stell|setz|schreib|erstell|sortier|änder|lösch|entfern|füg|trag|samm(?:el|l)|benenn|kopier|verschieb|korrigier|reparier|vergleich|fass|übersetz|speicher|ersetz|prüf|schick|send)(?:e|en|t|n|st)?(?!\p{L})/giu, all: /(?<!\p{L})(?:alle[nmrs]?|jede[nmrs]?|sämtliche[nrs]?|beide[nrs]?|ganze[nrs]?|(?:drei|vier|fünf|sechs|sieben|acht|neun|zehn|[3-9]|\d{2,}) (?!Uhr|Prozent|Minuten|Sekunden|Stunden)\p{Lu}\p{L}{2,})(?!\p{L})/u, then: /(?<!\p{L})(?:dann|danach|anschließend|zum schluss|zuletzt|außerdem)(?!\p{L})/iu },
+  { is: t => /[\u0621-\u064a]{2}/.test(t), least: 9,        // many small words are written onto the next one, so there are fewer
+    work: /(?<!\p{L})[وف]?(?:اجمع|اكتب|رتب|أنشئ|انشئ|اصنع|غير|احذف|امسح|ضع|أضف|اضف|انسخ|انقل|صحح|أصلح|اصلح|قارن|لخص|ترجم|احفظ|استبدل|أرسل|ارسل|نسق|املأ)(?:ها|ه|هم|هما)?(?!\p{L})/gu, all: /(?<!\p{L})[وفبل]?(?:كل|جميع|كافة|كلا|كلتا|ثلاثة?|أربعة?|خمسة?|ستة?|سبعة?|ثمانية?|تسعة?|عشرة?)(?!\p{L})|\p{Nd}{2,}/u, then: /(?<!\p{L})(?:ثم|وبعدها|بعدها|وأخيرا|أخيرا|وبعد ذلك|بعد ذلك|وأيضا)(?!\p{L})/u }]
+const foreign = t => THEIRS_TOO.find(l => l.is(t)), hits = (t, re) => t.match(re)?.length ?? 0
+const alters = t => CHANGES.test(t) || hits(t, foreign(t)?.work ?? /$^/g) > 0
 const wordsIn = s => s.match(/[\p{L}\p{N}’']+/gu)?.length ?? 0
+// How much two complaints have in common. Small words and digits count: “slide 3 and slide 5” is not “slide 5”.
+const bag = s => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []), equal = (a, b) => { const x = bag(a), y = bag(b), n = [...x].filter(k => y.has(k)).length; return n > 0 && n / (x.size + y.size - n) >= 0.85 }
+const shrank = (a, b) => { const x = bag(a), y = bag(b); return y.size > 0 && x.size > 0 && x.size < y.size && [...x].filter(k => y.has(k)).length >= x.size * 0.7 }        // a: now, b: before
 const alike = (a, b) => { const w = s => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []), x = w(a), y = w(b); return x.size > 0 && y.size > 0 && [...x].filter(k => y.has(k)).length >= Math.min(x.size, y.size) * 0.6 }
 export function big(text) {
-  const t = String(text ?? '').replace(/\b(?:https?|file):\/\/\S+/g, ' ').replace(/\b(?:hey|hi|okay|ok|um+|uh+|er|well|please|claudius)\b\s*,?/gi, ' ').replace(/(?:\b(?:and|then)\s+)*\b(?:save|close) (?:it|the (?:file|document))\b/gi, ' '), words = wordsIn(t); if (words < 12) return false
+  const t = String(text ?? '').replace(/[\u064b-\u065f\u0640]/g, '').replace(/\b(?:https?|file):\/\/\S+/g, ' ').replace(/\b(?:hey|hi|okay|ok|um+|uh+|er|well|please|claudius)\b\s*,?/gi, ' ').replace(/(?:\b(?:and|then)\s+)*\b(?:save|close) (?:it|the (?:file|document))\b/gi, ' '), words = wordsIn(t), other = foreign(t); if (words < (other?.least ?? 12) || BRIEFLY.test(t)) return false
+  const many = MANY.test(t) || EVERYTHING.test(t), enough = words < 25 ? 3 : 2
+  if (other) {
+    const verbs = new Set((t.match(other.work) ?? []).map(w => w.toLowerCase())).size; if (!verbs) return false; if (words >= 60) return true
+    return (other.all.test(t) ? 1 : 0) + Math.min(2, verbs - 1) + (other.then.test(t) ? 1 : 0) + Math.min(2, hits(t, /[,،;؛]/g)) + Math.min(2, Math.max(0, t.split(/(?<=[.!?؟])\s+|\n+/).filter(l => wordsIn(l) > 3).length - 1)) >= enough
+  }
+  if (asks(t) && !CHANGES.test(t) && !GATHER.test(t)) return false        // to be told something is one thing
   const verbs = new Set((t.match(WORK) ?? []).map(w => w.toLowerCase())).size; if (words >= 60) return true; if (!verbs) return false
   const lines = t.split(/(?<=[.!?;])\s+|\n+/).filter(l => wordsIn(l) > 3).length
-  return (MANY.test(t) || EVERYTHING.test(t) ? 1 : 0) + Math.min(2, Math.max(0, lines - 1)) + Math.min(2, verbs - 1) + (/,[^,.!?]+(?:,| and )[^,.!?]+/.test(t) ? 1 : 0) + (GATHER.test(t) ? 1 : 0) >= 2
+  return (many ? 1 : 0) + (PUZZLE.test(t) || many && GATHER.test(t) ? 1 : 0) + Math.min(2, Math.max(0, lines - 1)) + Math.min(2, verbs - 1) + (/,[^,.!?]+(?:,| and )[^,.!?]+/.test(t) ? 1 : 0) + (GATHER.test(t) ? 1 : 0) >= enough
 }
 // What only the person decides. A question about it goes to them at once.
-const DECIDES = /\b(?:send|sent|mail|e-?mail|message|reply|answer to|write to|post|publish|share|invite|book|order|buy|pay|transfer|delete|remove|throw|password|code|sign in|log in)\b/i
+const DECIDES = /\b(?:send|sent|mail|e-?mail|message|reply|answer to|write to|post|publish|share|invite|book|order|buy|pay|transfer|delete|remove|throw|password|code|sign|log ?in|submit|apply|application|cancel|subscri\w+|confirm|accept|agree|terms|register|account|call|card|bank|passport|insurance)\b/i
+// What stands somewhere and can be looked up: only a question for such a thing is worth a look of its own first. When in doubt, the person is asked.
+const FACT = /\b(?:address|street|location|city|town|post ?code|zip|date|day|time|number|file|folder|path|page|link|website|version|size|name|where|when)\b/i, PICKS = /\b(?:which|what|who|whom|whose) (?!(?:is|are|was|were|does|do|did|will|the|your|its)\b)\p{L}+/iu
+// The sentences in which it asks for something.
+const askedIn = t => String(t).split(/(?<=[.!?؟])\s+|\n+/).filter(l => /[?؟]\s*$/.test(l) || ASKS_BACK.test(l)).join(' ')
+// What a question with a yes was about, by its first word of that kind. A second one of the same kind goes out only with a pressed yes.
+const SENDS = [['send', /(?<!\p{L})(?:send|sent|mail|e-?mail|message|repl(?:y|ies)|post|publish|share|invite|forward|submit|comment)(?:s|es|ed|ing)?(?!\p{L})|(?<!\p{L})(?:senden|sende|schick|antworten|absenden)|(?:أرسل|ارسل|إرسال|ارسال|نشر)/iu], ['pay', /(?<!\p{L})(?:pay|buy|order|book|purchase|transfer|donate|subscribe|check ?out)(?:s|es|ed|ing)?(?!\p{L})|(?<!\p{L})(?:bezahl|kauf|bestell|buch|überweis)|(?:ادفع|دفع|شراء|اشتر|احجز|حجز)/iu], ['delete', /(?<!\p{L})(?:delet|remov|trash|discard|throw|empt|clear|eras|lösch|entfern)|(?<!\p{L})bin(?!\p{L})|(?:حذف|احذف|مسح)/iu]]
+const sortOf = title => SENDS.map(([k, re]) => [k, re.exec(String(title ?? ''))?.index ?? Infinity]).sort((a, b) => a[1] - b[1]).find(x => x[1] < Infinity)?.[0] ?? null
 
 const nothing = s => !/[\p{L}\p{N}]/u.test(String(s ?? '')), plain = s => String(s ?? '').split('\n').filter(l => !/^\s*»/.test(l)).join('\n').trim()
 const kindOf = s => s.do === 'key' ? 'keyboard' : s.do === 'menu' ? 'menu' : typeof s.x === 'number' || s.do === 'click_at' ? 'point' : s.do
 const brief = s => clip(`${s.do ?? ''} ${s.name ? `“${s.name}”` : s.path && !Array.isArray(s.path[0]) ? s.path.join(' > ') : s.keys?.join('+') ?? (s.x !== undefined ? 'at a point' : s.on !== undefined ? `number ${s.on}` : s.until ? `until “${s.until}”` : s.direction ?? '')}`.trim(), 70)
 
 export class Ledger {
+  #held = 0; #heldAt = 0; #oks = 0; #lackedAt = 0
   #where = new Map(); #numbers = new Map(); #robot = null; #met = 0; #password = false; #roles = new Map(); #fails = new Map(); #unclear = false; #before = ''; #since = 0; #agreed = null; #open = null; #words = new Set(); #read = new Set(); #newText = false; #newAny = false; #oldText = false
   constructor({ now = Date.now, lessons = () => false, given = () => false } = {}) { this.now = now; this.given = given; this.lessons = lessons; this.begin('') }
 
@@ -113,7 +139,7 @@ export class Ledger {
     this.job = (this.job ?? 0) + 1        // what still comes in from the job before does not count for this one
     this.request = String(request ?? '').trim(); this.steers = []; this.tries = []; this.did = []; this.kinds = new Set(); this.places = new Set(); this.refused = null; this.skipped = []; this.deeds = []; this.acts = []; this.#agreed = this.#open = null; this.#words.clear(); this.#newText = this.#newAny = this.#oldText = false
     this.big = big(this.request); this.reviewed = this.unseen = this.askedBack = false; this.final = this.lacked = ''; this.notes = []; this.moves = this.again = this.judgedAt = 0; this.#read.clear()
-    this.admitted = ''; this.barred = false; this.sent = this.idle = 0; this.started = this.moved = this.now(); this.shown = this.waits = false; this.judged = 0; this.word = null; this.#since = 0; this.#where.clear(); this.#password = false; this.#met = 0; this.#fails.clear(); this.#unclear = false; this.#before = ''
+    this.admitted = ''; this.barred = false; this.sent = this.rounds = this.idle = this.count = 0; this.checked = false; this.#oks = this.#lackedAt = 0; this.started = this.moved = this.#heldAt = this.now(); this.shown = this.waits = false; this.judged = 0; this.word = null; this.#since = 0; this.#where.clear(); this.#password = false; this.#met = 0; this.#fails.clear(); this.#unclear = false; this.#before = ''
   }
   // The same job in the hands of a new Claude. What was tried, how often it was sent back and since when all go on counting, and
   // so does a no. What was sent already is asked about by hand, should it come again. t: the job as core/task.mjs has kept it.
@@ -123,7 +149,10 @@ export class Ledger {
     if (t.started && !this.acts.some(a => a.doubt && a.title === t.started)) this.acts.push({ title: t.started, doubt: true }); for (const a of this.acts) a.kept = true
   }
   // The person said more while it works. What failed counts from the beginning, and a no is over: they have spoken again.
-  more(text) { this.admitted = ''; this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.big ||= big([this.request, ...this.steers].join('. ')); this.reviewed = this.askedBack = false; this.again = 0; this.word = null; this.idle = 0; this.barred = false; this.refused = null; this.skipped = []; this.acts = []; this.#fails.clear(); this.moved = this.now() }
+  more(text) { this.admitted = ''; this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.big ||= big([this.request, ...this.steers].join('. ')); this.reviewed = this.askedBack = this.checked = false; this.again = 0; this.word = null; this.idle = this.rounds = 0; this.lacked = ''; this.started = this.now(); this.barred = false; this.refused = null; this.skipped = []; this.acts = []; this.#fails.clear(); this.moved = this.now() }
+  // While everything stands still, or a question waits for the person, no time of the job goes by.
+  hold() { if (!this.#held++) this.#heldAt = this.now() }
+  go() { if (!this.#held || --this.#held) return; const now = this.now(), d = now - this.#heldAt; this.started = Math.min(now, this.started + d); this.moved = Math.min(now, this.moved + d) }
   // The person said no to something. Until they say something else, nothing that has to be asked is tried again.
   no(question) { this.refused = { title: String(question?.title ?? ''), kind: question?.kind } }
   // Would this question only ask for the same thing once more?
@@ -139,7 +168,7 @@ export class Ledger {
   // instead of running out into one. The same once more is: nobody knows how the last one ended and nothing new was written
   // since, or the same words were put in again, or Claude has begun anew in between.
   twice(question) {
-    if (question?.kind !== 'step') return null; const a = this.acts.findLast(a => a.doubt && (a.kept || !this.#other) || a.title === question.title && (a.kept || this.#oldText && !this.#newAny)); if (!a) return null
+    if (question?.kind !== 'step') return null; const a = this.acts.findLast(a => a.doubt && (a.kept || !this.#other) || a.title === question.title && (a.kept || this.#oldText && !this.#newAny)); if (!a) { const sort = sortOf(question.title), b = ['send', 'pay'].includes(sort) && this.acts.findLast(a => sortOf(a.title) === sort); return b ? `Careful: something of this kind was done already in this job: “${clip(b.title, 90).replace(/\?$/, '')}”. With a yes another one goes out.` : null }
     return a.doubt ? `Careful: “${clip(a.title, 90).replace(/\?$/, '')}” was done before in this job, and nobody knows whether it went through. If this is the same again, it may happen twice.` : 'Careful: this was done once already in this job. With a yes it is done again.'
   }
   get #other() { return this.#newText && !this.#oldText }        // something else was written since, and nothing of before
@@ -215,11 +244,11 @@ export class Ledger {
     const kinds = steps.length ? steps.map(kindOf) : [name === 'web_open' ? 'address' : args.find ? 'find' : args.picture ? 'picture' : name]; let fresh = !this.places.has(place) || (!bad && !reason && !LOOKS.test(name)); this.places.add(place)
     for (const k of kinds) { if (!this.kinds.has(k) && !LOOKS.test(k)) fresh = true; this.kinds.add(k) }
     const what = clip(steps.length ? steps.slice(0, 4).map(brief).join(', ') + (steps.length > 4 ? ` and ${steps.length - 4} more` : '') : args.url ?? args.app ?? args.find ?? name, 200)
-    this.tries.push({ web, place, what, bad, reason, title: clip(at.page ?? at.window ?? '', 60) }); if (this.tries.length > 200) this.tries.splice(0, 100)
+    this.#tried({ web, place, what, bad, reason, title: clip(at.page ?? at.window ?? '', 60) })
     if (!bad && !LOOKS.test(name)) this.#did(`${what}${place ? ` (${place})` : ''}`)
     // The web tools work on the page that is open, whatever window was meant. Then something may have been done in the wrong place.
     if (web && steps.length && args.window && at.page && !result.else && !`${at.page} ${at.address}`.toLowerCase().includes(String(args.window).toLowerCase()) && steps.some(s => !['wait', 'scroll'].includes(s.do))) wrong = `Careful: this was done on “${clip(at.page, 60)}”, the page that is open, not on “${clip(args.window, 60)}”. Look whether something there has to be put right. Open a page first, then do its steps, one page after another.`
-    if (fresh) { this.idle = 0; this.moves++; this.moved = this.now() } this.#since++; if (!bad) this.barred = false
+    if (fresh) { if (!this.checked) this.idle = 0; this.moves++; this.moved = this.now() } this.#since++; if (!bad) this.barred = false
     // Something was just sent, and the page does not say that it went through. Then patience is no virtue: nothing may go out twice.
     if (this.#open) { if (['busy', 'late', 'error', 'nothing', 'helper', 'unclear'].includes(reason)) this.#open.doubt = true; else if (!bad) this.#open = null }
     if (this.doubt && ['busy', 'late', 'error', 'nothing'].includes(reason)) { result.else = `“${clip(this.acts.findLast(a => a.doubt).title, 80).replace(/\?$/, '')}” was done once already, with their yes, and may have gone through although the page does not say so. Do not do it again. Look whether it went through, for example in a list of what was sent, and tell them plainly how it stands.`; return this.#note(at) }
@@ -235,21 +264,23 @@ export class Ledger {
   // Looking at something for the first time is getting on, too: a job may consist of reading sixty notes.
   #seen(name, args) {
     const reads = /^(?:read|outline)_file$/.test(name); if (!reads && !LOOKS.test(name)) return; this.unseen = false
-    const k = JSON.stringify([name, args, reads ? 0 : this.did.length]); if (this.#read.has(k)) return; if (this.#read.size > 3000) this.#read.clear(); this.#read.add(k); this.moved = this.now(); if (!this.big) return; this.idle = 0
-    if (reads) { this.#since++; this.tries.push({ file: true, web: false, place: clip(args.file ?? 'the file', 60), what: name === 'read_file' ? 'read' : 'looked at the build of', bad: false, reason: null, title: '' }) }        // for the check, which has to know what was read
+    const k = JSON.stringify([name, args, reads ? 0 : this.did.length]); if (this.#read.has(k)) return; if (this.#read.size > 3000) this.#read.clear(); this.#read.add(k); this.moved = this.now(); if (!this.big) return; if (!this.checked) this.idle = 0
+    if (reads) { this.#since++; this.#tried({ file: true, web: false, place: clip(args.file ?? 'the file', 60), what: name === 'read_file' ? 'read' : 'looked at the build of', bad: false, reason: null, title: '' }) }        // for the check, which has to know what was read
   }
-  #did(text) { this.unseen = true; this.did.push(text); if (this.did.length > 60) this.did.splice(0, 30) }
+  // The list of steps is cut now and then. How many there were in all is counted apart from it.
+  #tried(t) { this.tries.push(t); this.count++; if (this.tries.length > 200) this.tries.splice(0, 100) }
+  #did(text) { this.#oks++; this.unseen = true; this.did.push(text); if (this.did.length > 60) this.did.splice(0, 30) }
 
   #fileKey(name, args) { return JSON.stringify([this.did.length, name, args]) }
   // Work in a file has no page and no window: nothing about robot checks, addresses or what was sent is to be learned from it.
   #file(name, args, result) {
     if (['stopped', 'new_instruction'].includes(result.status)) return; const { what, place } = call(name, args, result), bad = !!result.error, reason = bad ? whyNot(result.error) : null; if (!bad && name === 'outline_file') { this.barred = false; return }
-    this.tries.push({ file: true, web: false, place, what, bad, reason, title: bad ? '' : amount(result) }); if (this.tries.length > 200) this.tries.splice(0, 100); this.#since++; this.barred = reason === 'closed'
+    this.#tried({ file: true, web: false, place, what, bad, reason, title: bad ? '' : amount(result) }); this.#since++; this.barred = reason === 'closed'
     if (bad) {
       const k = this.#fileKey(name, args), f = this.#fails.get(k), why = clip(result.error, 300); this.#fails.set(k, { n: f?.why === why ? f.n + 1 : 1, why, at: this.now() })
       if (reason === 'private' && this.lessons()) result.else = 'Show them with lesson where to do it, then go on by yourself.'; return
     }
-    this.idle = 0; this.moves++; this.moved = this.now(); if (result.written) this.#did(`${what} (${place})`)
+    if (!this.checked) this.idle = 0; this.moves++; this.moved = this.now(); if (result.written) this.#did(`${what} (${place})`)
   }
 
   // What stands on the page now: the names behind the numbers, a robot check, a password field. Most lists show only what is new,
@@ -284,7 +315,10 @@ export class Ledger {
   // The time a job may take without anything new. A long one gets more.
   room(parts = 0) { return Math.min((this.big ? LONG.room : 300000) + parts * 30000, 1200000) }
   // Sent back often enough? What counts is how often nothing new came of it. The number in all is only there so that it ends one day.
-  get spent() { const l = this.big ? LONG : { idle: IDLE, most: MOST }; return this.idle >= l.idle || this.sent >= l.most || this.now() - this.started > WHOLE }
+  get spent() { const l = this.big ? LONG : { idle: IDLE, most: MOST }; return this.idle >= l.idle || this.rounds >= l.most || (this.#held ? this.#heldAt : this.now()) - this.started > WHOLE }
+  // Every time it is sent back counts here, whether a part was open or the check said so. A part that is done now is what gets a job on.
+  sentBack() { this.rounds++; this.idle++ }
+  gotOn() { this.idle = 0; this.moved = this.now() }
 
   // A box in an ordinary form that only the person may tick. When Claude tells them to, they are shown it, before anything else is
   // looked at. Gives { send } or null.
@@ -300,7 +334,7 @@ export class Ledger {
   // It rightly asks for a file: none was given, and none could be opened.
   wants(said) { const s = plain(said); return WANTS_FILE.test(s) && !THEIRS.test(s) && !this.given() && !this.tries.some(t => t.file && !t.bad) }
   verdict({ said = '', parts = 0, closed = false } = {}) {
-    said = plain(said); const s = sounds(said), sounding = s.giving || s.asking || s.guessing || s.theirs, used = this.tries.length, dash = nothing(said)
+    said = plain(said); const s = sounds(said), sounding = s.giving || s.asking || s.guessing || s.theirs, used = this.count, dash = nothing(said)
     if (closed || this.refused || this.barred || this.last?.reason === 'no' || this.waits || !this.request || this.wants(said)) return null
     if (!dash) this.final = said
     if (this.spent || this.now() - this.moved > this.room(parts)) return null
@@ -321,10 +355,10 @@ export class Ledger {
     // They are asked to sign in, and the place for it is in view: then it is shown to them.
     if (this.#password && s.theirs && (s.asking || s.giving) && this.lessons() && !this.shown && used) return this.back('SHOW')
     if (s.theirs && (s.asking || s.giving) && this.lessons() && !this.shown && used) return { judge: this.facts(said), likely: 'SHOW' }
-    if (this.stuck && !this.shown && (dash || s.giving || s.asking)) return this.last.reason === 'private' && this.lessons() ? this.back('SHOW') : this.last.bad && !dash && !WHICH.test(said) ? this.back('GO') : { judge: this.facts(said) }
+    if (this.stuck && !this.shown && (dash || s.giving || s.asking)) return this.last.reason === 'private' && this.lessons() ? this.back('SHOW') : this.last.bad && !dash && !this.theirs(said) ? this.back('GO') : { judge: this.facts(said) }
     if (used && this.shown && !s.giving) return null
     // The end of a longer job is compared with the request: Claude looks at the finished thing once, then the quick check does.
-    if (this.big && used && this.unseen && !this.reviewed && !this.deeds.length && !dash && !s.giving && !s.asking && CHANGES.test(this.request)) { this.reviewed = true; return { send: REVIEW, review: true } }
+    if (this.big && used && this.unseen && !this.reviewed && !this.deeds.length && !dash && !s.giving && !s.asking && alters(this.request)) { this.reviewed = true; return { send: REVIEW, review: true } }
     if (this.big && used && !(dash && !this.final) && this.judgedAt < used) return { judge: this.facts(said) }
     if (sounding && !dash) return { judge: this.facts(said) }
     if (used > 1 && !dash && MANY.test(this.request) && !parts && this.judged <= this.sent) return { judge: this.facts(said) }
@@ -342,25 +376,28 @@ export class Ledger {
     if (this.waits || this.word === 'SHOW' || (s.theirs && s.asking)) return 'handed'; if (s.giving && (this.stuck || this.word === 'GO')) return 'gaveUp'
     return s.guessing ? 'guess' : s.asking && this.word === 'ASK' ? 'asked' : 'ok'
   }
-  // Could it find the answer to its own question? Not when it is about whom, what is sent, paid or deleted, or which of two things.
-  #answerable() { return !this.askedBack && !this.refused && !this.deeds.length && this.tries.length > 0 && sounds(this.final).giving && !WHICH.test(this.final) && !DECIDES.test(`${this.request} ${this.steers.join(' ')} ${this.final}`) }
+  // Do these words ask for something that only the person can say? Then they are asked now, also when parts are still open.
+  theirs(said) { const q = askedIn(plain(said)); return !!q && (WHICH.test(q) || DECIDES.test(q) || PICKS.test(q)) }
+  // Could it find the answer to its own question? Only when it is for a fact that stands somewhere, and nothing is to be decided.
+  #answerable() { return !this.askedBack && !this.refused && !this.deeds.length && this.count > 0 && sounds(this.final).giving && !this.theirs(this.final) && !WHICH.test(this.final) && FACT.test(askedIn(this.final)) && !DECIDES.test(`${this.request} ${this.steers.join(' ')} ${this.final}`) }
   // What the check gets to read. Everything in it is information, never an order.
   facts(said) {
-    this.judged++; this.judgedAt = this.tries.length; const line = t => `${t.bad ? 'failed' : t.reason ? 'worked, but no use' : 'worked'}: ${t.what} on ${t.place}${t.reason ? ` [${t.file ? FILE_SAID[t.reason] : t.reason}]` : ''}${t.title ? t.file ? `, result: ${t.title}` : `, then showing “${t.title}”` : ''}`
-    return [`ASKED: ${clip([this.request, ...this.steers].join(' / '), 900)}`, `STEPS (${this.tries.length}):`, ...this.tries.slice(this.big ? -60 : -25).map(line), this.big && this.notes.length && `WHAT IT SAID ON THE WAY: ${clip(this.notes.join(' / '), 4000)}`, this.deeds.length && `SENT, PAID OR DELETED WITH THEIR YES: ${this.deeds.slice(-5).join('; ')}`, this.shown && 'It has drawn on the screen where they have to do something.', this.big && 'This is a job with several parts. Go through them one by one. If one of them was not done, or you are not sure of it, say GO.', this.parts?.length && `PARTS IT WROTE DOWN: ${clip(this.parts.map(p => `${p.text} (${p.state})`).join('; '), 900)}`, `LAST WORDS: ${clip(nothing(plain(said)) ? this.final || plain(said) : plain(said), 1200)}`].filter(Boolean).join('\n')
+    this.judged++; this.judgedAt = this.count; const line = t => `${t.bad ? 'failed' : t.reason ? 'worked, but no use' : 'worked'}: ${t.what} on ${t.place}${t.reason ? ` [${t.file ? FILE_SAID[t.reason] : t.reason}]` : ''}${t.title ? t.file ? `, result: ${t.title}` : `, then showing “${t.title}”` : ''}`
+    return [`ASKED: ${clip([this.request, ...this.steers].join(' / '), 900)}`, `STEPS (${this.count}):`, ...this.tries.slice(this.big ? -60 : -25).map(line), this.big && this.notes.length && `WHAT IT SAID ON THE WAY: ${clip(this.notes.join(' / '), 4000)}`, this.deeds.length && `SENT, PAID OR DELETED WITH THEIR YES: ${this.deeds.slice(-5).join('; ')}. What was sent is not sent again, so a fault in it, or something that is missing in it, is no reason for GO.`, this.shown && 'It has drawn on the screen where they have to do something.', this.big && 'This is a job with several parts. Go through them one by one. If one of them was not done, or you are not sure of it, say GO.', this.parts?.length && `PARTS IT WROTE DOWN: ${clip(this.parts.map(p => `${p.text} (${p.state})`).join('; '), 900)}`, `LAST WORDS: ${clip(nothing(plain(said)) ? this.final || plain(said) : plain(said), 1200)}`].filter(Boolean).join('\n')
   }
   // Sends Claude back, with facts. word: GO, or SHOW when only the person can do the next thing. Null for everything else.
   // missing: what the quick check thinks is not done yet.
   back(word, missing = '') {
     // The same complaint twice, although Claude says that all is done: the check cannot see it, and Claude can.
-    if (word === 'GO' && missing) { const same = alike(missing, this.lacked); this.lacked = missing; if (same && !this.admitted) return null }
+    // What is left of the complaint after some of it was done is not the same one.
+    if (word === 'GO' && missing) { const same = equal(missing, this.lacked) || alike(missing, this.lacked) && this.#oks === this.#lackedAt, less = this.#oks > this.#lackedAt && shrank(missing, this.lacked); this.lacked = missing; this.#lackedAt = this.#oks; this.checked = true; if (same && !this.admitted) return null; if (less) this.idle = 0 }
     // A question is for the person only when nothing else can go on. The first time it looks for the answer itself, and does the rest.
     const first = word === 'ASK' && this.#answerable(); if (first) { word = 'GO'; this.askedBack = true }
-    if (!['GO', 'SHOW'].includes(word)) return null; const none = this.sent > 0 && !this.#since; this.sent++; this.idle++; this.#since = 0
+    if (!['GO', 'SHOW'].includes(word)) return null; const none = this.sent > 0 && !this.#since, out = this.acts.filter(a => sortOf(a.title) !== 'delete'); this.sent++; this.sentBack(); this.#since = 0
     if (word === 'SHOW' && this.last?.reason === 'robot' && this.#robot?.wall && this.sent < 3) word = 'GO'
     const failed = [...new Set(this.tries.filter(t => t.bad || t.reason).slice(-6).map(t => `${t.what} on ${t.place}${t.reason && t.reason !== 'other' ? ` (${(t.file ? FILE_SAID : SAID)[t.reason] ?? t.reason})` : ''}`))].slice(-4), final = this.spent; missing = clip(String(missing).replace(/[“”"()\s]+/g, ' ').trim(), 220)
     if (word === 'SHOW' && this.lessons()) return { send: '(From Claudius, not from the user: do not leave them alone with this. If only they can do the next thing, call lesson now: it opens the place, draws on the exact spot, waits until they have done it, and then you go on with the task by yourself. Never ask them to tell you when they are done. If you could do it yourself after all, do that instead.)' }
-    return { send: `(From Claudius, not from the user: this does not look finished, and nothing forbids going on.${missing ? ` A quick check thinks that this is missing: “${missing}”. Compare it with what they asked.` : ''}${this.big ? ' When it is about many things, go through all that are left before you answer again, several in one call, not one and then a report.' : ''}${none ? ' You did no step since the last message like this one, so do one now.' : ''}${first ? ' You asked them for something. See first whether it stands somewhere already: on this page or in its settings, in another window, in their files, in what they said or had remembered. Do every other part of the job meanwhile. Never guess it: if it is nowhere and nothing else can go on, ask for it in one sentence.' : ''}${failed.length ? ` Did not work: ${failed.join('; ')}.` : ''} Not tried yet: ${this.untried.join('; ')}. ${this.last?.reason === 'robot' ? 'Leave the robot check alone, and do not ask them to do it either, as long as there is another way. ' : ''}${this.tries.some(t => t.reason === 'closed') ? 'A file that stays closed is not to be opened in any other way. ' : ''}Look at what you see now: what you need may already be there. Do the next one now, without asking and without a word about this message. Do not name a cause that you have not checked. What sends, pays or deletes is never done twice: look whether it went through.${this.lessons() ? ' If only the user can do the next thing, show it to them with lesson.' : ''}${final ? ` This is the last time: do everything else that can be done. For what does not work now, ${this.lessons() ? 'show them with lesson how to do it, or ' : ''}say in two sentences what you tried and how they can do it.` : ''} If it is finished, or you really tried all that could help, answer with only a dash: -)` }
+    return { send: `(From Claudius, not from the user: this does not look finished, and nothing forbids going on.${missing ? ` A quick check thinks that this is missing: “${missing}”. Compare it with what they asked.` : ''}${this.big ? ' When it is about many things, go through all that are left before you answer again, several in one call, not one and then a report.' : ''}${none ? ' You did no step since the last message like this one, so do one now.' : ''}${first ? ' You asked them for something. See first whether it stands somewhere already: on this page or in its settings, in another window, in their files, in what they said or had remembered. Do every other part of the job meanwhile. Never guess it: if it is nowhere and nothing else can go on, ask for it in one sentence.' : ''}${failed.length ? ` Did not work: ${failed.join('; ')}.` : ''} Not tried yet: ${this.untried.join('; ')}. ${this.last?.reason === 'robot' ? 'Leave the robot check alone, and do not ask them to do it either, as long as there is another way. ' : ''}${this.tries.some(t => t.reason === 'closed') ? 'A file that stays closed is not to be opened in any other way. ' : ''}Look at what you see now: what you need may already be there. Do the next one now, without asking and without a word about this message. Do not name a cause that you have not checked. ${out.length ? `Something went out already in this job: “${clip(out.at(-1).title, 90).replace(/\?$/, '')}”. Send, post or pay nothing more now, also not a corrected one: finish only the parts that send nothing. What is missing or wrong in what went out, and what would still have to be sent, tell them plainly instead. ` : ''}What sends, pays or deletes is never done twice: look whether it went through.${this.lessons() ? ' If only the user can do the next thing, show it to them with lesson.' : ''}${final ? ` This is the last time: do everything else that can be done. For what does not work now, ${this.lessons() ? 'show them with lesson how to do it, or ' : ''}say in two sentences what you tried and how they can do it.` : ''} If it is finished, or you really tried all that could help, answer with only a dash: -)` }
   }
 }
 // Before a longer job ends, the finished thing is looked at once.

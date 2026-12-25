@@ -2,11 +2,11 @@
 // the task does not end: Claudius sends Claude back to it, a few times.
 import { EventEmitter } from 'node:events'
 
-const LIMIT = 3, ALL = 12        // how often it is sent back without getting any further, and in one job at all
+const LIMIT = 3, ALL = 10        // how often it is sent back without getting any further, and in one job at all. In a job the check at the end counts with it (see persist.mjs)
 const HANDED = /\b(?:said no|off limits|closed|not allowed|password|sign|code|permission|user|robot|captcha|card)\b/i
 export class Goals extends EventEmitter {
   parts = []; #sent = 0; #all = 0; #at = 0; #mark = 0; #pushed = new Set(); #loose = new Map()
-  moves = () => 0; steps = null        // how many steps got it further, and how many were tried at all (see persist.mjs)
+  shared = null; moves = () => 0; steps = null        // how many steps got it further, and how many were tried at all (see persist.mjs)
   tools = [{ name: 'parts', description: 'For a task with several parts, or one that takes a while: list everything the user asked for, so that nothing is left out. Call it once at the start, together with your first other tool call, and again to mark parts done. A part is stuck only after you tried at least three really different ways, or when it is off limits or needs the user.', inputSchema: { type: 'object', properties: {
     list: { type: 'array', maxItems: 40, items: { type: 'string' }, description: 'All parts, a few words each. This replaces the old list.' },
     done: { type: 'array', items: { type: 'integer' }, description: 'Numbers of the parts that are completely finished, counted from 1.' },
@@ -17,6 +17,7 @@ export class Goals extends EventEmitter {
     const wrong = [...done, ...stuck.map(s => s.part)].find(n => !this.parts[n - 1]); if (wrong !== undefined) return { error: `There is no part ${wrong}.` }
     // What the person crossed out stays crossed out, whatever Claude says of it.
     const out = new Set([...done, ...stuck.map(s => s.part)].filter(n => this.parts[n - 1].state === 'skipped'))
+    if (done.some(n => !out.has(n) && this.parts[n - 1].state !== 'done')) this.shared?.gotOn()
     for (const n of done) if (!out.has(n)) this.parts[n - 1].state = 'done'
     for (const s of stuck) { if (String(s.tried ?? '').trim().length < 12) return { error: 'Say what you tried.' }
       // Given up without a single step since the list was changed last. Asked once for each part, because some things are really closed.
@@ -52,9 +53,9 @@ export class Goals extends EventEmitter {
 
   // Called when Claude thinks it is finished. Gives what to tell it, or null.
   unfinished() {
-    const open = this.#open(), loose = [...this.#loose.values()]; if ((!open.length && !loose.length) || this.#all >= ALL) return null
+    const open = this.#open(), loose = [...this.#loose.values()]; if ((!open.length && !loose.length) || (this.shared ? this.shared.spent : this.#all >= ALL)) return null
     const now = this.moves(); if (now > this.#at) this.#sent = 0; this.#at = now; if (this.#sent >= LIMIT) return null        // a long job that gets on is never cut
-    this.#sent++; this.#all++; this.#loose.clear()
+    this.#sent++; this.#all++; this.shared?.sentBack(); this.#loose.clear()
     return `(From Claudius, not from the user: this is not finished yet.${open.length ? ` Still open: ${open.join('; ')}.` : ''}${loose.length ? ` ${loose.join(' ')}` : ''} Carry on from where you are and finish it. If a way did not work, use a different one. If something is done, mark it done with parts. If the user has said meanwhile to leave something, leave it. If it really cannot be done, mark it stuck with what you tried, and tell the user plainly.)`
   }
   clear() { this.parts = []; this.#sent = this.#all = this.#at = this.#mark = 0; this.#pushed.clear(); this.#loose.clear(); this.emit('change', this.view) }

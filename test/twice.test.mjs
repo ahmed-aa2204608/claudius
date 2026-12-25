@@ -46,9 +46,9 @@ test('what was sent into a busy page is not advised, not sent back for, and not 
   assert.equal(l.verdict({ said: 'I could not send it. The server is busy.' }), null); assert.match(l.twice(SEND), /nobody knows/); l.went(type('Are you open?'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /nobody knows/); assert.match(l.twice({ ...SEND, title: 'Press Return, which may send it?' }), /nobody knows/, 'nor in another way')
   l.more('Yes, send it again'); assert.equal(l.twice(SEND), null, 'they have spoken')
 })
-test('several different messages are asked about as usual, the same one again is not', () => {
-  const l = job('Write to all three'); sent(l, 'Hello Ada', '· Sent.'); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.equal(l.twice(SEND), null); sent(l, null, '· Sent.')
-  l.went({ do: 'click', name: 'Cleo' }, { ok: true, message: 'Pressed Cleo' }); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.equal(l.twice(SEND), null, 'the same words to somebody else'); sent(l, null, '· Sent.'); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /done once already/)
+test('a second message in a job waits for a pressed yes, also another one, and the same one again is named as such', () => {
+  const l = job('Write to all three'); sent(l, 'Hello Ada', '· Sent.'); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /of this kind was done already.*another one goes out/); sent(l, null, '· Sent.')
+  l.went({ do: 'click', name: 'Cleo' }, { ok: true, message: 'Pressed Cleo' }); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /another one goes out/, 'the same words to somebody else'); sent(l, null, '· Sent.'); l.went(type('Hello Ben'), { ok: true, message: 'Typed' }); assert.match(l.twice(SEND), /done once already/)
   const d = job('Delete the old drafts'), del = { kind: 'step', title: 'Press “Delete”?' }; for (let i = 0; i < 3; i++) { assert.equal(d.twice(del), null); d.agree(del); d.went({ do: 'click', name: 'Delete' }, { ok: true, message: 'Pressed Delete' }, true); act(d, [{ do: 'click', name: 'Delete' }], page('Drafts', `· ${3 - i} drafts`)) }
 })
 test('while it is not known whether a step was done, no other step can do it again', () => {
