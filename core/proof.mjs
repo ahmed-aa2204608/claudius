@@ -26,6 +26,12 @@ export function leftOver(doc, steps) {
   const out = []; for (const w of words) { const seen = new Map(); for (const p of doc.list('all')) for (const m of p.text.matchAll(new RegExp(`(\\S+\\s+)?\\S*${w}\\S*(\\s+\\S+)?`, 'giu'))) { const k = short(m[0].slice((m[1] ?? '').length), 40).replace(/[.,;:!?)]+$/, ''), a = seen.get(k) ?? { n: 0, eg: short(p.text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20), 90) }; a.n++; seen.set(k, a) } if (seen.size) out.push([...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, a]) => `“${k}” ${a.n} ${a.n === 1 ? 'time' : 'times'} (…${a.eg}…)`).join('; ')) }
   return out.length ? `Parts of the old words that still stand in the file, to be judged one by one: ${out.join('; ')}\n` : ''
 }
+// Every text of the file with its place, and which of those that went away stand nowhere in it now, also not inside of a longer one.
+export const textsOf = doc => doc.list('all').filter(p => /\p{L}/u.test(p.text)).map(p => ({ text: p.text.trim(), place: p.slide ? `${p.where === 'notes' ? 'the notes of ' : ''}slide ${p.slide}` : p.where === 'body' ? `paragraph ${p.no}` : `the ${p.where}` }))
+export function lost(doc, went) {
+  const flat = s => s.replace(/\s+/g, ' ').trim(), all = flat(doc.list('all').map(p => p.text).join(' \n ')), seen = new Set(), l = went.filter(t => { const f = flat(t.text); if (seen.has(f) || all.includes(f)) return false; seen.add(f); return true }); if (!l.length) return ''
+  const by = new Map(); for (const t of l) by.set(t.place, [...(by.get(t.place) ?? []), t.text]); return `Text that stood in the file before and stands nowhere in it now: ${[...by].slice(0, 12).map(([place, ts]) => `${ts.length} ${ts.length === 1 ? 'paragraph' : 'paragraphs'} from ${place}: ${ts.slice(0, 3).map(t => `“${short(t, 70)}”`).join(', ')}${ts.length > 3 ? ' …' : ''}`).join('; ')}${by.size > 12 ? `; and from ${by.size - 12} more places` : ''}.`
+}
 export function asItIs(doc) {
   try {
     if (doc.sheets) return cut(table.outline(doc)); if (doc.kind === 'deck') return cut(slides(doc)); if (doc.kind === 'word') return cut(pages(doc))

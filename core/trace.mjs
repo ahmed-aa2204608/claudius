@@ -15,7 +15,7 @@ function mark(x, p, name, by) {
 }
 // Paragraphs and tables that were just made, as a proposal.
 export function came(x, by) {
-  const cuts = []; for (const p of all(x, 'w:p')) { const m = mark(x, p, 'w:ins', by); if (p.empty) { cuts.push(m); continue } const pr = kid(x, p, 'w:pPr'), from = pr ? pr.end : p.open; cuts.push(m); if (from < p.close) cuts.push([from, from, `<w:ins${by()}>`], [p.close, p.close, '</w:ins>']) }
+  const cuts = []; for (const p of all(x, 'w:p')) { const m = mark(x, p, 'w:ins', by); if (p.empty) { cuts.push(m); continue } const pr = kid(x, p, 'w:pPr'), from = pr ? pr.end : p.open; if (m) cuts.push(m); if (from < p.close) cuts.push([from, from, `<w:ins${by()}>`], [p.close, p.close, '</w:ins>']) }
   for (const r of all(x, 'w:tr')) cuts.push(row(x, r, 'w:ins', by)); return put(x, cuts)
 }
 const row = (x, r, name, by) => { const pr = kid(x, r, 'w:trPr'), one = `<${name}${by()}/>`; if (!pr) { const t = kid(x, r, 'w:tblPrEx'), at = t ? t.end : r.open; return [at, at, `<w:trPr>${one}</w:trPr>`] } const b = body(x, pr), end = kids(b).find(k => k.name === 'w:trPrChange' || name === 'w:ins' && k.name === 'w:del')?.at ?? b.length; return [pr.at, pr.end, `${opened(pr.tag)}${b.slice(0, end)}${one}${b.slice(end)}</w:trPr>`] }
