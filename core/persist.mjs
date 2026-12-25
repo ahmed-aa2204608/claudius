@@ -121,9 +121,30 @@ const DECIDES = /\b(?:send|sent|mail|e-?mail|message|reply|answer to|write to|po
 const FACT = /\b(?:address|street|location|city|town|post ?code|zip|date|day|time|number|file|folder|path|page|link|website|version|size|name|where|when)\b/i, PICKS = /\b(?:which|what|who|whom|whose) (?!(?:is|are|was|were|does|do|did|will|the|your|its)\b)\p{L}+/iu
 // The sentences in which it asks for something.
 const askedIn = t => String(t).split(/(?<=[.!?؟])\s+|\n+/).filter(l => /[?؟]\s*$/.test(l) || ASKS_BACK.test(l)).join(' ')
-// What a question with a yes was about, by its first word of that kind. A second one of the same kind goes out only with a pressed yes.
-const SENDS = [['send', /(?<!\p{L})(?:send|sent|mail|e-?mail|message|repl(?:y|ies)|post|publish|share|invite|forward|submit|comment)(?:s|es|ed|ing)?(?!\p{L})|(?<!\p{L})(?:senden|sende|schick|antworten|absenden)|(?:أرسل|ارسل|إرسال|ارسال|نشر)/iu], ['pay', /(?<!\p{L})(?:pay|buy|order|book|purchase|transfer|donate|subscribe|check ?out)(?:s|es|ed|ing)?(?!\p{L})|(?<!\p{L})(?:bezahl|kauf|bestell|buch|überweis)|(?:ادفع|دفع|شراء|اشتر|احجز|حجز)/iu], ['delete', /(?<!\p{L})(?:delet|remov|trash|discard|throw|empt|clear|eras|lösch|entfern)|(?<!\p{L})bin(?!\p{L})|(?:حذف|احذف|مسح)/iu]]
-const sortOf = title => SENDS.map(([k, re]) => [k, re.exec(String(title ?? ''))?.index ?? Infinity]).sort((a, b) => a[1] - b[1]).find(x => x[1] < Infinity)?.[0] ?? null
+// What a question with a yes was about. Sending and paying are one kind: something goes out to others, and “Submit order” and “Pay
+// now” can be one and the same deed.
+const word = (...l) => new RegExp(`(?<!\\p{L})(?:${l.join('|')})(?!\\p{L})`, 'iu'), either = (...l) => ({ exec: t => l.map(re => re.exec(t)).filter(Boolean).sort((a, b) => a.index - b.index)[0] ?? null, test: t => l.some(re => re.test(t)) })
+// These always let something out. SOME can be the thing as well as the deed: “Delete message” sends none, “Clear and post” does.
+const OUT = either(word('(?:re-?)?(?:send|submit)(?:s|ted|ting|ing)?', '(?:publish|purchas|donat)(?:e|es|ed|ing)?', '(?:pay|buy)(?:s|ing)?', 'check ?out', 'place (?:\\p{L}+ )?order', 'envoyer', 'envoie[rsz]?', 'payer', 'acheter', 'publier', 'soumettre', 'enviar', 'env[ií]a[rs]?', 'pagar', 'comprar', 'publicar', 'inviare?', 'invia', 'pagare?', 'acquista(?:re)?', 'verzend(?:en)?', 'verstuur|versturen', 'betaal|betalen', 'kopen', 'gönder', 'öde', 'satın al', 'отправить', 'оплатить', 'купить', 'опубликовать'),
+  /(?<!\p{L})(?:(?:ab|ver|zu)?(?:senden|sende|schick)|einreichen|veröffentlich|bezahl|bestell|kauf|überweis|(?:kosten|zahlungs)pflichtig|jetzt zahlen|zahlen$)/iu, /[أاإ]رس[ا]?ل|نشر|[أاإ]دفع|دفع|شراء|اشتر/u, /发送|發送|寄出|提交|支付|付款|购买|購買|送信|支払|購入|投稿|보내기|결제/u)
+const SOME = either(word('(?:sent|payment|e-?mail|mail|message|repl(?:y|ie)|post|share|invite|forward|comment|order|book|transfer|subscribe)(?:s|es|d|ed|ing)?', 'répondre', 'partager', 'commander', 'réserver', 'responder', 'compartir', 'pedir', 'reservar'), /(?<!\p{L})(?:antworten|teilen|buch(?:en|ung))/iu, /احجز|حجز|رد(?!\p{L})/u)
+const WIPE = /(?<!\p{L})(?:delet|remov|trash|discard|throw|empt|clear|eras|lösch|entfern|verwerf|supprim|effac|vider|elimin|borrar|vaciar|удал|sil(?!\p{L}))|(?<!\p{L})bin(?!\p{L})|حذف|احذف|مسح|删除|刪除|清空|削除/iu
+// Buttons that change nothing for anybody else, by how they begin.
+const OWN_ONLY = /^(?:close|quit|exit|leave|open|go to|search|find|filter|sort|look up|save|download|export|import|print|cancel|back|undo|view|show|hide|copy|cut|paste|rename|edit|format|sign ?(?:in|out)|log ?(?:in|out|off)|restart|reset|install|turn|enable|disable|connect|new|schließen|beenden|öffnen|suchen?|sichern|speichern|abbrechen|zurück|anmelden|abmelden|fermer|ouvrir|(?:re)?chercher|enregistrer|annuler|cerrar|abrir|buscar|guardar|cancelar|chiudi|cerca|salva|annulla|закрыть|открыть|поиск|сохранить|отмена|اغلاق|إغلاق|فتح|بحث|حفظ|الغاء|إلغاء|关闭|打开|搜索|保存|取消|閉じる|開く|検索)(?!\p{L})/iu
+const labelOf = t => /“([^”]*)”/.exec(t)?.[1] ?? '', AND = /(?:\band|&|\+|,|\bthen|\bund|\bet|\by|(?<!\p{L})و)\s*$/iu
+function sortOf(title) {
+  const t = String(title ?? '').trim(); if (/^(?:quits?|closes?)(?!\p{L})/iu.test(t)) return null
+  // A search is sent off as a form too.
+  if (/^submit this form/i.test(t)) { const l = labelOf(t); return OUT.test(l) ? 'out' : OWN_ONLY.test(l) ? null : l && WIPE.test(l) ? 'delete' : 'out' }
+  if (OUT.test(t)) return 'out'; const some = SOME.exec(t), wipe = WIPE.exec(t); return some && (!wipe || some.index < wipe.index || AND.test(t.slice(0, some.index))) ? 'out' : wipe ? 'delete' : null
+}
+// A press whose name does not say what it does, such as “Confirm”: after something went out, it may well let out the same once more.
+const commits = title => /^(?:press|follow|say ok|confirm)(?!\p{L})/iu.test(title) && !/^press a button that has no name/i.test(title) && !OWN_ONLY.test(labelOf(title))
+// Do these words of the person ask, plainly, for something to go out? “and now send it to Ben too”. Not a question whether it was
+// sent, not a thing that is called so, and not what is only to be done before it.
+const GO_OUT = /(?:^|[.,;:!؟?\n–—]|(?<!\p{L})(?:please|now|then|also|too|and|just|yes|ok(?:ay)?|sure|again|(?:can|could|would|will|may|should) you|you (?:can|may|should)|(?:want|like|need) you to|go ahead and|bitte|jetzt|dann|auch|und|noch|ja|s'il (?:te|vous) plaît|maintenant|aussi|et|oui|por favor|ahora|también|y|sí))\s*(?:(?:please|now|also|then|just|do|bitte|auch)\s+)*(?:(?:re-?)?send(?!\s+(?:me|us)(?!\p{L}))|submit|publish|pay|buy|(?:e-?mail|mail|message|reply|post|share|forward|order|book|transfer|invite)(?=\s+(?:a|an|the|it|this|that|these|those|them|him|her|one|two|another|my|to|for|\d)(?!\p{L}))|schicke?|sende|bezahle?|bestelle?|kaufe?|envoie[sz]?|envoyez|paie|payez|achète|env[ií]a(?:lo|la)?|manda(?:lo|la)?|paga(?:lo|la)?|compra(?:lo|la)?)(?!\p{L})|(?:^|[\s،.])و?(?:[أا]رسل|ابعث|ادفع|اشتر)(?!ت)/iu
+const HOLDS = /(?<!\p{L})(?:do not|don[’']?t|never|stop|wait|hold on|cancel|nothing|not|no more|nicht|kein\p{L}*|nichts|warte|ne|pas|rien|jamais|nunca|nada|espera|لا|توقف|انتظر|هل)(?!\p{L})|^\s*no\s+\p{L}|(?<!\p{L})(?:before|until|unless|if|when|whether|bevor|bis|wenn|avant|antes)(?!\p{L})[^.,;!?]*(?:send|submit|pay|buy|publish|post|order|mail|schick|bezahl|envo|env[ií]|pag)/iu
+export const asksOut = text => { const l = String(text ?? '').split(/(?<=[.!?؟\n])\s+|\n+/); return !l.some(s => HOLDS.test(s)) && l.some(s => GO_OUT.test(s) && !/^\s*(?:did|have|has|had|was|were|is|are|do|does)(?!\p{L})/iu.test(s)) }
 
 const nothing = s => !/[\p{L}\p{N}]/u.test(String(s ?? '')), plain = s => String(s ?? '').split('\n').filter(l => !/^\s*»/.test(l)).join('\n').trim()
 const kindOf = s => s.do === 'key' ? 'keyboard' : s.do === 'menu' ? 'menu' : typeof s.x === 'number' || s.do === 'click_at' ? 'point' : s.do
@@ -138,7 +159,7 @@ export class Ledger {
   // A new job. Everything of the one before is forgotten.
   begin(request) {
     this.job = (this.job ?? 0) + 1        // what still comes in from the job before does not count for this one
-    this.request = String(request ?? '').trim(); this.steers = []; this.tries = []; this.did = []; this.kinds = new Set(); this.places = new Set(); this.refused = null; this.skipped = []; this.deeds = []; this.acts = []; this.#agreed = this.#open = null; this.#words.clear(); this.#newText = this.#newAny = this.#oldText = false
+    this.request = String(request ?? '').trim(); this.steers = []; this.tries = []; this.did = []; this.kinds = new Set(); this.places = new Set(); this.refused = null; this.skipped = []; this.deeds = []; this.acts = []; this.go_ = false; this.#agreed = this.#open = null; this.#words.clear(); this.#newText = this.#newAny = this.#oldText = false
     this.big = big(this.request); this.reviewed = this.unseen = this.askedBack = false; this.final = this.lacked = ''; this.notes = []; this.stands = new Map(); this.moves = this.again = this.judgedAt = 0; this.#read.clear()
     this.admitted = ''; this.barred = false; this.sent = this.rounds = this.idle = this.count = 0; this.checked = false; this.unshown = 0; this.#oks = this.#lackedAt = 0; this.started = this.moved = this.#heldAt = this.now(); this.shown = this.waits = false; this.judged = 0; this.word = null; this.#since = 0; this.#where.clear(); this.#password = false; this.#met = 0; this.#fails.clear(); this.#unclear = false; this.#before = ''
   }
@@ -150,7 +171,8 @@ export class Ledger {
     if (t.started && !this.acts.some(a => a.doubt && a.title === t.started)) this.acts.push({ title: t.started, doubt: true }); for (const a of this.acts) a.kept = true
   }
   // The person said more while it works. What failed counts from the beginning, and a no is over: they have spoken again.
-  more(text) { this.admitted = ''; this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.big ||= big([this.request, ...this.steers].join('. ')); this.reviewed = this.askedBack = this.checked = false; this.again = 0; this.word = null; this.idle = this.rounds = 0; this.lacked = ''; this.started = this.now(); this.barred = false; this.refused = null; this.skipped = []; this.acts = []; this.#fails.clear(); this.moved = this.now() }
+  // What went out stays known: a word said meanwhile is no yes to the same once more. Only when they plainly ask for another one, one goes.
+  more(text) { this.admitted = ''; this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.big ||= big([this.request, ...this.steers].join('. ')); this.reviewed = this.askedBack = this.checked = false; this.again = 0; this.word = null; this.idle = this.rounds = 0; this.lacked = ''; this.started = this.now(); this.barred = false; this.refused = null; this.skipped = []; for (const a of this.acts) a.old = true; this.go_ = asksOut(text) || this.go_ && !HOLDS.test(text); this.#fails.clear(); this.moved = this.now() }
   // While everything stands still, or a question waits for the person, no time of the job goes by.
   hold() { if (!this.#held++) this.#heldAt = this.now() }
   go() { if (!this.#held || --this.#held) return; const now = this.now(), d = now - this.#heldAt; this.started = Math.min(now, this.started + d); this.moved = Math.min(now, this.moved + d) }
@@ -169,12 +191,12 @@ export class Ledger {
   // instead of running out into one. The same once more is: nobody knows how the last one ended and nothing new was written
   // since, or the same words were put in again, or Claude has begun anew in between.
   twice(question) {
-    if (question?.kind !== 'step') return null; const a = this.acts.findLast(a => a.doubt && (a.kept || !this.#other) || a.title === question.title && (a.kept || this.#oldText && !this.#newAny)); if (!a) { const sort = sortOf(question.title), b = ['send', 'pay'].includes(sort) && this.acts.findLast(a => sortOf(a.title) === sort); return b ? `Careful: something of this kind was done already in this job: “${clip(b.title, 90).replace(/\?$/, '')}”. With a yes another one goes out.` : null }
+    if (question?.kind !== 'step' || this.go_ && sortOf(question.title) !== 'delete') return null; const a = this.acts.findLast(a => a.doubt && (a.kept || !this.#other) || a.title === question.title && (a.kept || this.#oldText && !this.#newAny)); if (!a) { const sort = sortOf(question.title), b = (sort === 'out' || !sort && commits(question.title)) && this.acts.findLast(a => sortOf(a.title) === 'out'); return b ? `Careful: something of this kind was done already in this job: “${clip(b.title, 90).replace(/\?$/, '')}”. With a yes another one goes out.` : null }
     return a.doubt ? `Careful: “${clip(a.title, 90).replace(/\?$/, '')}” was done before in this job, and nobody knows whether it went through. If this is the same again, it may happen twice.` : 'Careful: this was done once already in this job. With a yes it is done again.'
   }
   get #other() { return this.#newText && !this.#oldText }        // something else was written since, and nothing of before
   get unclear() { return this.#unclear }
-  get doubt() { return this.acts.some(a => a.doubt && (a.kept || !this.#other)) }
+  get doubt() { return this.acts.some(a => a.doubt && !a.old && (a.kept || !this.#other)) }
 
   // ---- single steps
   #key(s) { return JSON.stringify([this.#before, s.app?.bundle_id ?? s.web ?? '', s.do, s.name, s.on, s.x, s.y, s.text, s.to, s.path, s.keys, s.within, s.until, s.direction]) }
@@ -214,11 +236,12 @@ export class Ledger {
     const k = this.#key(step), title = this.#agreed?.title || clip(result.message, 90); this.#agreed = null
     if (result.ok) { this.#hear(step); if (asked) this.#done(title, result.message); this.#fails.delete(k); this.#before = `${step.do}|${step.name ?? step.on ?? ''}`; return }
     const why = String(result.message ?? ''), r = reasonOf(why); if (['no', 'cut', 'same'].includes(r)) return
-    if (asked && ['unclear', 'helper', 'late'].includes(r)) { this.#unclear = true; this.acts.push({ title, doubt: true }) }
+    if (asked && ['unclear', 'helper', 'late'].includes(r)) { this.#unclear = true; this.#gone(title); this.acts.push({ title, doubt: true }) }
     const f = this.#fails.get(k); this.#fails.set(k, { n: f?.why === clip(why, 160) ? f.n + 1 : 1, why: clip(why, 160), at: this.now() })
   }
 
-  #done(title, message) { this.deeds.push(clip(message, 90)); this.acts.push(this.#open = { title }); if (this.acts.length > 40) this.acts.shift(); this.#newText = this.#newAny = this.#oldText = false }
+  #gone(title) { if (sortOf(title) === 'out' || commits(title)) this.go_ = false }
+  #done(title, message) { this.#gone(title); this.deeds.push(clip(message, 90)); this.acts.push(this.#open = { title }); if (this.acts.length > 40) this.acts.shift(); this.#newText = this.#newAny = this.#oldText = false }
   // Is there something new since the last thing that was sent? Words that were typed, a name that was pressed, a page that was opened.
   #hear(step) {
     const text = ['type', 'set', 'choose'].includes(step.do) && String(step.text ?? '').trim(), name = step.do === 'click' && (step.name ?? this.#numbers.get(Number(step.on))); if (!text && !name) return
@@ -399,7 +422,7 @@ export class Ledger {
     if (word === 'GO' && missing) { const same = equal(missing, this.lacked) || alike(missing, this.lacked) && this.#oks === this.#lackedAt, less = this.#oks > this.#lackedAt && shrank(missing, this.lacked); this.lacked = missing; this.#lackedAt = this.#oks; this.checked = true; if (same && !this.admitted) return null; if (less) this.idle = 0 }
     // A question is for the person only when nothing else can go on. The first time it looks for the answer itself, and does the rest.
     const first = word === 'ASK' && this.#answerable(); if (first) { word = 'GO'; this.askedBack = true }
-    if (!['GO', 'SHOW'].includes(word)) return null; const none = this.sent > 0 && !this.#since, out = this.acts.filter(a => sortOf(a.title) !== 'delete'); this.sent++; this.sentBack(); this.#since = 0
+    if (!['GO', 'SHOW'].includes(word)) return null; const none = this.sent > 0 && !this.#since, out = this.acts.filter(a => !a.old && sortOf(a.title) !== 'delete'); this.sent++; this.sentBack(); this.#since = 0
     if (word === 'SHOW' && this.last?.reason === 'robot' && this.#robot?.wall && this.sent < 3) word = 'GO'
     const failed = [...new Set(this.tries.filter(t => t.bad || t.reason).slice(-6).map(t => `${t.what} on ${t.place}${t.reason && t.reason !== 'other' ? ` (${(t.file ? FILE_SAID : SAID)[t.reason] ?? t.reason})` : ''}`))].slice(-4), final = this.spent; missing = clip(String(missing).replace(/[“”"()\s]+/g, ' ').trim(), 220)
     if (word === 'SHOW' && this.lessons()) return { send: '(From Claudius, not from the user: do not leave them alone with this. If only they can do the next thing, call lesson now: it opens the place, draws on the exact spot, waits until they have done it, and then you go on with the task by yourself. Never ask them to tell you when they are done. If you could do it yourself after all, do that instead.)' }
