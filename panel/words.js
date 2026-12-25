@@ -84,6 +84,7 @@ const WINDOWS = {
   ways: ['Enter change this · Alt+Enter after this', 'Enter تغيير هذا · Alt+Enter بعد هذا'], openSettings: ['Open Settings', 'افتح الإعدادات'],
   asMac: ['I find out by myself', 'أكتشفها بنفسي'], onMac: ['Heard on this PC', 'يُفهم على هذا الجهاز'], viaApple: ['Heard over the internet', 'يُفهم عبر الإنترنت'], login: ['Open at sign-in', 'افتح عند تسجيل الدخول'],
   macAllows: ['What Windows allows', 'ما يسمح به Windows'], control: ['Click and type', 'النقر والكتابة'], see: ['See the window', 'رؤية النافذة'], macMissing: ['I cannot see or click yet. Close me and start me again.', 'لا أستطيع الرؤية أو النقر بعد. أغلقني ثم شغّلني مجددًا.'],
+  webs: ['Websites open in a separate browser', 'تُفتح المواقع في متصفح منفصل'], websText: ['It starts empty, so sign in there once where you need to. Your own browser stays as it is.', 'يبدأ فارغًا، فسجّل الدخول فيه مرة واحدة حيث تحتاج. ويبقى متصفحك كما هو.'],
   limitsList: ['Password apps, banks, PowerShell and other terminals, Claude and Settings', 'تطبيقات كلمات المرور والبنوك وPowerShell والطرفيات الأخرى وClaude والإعدادات'],
   hello: ['Hello. I use your PC for you.', 'مرحبًا. أستخدم جهازك بدلًا عنك.'], permitText: ['The part that does the clicking does not answer yet.', 'الجزء الذي ينقر لا يستجيب بعد.'],
   tryText: ['Hold Right Ctrl and say “Open Notepad”. Or type it.', 'اضغط Right Ctrl وقل «Open Notepad». أو اكتبها.'], tryPlain: ['Type “Open Notepad” and press Enter.', 'اكتب «Open Notepad» واضغط Enter.'], tryWords: ['Open Notepad', 'Open Notepad'],

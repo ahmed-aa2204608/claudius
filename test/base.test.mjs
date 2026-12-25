@@ -72,6 +72,7 @@ test('settings of earlier versions still hold', () => {
   let s = from({ own: false, model: 'balanced', listen: true, access: 'full', instructions: 'Short answers.' }); assert.equal(s.now.browser, 'theirs'); assert.equal(s.now.fast, false); assert.equal(connects(s.now), false); assert.ok(!('own' in s.now)); assert.deepEqual([s.now.model, s.now.listen, s.now.access, s.now.instructions], ['balanced', true, 'full', 'Short answers.'])
   s = from({ own: true }); assert.equal(s.now.browser, 'theirs'); assert.equal(connects(s.now), true)
   assert.equal(s.change({ own: false }), null); assert.equal(connects(s.now), false); const kept = JSON.parse(readFileSync(file, 'utf8')); assert.deepEqual([kept.browser, kept.fast, kept.own], ['theirs', false, undefined])
+  { writeFileSync(file, '{}'); const w = new Settings({ browser: 'separate' }); assert.equal(w.now.browser, 'separate'); w.change({ browser: 'theirs' }); assert.equal(new Settings({ browser: 'separate' }).now.browser, 'theirs') }        // what they chose counts more than what it starts with
   s.change({ browser: 'separate', fast: true }); assert.equal(connects(s.now), false); assert.equal(new Settings().now.browser, 'separate'); assert.match(s.change({ browser: 'none' }), /browser must be/)
   s = from('{ half'); assert.deepEqual([s.now.browser, s.now.fast, s.now.listen, s.now.model, s.now.access], ['theirs', false, false, 'quick', null])
 })

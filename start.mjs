@@ -84,7 +84,7 @@ const desk = practice ? new PracticeDesk() : null
 const screenDriver = practice ? null : new ScreenDriver()
 if (screenDriver) try { await screenDriver.start() } catch (e) { console.error(e.message); screenDriver.close(); process.exit(1) }
 const sayOf = (...a) => forSystem(whatToSay(...a))
-const settings = new Settings(), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
+const settings = new Settings(isWindows ? { browser: 'separate' } : {}), viewers = new Set(), canDraw = new Set()        // canDraw: the bar app, which can draw on the screen
 const free = () => settings.now.access === 'full', past = new Past({ on: () => settings.now.history }), given = new Files()        // given: the files the person hands over or names
 const log = new Log({ on: () => settings.now.log }), jobFile = path.join(home, 'job.json'), task = new Task({ file: jobFile, on: () => settings.now.history, secret: (t, how) => secret(t, how) || log.knows(t), files: () => given.job }); let left = Task.left(jobFile)        // left: what it was at when it was closed
 const change = new Change({ files: given, windows: async () => { const r = await screenDriver?.call('list_windows', { on_screen_only: true }); if (r && !r.ok) throw new Error(r.text); return r?.data.windows ?? [] } })        // changes Word, Excel and PowerPoint files, and makes new ones
