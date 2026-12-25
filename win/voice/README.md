@@ -33,6 +33,7 @@ ear.Dispose();                                                                  
 - `ear.Do` answers `listen`, `patience`, `speech`, `keepQuiet` and `voice`. On `hello` it sends the languages and returns false, so the shell does its own part too.
 - The callback comes on a thread of its own, never on that of the window. Use `BeginInvoke` or `TryEnqueue`, and do not wait.
 - **Right Ctrl:** down `ear.Press()`; still down after 0.4 s `ear.Hold()`, and show the bar; up `ear.LetGo(true)`. Up before 0.4 s, or another key or a click in between: `ear.LetGo(false)`. After 120 s `ear.Full()`.
+- `ear.Warm()` when the person opens the bar (shortcut, tray, a click into it), not at the start of the program: the model loads then, which takes two to three seconds and 800 MB, and goes again after 10 minutes without use.
 - The Mac adds `at: [x, y]`, the place pointed at while talking, to the `heard` message with `held` and `done`. `args[0]` is a `Dictionary<string, object?>`, so the shell can do the same.
 - `privacy` from the page with `pane: "microphone"`: open `ms-settings:privacy-microphone`.
 - `Claudius.exe eartest ...`: `return EarTest.Run(args[1..]);` before any window is made, and before the check for a second copy.

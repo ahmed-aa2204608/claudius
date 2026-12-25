@@ -7,6 +7,7 @@ import { sentence, unsure } from '../core/closing.mjs'
 import { Goals } from '../core/goals.mjs'
 import { Jobs } from '../core/jobs.mjs'
 import { Judge, Ledger } from '../core/persist.mjs'
+import './system.mjs'        // no real Windows helper
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), job = (text, more) => { const l = new Ledger(more); l.begin(text); return l }
 const lost = (l, name = 'Buy') => l.took('web_act', { steps: [{ do: 'click', name }] }, { status: 'failed', note: `There is no control called “${name}” here.`, now: { page: 'Shop', address: 'http://a.example/', controls: '' } })

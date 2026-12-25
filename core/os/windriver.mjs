@@ -35,6 +35,7 @@ const ids = new Map()
 export const idOf = (pid, exe = '') => ids.get(pid) ?? base(exe)
 
 export class Dialect {
+  #kept = null; #odd = new Set(); #asked = new Set()
   apps = new Map(); #listed = new Map(); #edges = new Map(); #shots = new Map(); #fields = new Set(); #desk = 0
   forget() { this.#shots.clear(); this.#fields.clear(); this.#desk = 0 }        // a new driver knows none of it
 
@@ -95,12 +96,13 @@ export class Dialect {
     }
     if (name === 'get_desktop_state') this.#desk = data.screen_width ? data.screenshot_width / data.screen_width : 0
     if (name === 'get_window_state') this.#window(args, data)
-    if (name === 'list_apps') { const w = await ask('list_windows', {}); data.apps = this.#known(data, w?.windows ?? null) }
+    if (name === 'list_apps') { const w = await ask('list_windows', {}); data.apps = this.#known(data, w?.windows ?? null); if (data.apps.length) this.#kept = new Map(data.apps.map(a => [a.bundle_id, a])) }
     if (name === 'list_windows') {
       const all = data.windows ?? []; if (args.app) {
         const id = String(args.app).toLowerCase(), mine = () => all.filter(w => ids.get(w.pid) === id || base(w.app_name) === id || `${base(w.app_name)}.exe` === id); let list = mine()
         // An app from the Store says only while it runs which program it is.
-        if (!list.length && all.length) { const a = await ask('list_apps', {}); if (a) { this.#known(a, all); list = mine() } } data.windows = list
+        // Asked once for each program that nobody knows yet.
+        const new_ = all.filter(w => !ids.has(w.pid) && !this.#asked.has(w.pid)); if (!list.length && new_.length) { for (const w of new_) this.#asked.add(w.pid); if (this.#asked.size > 2000) this.#asked.clear(); const a = await ask('list_apps', {}); if (a) { this.#known(a, all); list = mine() } } data.windows = list
       }
       if (this.#listed.size > 500) { this.#listed.clear(); this.#edges.clear() }
       for (const w of data.windows ?? []) { w.app_name = bare(w.app_name); if (!w.bounds) continue; this.#listed.set(w.window_id, w.bounds); const e = this.#edges.get(w.window_id); if (e) w.bounds = { x: w.bounds.x - e.x, y: w.bounds.y - e.y, width: w.bounds.width - e.w, height: w.bounds.height - e.h } }
@@ -119,6 +121,17 @@ export class Dialect {
     const small = all.length <= 60 && kinds.has('button') && !kinds.has('menubar')
     if (data.elements) data.elements = all.map(e => ({ ...control(e), ...(/^window$/i.test(e.role) && (small || Number.isInteger(e.parent_index)) && { subrole: 'AXDialog' }) }))
     if (data.observations) data.observations = data.observations.map(control)
+  }
+  // The whole list takes seconds there, because every installed program is looked up anew. What is installed hardly ever changes, so that is
+  // kept, and only what has a window is looked up. Null when the list has to be made anew: at first, and once for a program nobody knows.
+  quick(windows) {
+    if (!this.#kept || !windows?.length) return null; const open = new Map()
+    for (const w of windows) {
+      if (open.has(w.pid)) continue; const exe = `${bare(base(w.app_name))}.exe`, was = this.#kept.get(ids.get(w.pid)), app = was?.exe === exe ? was : this.#kept.get(exe)        // the number can belong to another program by now
+      if (!app && !this.#odd.has(exe)) { this.#odd.add(exe); return null }
+      open.set(w.pid, { ...(app ?? { name: bare(w.app_name), bundle_id: exe, exe }), pid: w.pid, running: true, active: false }); if (app) ids.set(w.pid, app.bundle_id); else ids.delete(w.pid)
+    }
+    const there = new Set([...open.values()].map(a => a.bundle_id)); return [...open.values(), ...[...this.#kept.values()].filter(a => !there.has(a.bundle_id) && a.launch_path).map(a => ({ ...a, pid: undefined, running: false, active: false }))]
   }
   // The list there holds every process. Those with a window are the open apps; the others count as installed only. windows: null when that could not be asked.
   #known(data, windows) {

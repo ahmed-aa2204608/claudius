@@ -8,6 +8,7 @@ import test from 'node:test'
 import { Claudius } from '../core/claudius.mjs'
 import { PIECES, PROMPT, instructionsFor } from '../core/prompt.mjs'
 import { Questions } from '../core/questions.mjs'
+import './system.mjs'        // no real Windows helper
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-base-')); process.env.CLAUDIUS_HOME = path.join(home, 'home'); test.after(() => rmSync(home, { recursive: true, force: true }))
 const { save } = await import('../core/store.mjs'), { Settings, connects } = await import('../core/settings.mjs'), file = path.join(home, 'home', 'settings.json')

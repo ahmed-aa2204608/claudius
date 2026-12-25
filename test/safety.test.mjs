@@ -6,6 +6,7 @@ import { Claudius } from '../core/claudius.mjs'
 import { Attention } from '../core/takeover.mjs'
 import { Screen } from '../core/screen.mjs'
 import { HARMLESS, held } from './harmless.mjs'
+import './system.mjs'        // no real Windows helper
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const APPS = [['Notes', 'com.apple.Notes'], ['Mail', 'com.apple.mail'], ['Terminal', 'com.apple.Terminal'], ['Google Chrome', 'com.google.Chrome'], ['1Password', 'com.1password.1password'], ['System Settings', 'com.apple.systempreferences'], ['Claude', 'com.anthropic.claudefordesktop'], ['Archive Utility', 'com.apple.archiveutility']]
@@ -20,7 +21,7 @@ function setup(replies = 'yes', elements) {
       { element_index: 3, element_token: 's1:3', role: 'AXTextField', subrole: 'AXSecureTextField', label: 'Code', value: 'hunter2' }, { element_index: 4, element_token: 's1:4', role: 'AXTextField', label: 'Title' }] } }
     did.push(args.steps?.[0].tool ?? name); await wait(10); return { ok: true, text: '', data: {} }
   } }
-  const screen = new Screen({ driver, ask: async q => { asked.push(q.title); return typeof replies === 'function' ? replies(q) : replies } })
+  const screen = new Screen({ driver, idle: async () => 1e6, ask: async q => { asked.push(q.title); return typeof replies === 'function' ? replies(q) : replies } })
   const hands = new Hands(screen)
   return { did, asked, hands, screen, act: (app, steps) => screen.call('act', { app, steps }, hands), look: app => screen.call('look', { app }, hands) }
 }
@@ -207,7 +208,7 @@ function browser(page, { windows, extra = [] } = {}) {
     if (name === 'get_desktop_state') { pictures.push('screen'); return { ok: false, data: {}, text: 'no picture in this test' } }
     return { ok: true, data: {}, text: '' }
   } }
-  const screen = new Screen({ driver, ownPort: 4787, ask: async () => 'yes', avoid: () => null }), hands = new Hands(screen); return { pictures, screen, watch: (more = {}) => screen.call('watch_app', { app: 'Google Chrome', seconds: 1, pictures: 2, ...more }, hands), see: () => screen.call('see_screen', {}, hands) }
+  const screen = new Screen({ driver, idle: async () => 1e6, ownPort: 4787, ask: async () => 'yes', avoid: () => null }), hands = new Hands(screen); return { pictures, screen, watch: (more = {}) => screen.call('watch_app', { app: 'Google Chrome', seconds: 1, pictures: 2, ...more }, hands), see: () => screen.call('see_screen', {}, hands) }
 }
 test('a browser window is not watched while a protected page is in it', async () => {
   const good = browser(() => ({ title: 'Work', urls: ['https://github.com/a'] })); assert.equal((await good.watch()).error, undefined); assert.ok(good.pictures.length > 0)

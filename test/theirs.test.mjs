@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Hands } from '../core/hands.mjs'
 import { Reach } from '../core/reach.mjs'
 import { Labels, linesOf, readPage } from '../core/webpage.mjs'
+import './system.mjs'        // no real Windows helper
 
 // A stand-in for the driver and a browser with one window. A page is a list of rows: [role, label, more], where more can hold
 // value, url, in (the row it lies in), hit (what a press does) and so on. As in the real one, a newer look ends the older numbers.

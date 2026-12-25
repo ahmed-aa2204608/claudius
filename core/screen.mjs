@@ -157,7 +157,8 @@ export class Screen extends EventEmitter {
 
   close() { clearTimeout(this.returning); this.waker?.close(); this.viewer.end(); this.driver.close?.() }
 
-  async #apps() { const { ok, text, data } = await this.driver.call('list_apps'); if (ok === false && !data.apps) throw new Error(clip(text, 400)); return data.apps ?? [] }        // no answer is not the same as no apps
+  // fresh: on Windows the list is kept, because it takes seconds there. When something is not in it, it is made anew.
+  async #apps(fresh = false) { const { ok, text, data } = await this.driver.call('list_apps', ...(fresh ? [{ fresh }] : [])); if (ok === false && !data.apps) throw new Error(clip(text, 400)); return data.apps ?? [] }        // no answer is not the same as no apps
 
   // An installed app by exactly this name, for opening it. Null when there is none. A browser may be opened, but not used.
   async known(what) {
@@ -170,8 +171,8 @@ export class Screen extends EventEmitter {
   async #admit(query, watch = false) {
     const q = String(query ?? '').trim().toLowerCase()
     if (!q) return { error: 'Say which app.' }
-    const all = await this.#apps(), named = a => String(a.name ?? '').toLowerCase()
-    const app = all.find(a => a.bundle_id?.toLowerCase() === q) ?? all.find(a => named(a) === q) ?? all.find(a => named(a).startsWith(q))
+    let all = await this.#apps(); const named = a => String(a.name ?? '').toLowerCase(), pick = () => all.find(a => a.bundle_id?.toLowerCase() === q) ?? all.find(a => named(a) === q) ?? all.find(a => named(a).startsWith(q))
+    let app = pick(); if (!app && this.win) { all = await this.#apps(true); app = pick() }
     if (!app?.bundle_id) { const off = blockedReason({ name: String(query) }); return { error: off && !watchOnly({ name: String(query) }) ? `${query} is off limits because ${off}. Tell the user.` : `No app called ${query} was found.` } }
     const twins = all.filter(a => a.bundle_id === app.bundle_id && a.pid).length > 1       // the same program open twice, such as a second browser
     const why = blockedReason(app), only = watch && watchOnly(app), key = only ? `watch ${app.bundle_id}` : app.bundle_id
@@ -220,7 +221,7 @@ export class Screen extends EventEmitter {
     if (!app.pid) { const more = (await this.driver.call('list_windows', { pid: base.pid })).data.windows; if (more?.length) all = more }
     const loose = w => { const l = w.layer ?? 0; return (l === 0 && !w.title) || l === 3 || l === 8 || l === 101 || (l > 19 && l < 27 && w.bounds?.height > 60) }
     const pops = all.filter(w => w.window_id !== base.window_id && on(w) && !w.kind && high(w) > high(base) && w.bounds?.width >= 40 && w.bounds?.height >= 24 && loose(w)).sort((a, b) => high(b) - high(a)).slice(0, 4)
-    return { there: base.is_on_screen === true && !!base.title, pid: base.pid, window_id: base.window_id, title: base.title, bounds: base.bounds, pops, ids: new Set(all.map(w => w.window_id)), z: high(base), others: real.filter(w => w !== base && w.title && !pops.some(p => p.window_id === w.window_id)).map(w => w.title + (on(w) && high(w) > high(base) ? ' (in front)' : '')) }
+    return { there: base.is_on_screen === true && !!base.title, pid: base.pid, window_id: base.window_id, title: base.title, bounds: base.bounds, pops, ids: new Set([...named, ...all].map(w => w.window_id)), z: high(base), others: real.filter(w => w !== base && w.title && !pops.some(p => p.window_id === w.window_id)).map(w => w.title + (on(w) && high(w) > high(base) ? ' (in front)' : '')) }
   }
 
   // Waits until the window stands still after a step, but not for long. A new window that came up is the one to go on in.
@@ -843,7 +844,7 @@ export class Screen extends EventEmitter {
     // The window is gone and the program with it. It may have crashed, and some start again by themselves with everything unsaved lost.
     if (/window \d+ closed|no live frame|snapshot.*(gone|exited)|process.*(exited|not running)/i.test(r.text) && !(await this.driver.call('list_windows', { pid: win.pid })).data.windows?.length) return { ok: false, message: `${app.name} has closed since this step. If that was not the purpose, it may have crashed and what was not saved may be lost. Look at it again, or open it, before going on.` }
     // Right after a press at a point this is mostly meant for the text of a field there. Not every program takes it so.
-    if (r.ok && step.do === 'key' && step.keys?.length === 2 && /^(cmd|command|meta)$/i.test(step.keys[0]) && /^a$/i.test(step.keys[1]) && this.spotted?.id === win.window_id && v && this.#bare(win, v.items)) batch.hints.add('⌘A may have chosen everything in this window and not the text of a field. To replace what is in a field, use set with its x and y.')
+    if (r.ok && step.do === 'key' && step.keys?.length === 2 && (this.win ? /^ctrl$/i : /^(cmd|command|meta)$/i).test(step.keys[0]) && /^a$/i.test(step.keys[1]) && this.spotted?.id === win.window_id && v && this.#bare(win, v.items)) batch.hints.add(`${this.win ? 'Ctrl+A' : '⌘A'} may have chosen everything in this window and not the text of a field. To replace what is in a field, use set with its x and y.`)
     if (r.ok && step.do === 'set' && /\bWent to \S+ through\b/i.test(r.text)) { this.taken = batch; batch.hints.add('That field took its text at once and went there. It needs no Return after it.') }
     // Where the last press set the cursor, as far as it was no button.
     if (CLICKS.has(step.do)) this.lately = Date.now()

@@ -1,9 +1,10 @@
 // Earlier talk: what is kept and what never is, finding it again, deleting it, and that old words are not orders.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { onlyMine } from './system.mjs'
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-past-')); process.env.CLAUDIUS_HOME = home; test.after(() => rmSync(home, { recursive: true, force: true }))
 const { LEFT, Past, secret } = await import('../core/past.mjs'), { Diary } = await import('../core/diary.mjs'), { fits, places, words } = await import('../core/find.mjs')
@@ -15,7 +16,7 @@ const everything = folder => readdirSync(folder).map(f => readFileSync(path.join
 test('what is kept is still there after a restart, for this user only', () => {
   const p = fresh(); p.add('you', 'Find an article about solar roofs'); p.add('claudius', 'I found “Roofs that pay”, on example.org.'); const again = new Past({ folder: p.folder }), { list, more } = again.page()
   assert.deepEqual(list.map(l => [l.who, l.text.slice(0, 7)]), [['claudius', 'I found'], ['you', 'Find an']]); assert.equal(more, false); assert.ok(list[0].at > list[1].at)
-  assert.equal(statSync(p.folder).mode & 0o777, 0o700); for (const f of readdirSync(p.folder)) assert.equal(statSync(path.join(p.folder, f)).mode & 0o777, 0o600)
+  onlyMine(p.folder); for (const f of readdirSync(p.folder)) onlyMine(path.join(p.folder, f))
 })
 test('passwords, codes and card numbers never reach the disk, nor do the answers to them', () => {
   const told = ['My password is hunter2', 'log in with anna and the password sunshine', 'password: Blue-Horse', 'use Sommer2024 as the password', 'The PIN is 4821', 'the code is 482913', 'type the verification code 482 913', '482913', 'G-482913', 'my card number is 4111 1111 1111 1111', '4111111111111111', '4111-1111-1111-1111 and 12/28', 'the cvv is 123', 'IBAN DE89 3704 0044 0532 0130 00', 'the api key is abc', `use sk-ant-${'a1B2'.repeat(6)}`, `ghp_${'a1B2'.repeat(9)}`, 'open https://x.org/reset?token=abcd1234efgh', 'https://ann:geheim@x.org/', 'das Passwort ist Sonnenblume', 'mon mot de passe est soleil', 'mi contraseña es girasol', 'كلمة السر هي قمر', 'رمز التحقق ٤٨٢٩١٣', 'пароль: солнце', '密码是abc', 'the code is four eight two nine one three', 'four one one one one one one one one one one one one one one one', 'my social security number is 123-45-6789', '-----BEGIN RSA PRIVATE KEY-----']
@@ -48,7 +49,7 @@ test('pages go back in time without a gap or a repeat', () => {
 })
 test('one request goes with its answers, all of them leave an empty folder', () => {
   const p = fresh(); p.add('you', 'First'); p.add('claudius', 'One'); const at = p.add('you', 'Second'); p.add('claudius', 'Two'); p.add('claudius', 'Two and a half'); p.add('you', 'Third')
-  assert.equal(p.remove(at).length, 3); assert.deepEqual(p.page().list.map(l => l.text), ['Third', 'One', 'First']); assert.ok(!everything(p.folder).includes('Two')); assert.deepEqual(p.remove(at), []); assert.deepEqual(p.remove('../x'), []); assert.equal(statSync(path.join(p.folder, readdirSync(p.folder)[0])).mode & 0o777, 0o600)
+  assert.equal(p.remove(at).length, 3); assert.deepEqual(p.page().list.map(l => l.text), ['Third', 'One', 'First']); assert.ok(!everything(p.folder).includes('Two')); assert.deepEqual(p.remove(at), []); assert.deepEqual(p.remove('../x'), []); onlyMine(path.join(p.folder, readdirSync(p.folder)[0]))
   old(p.folder, 2, ['you', 'Older']); p.clear(); assert.deepEqual(readdirSync(p.folder), []); assert.equal(p.page().list.length, 0); assert.ok(p.add('you', 'New')); assert.equal(p.page().list.length, 1)
 })
 test('what is deleted while it is being worked on does not come back with its answer', () => {

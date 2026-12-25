@@ -26,7 +26,7 @@ window.stepClock=(ms=16)=>{hold();at+=ms;for(const[i,t]of[...timers].sort((a,b)=
 
 // A stand-in for the service: hands out the page, and says what it is told to say. `start` is what a new viewer hears first.
 export async function service(panel = PANEL, start = () => ({})) {
-  let viewer = null; const it = {}, posts = [], refuse = new Set(), slow = new Set(),        // refuse: says no to these. slow: never answers these. gives: what is answered in words, if anything. hears: somebody who gets every message too
+  let viewer = null; const it = { system: process.env.STAGE_SYSTEM }, posts = [], refuse = new Set(), slow = new Set(),        // refuse: says no to these. slow: never answers these. gives: what is answered in words, if anything. system: win32 for the page as it is on Windows. hears: somebody who gets every message too
      types = { css: 'text/css', js: 'text/javascript', html: 'text/html' }
   const srv = http.createServer((q, r) => {
     const at = new URL(q.url, 'http://x').pathname
@@ -34,7 +34,8 @@ export async function service(panel = PANEL, start = () => ({})) {
     if (at === '/events') { r.writeHead(200, { 'content-type': 'application/x-ndjson' }); viewer = r; const { before = [], settings = {}, state = 'ready', practice = false, allowed = { control: true, see: true }, also = [] } = start()
       return r.write([...before, { type: 'mode', practice, version: '0.0.0' }, { type: 'state', state }, { type: 'permissions', ...allowed }, { type: 'using', name: null }, { type: 'parts', done: 0, all: 0, list: [] }, { ...SETTINGS, ...settings }, { type: 'chrome', state: 'off' }, { type: 'marks', marks: [] }, ...also, { type: 'live' }].map(m => JSON.stringify(m) + '\n').join('')) }
     if (q.method === 'POST') { let b = ''; q.on('data', d => { b += d }).on('end', () => { const p = { path: at, ...(b && { body: JSON.parse(b) }) }; posts.push(p); if (slow.has(at)) return; it.hears?.(p); const back = !refuse.has(at) && it.gives?.(p); if (back) return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(back)); r.writeHead(refuse.has(at) ? 500 : 204).end() }); return }
-    const name = at === '/bar' ? 'bar.html' : at === '/' ? 'index.html' : path.basename(at); try { const d = readFileSync(path.join(panel, name)); r.writeHead(200, { 'content-type': `${types[name.split('.').pop()]}; charset=utf-8`, 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" }).end(d) } catch { r.writeHead(404).end() }
+    const name = at === '/bar' ? 'bar.html' : at === '/' ? 'index.html' : path.basename(at); try { let d = readFileSync(path.join(panel, name)); if (name.endsWith('.html') && it.system === 'win32') d = String(d).replace('<html ', '<html data-system="win32" ')        // as start.mjs does it there
+      r.writeHead(200, { 'content-type': `${types[name.split('.').pop()]}; charset=utf-8`, 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" }).end(d) } catch { r.writeHead(404).end() }
   }); await new Promise(r => srv.listen(0, '127.0.0.1', r))
   return Object.assign(it, { port: srv.address().port, posts, refuse, slow, here: () => !!viewer, say: (...m) => { viewer.write(m.map(x => JSON.stringify(x) + '\n').join('') + '\n') }, hangUp: () => { viewer?.end(); viewer = null }, close: () => { srv.closeAllConnections(); srv.close() } })
 }

@@ -95,6 +95,8 @@ public sealed class Ear : IDisposable
     // Another language was chosen: open listening goes on with it. Empty: it finds the language by itself.
     public void Speech(string id) => loop.Do(() => { language = id; if (!test) try { Directory.CreateDirectory(home); File.WriteAllText(Chosen, id); } catch { } Renew(); });
     public void TellLanguages() => loop.Do(() => { js("languages", new object?[] { Languages(), language }); if (getting != null) Voice("getting", true); });
+    // The bar has been opened by the person: they may be about to talk.
+    public void Warm() => model.Warm();
     // The key to talk goes down. It may be only a tap, so nothing is recognised or shown yet.
     public void Press() => loop.Do(PressNow);
     // It is held (after 0.4 seconds): now it counts.
@@ -242,7 +244,7 @@ public sealed class Ear : IDisposable
     {
         if (key != null) return; var k = key = new Held(); refusal = null; lock (door) holds.Add(k);
         if (mic == null) await Task.Delay(120);        // a tap does not switch the microphone on
-        if (key == k) { lock (door) k.Runs = true; Tune(); }
+        if (key == k) { lock (door) k.Runs = true; Tune(); model.Warm(); }
     }
     private void HoldNow()
     {

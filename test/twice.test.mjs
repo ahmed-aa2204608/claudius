@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { program } from './system.mjs'
 const home = mkdtempSync(path.join(os.tmpdir(), 'qh-twice-')); process.env.CLAUDIUS_HOME = home; test.after(() => rmSync(home, { recursive: true, force: true }))
 const { Ledger } = await import('../core/persist.mjs'), { robotFrame, robotIn, robotName } = await import('../core/robot.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Task } = await import('../core/task.mjs'), { Lesson } = await import('../core/lesson.mjs'), { Log } = await import('../core/log.mjs')
 const wait = ms => new Promise(r => setTimeout(r, ms)), job = (text, more) => { const l = new Ledger(more); l.begin(text); return l }, page = (title, controls = '', address = 'http://a.example/') => ({ status: 'done', now: { page: title, address, controls } }), act = (l, steps, r) => { l.took('web_act', { steps }, r); return r }
@@ -81,17 +82,17 @@ test('a job is not begun again without end, however slowly Claude falls', () => 
   const real = Date.now; let now = real(), n = 0; Date.now = () => now; try { const t = new Task(); t.begin('Sort them'); for (; n < 60 && t.fall(); n++) { now += 130000; t.went({ ledger: { did: ['x'], deeds: [], acts: [] } }) } assert.equal(n, 5); t.take(t.now); assert.ok(t.fall(), 'when they ask for it, it counts anew') } finally { Date.now = real }
 })
 test('a pause in the middle of the last look does not lose what comes of it', async () => {
-  const nop = path.join(home, 'nop.sh'), { writeFileSync } = await import('node:fs'); writeFileSync(nop, '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 })
+  const nop = program(path.join(home, 'nop'), "process.stdin.resume().on('end', () => process.exit(0))\n")
   for (const at of ['during', 'before']) {
-    const d = Object.assign(new EventEmitter(), { tools: [], call: async () => ({}), perform: async () => ({ ok: true }) }), c = new Claudius({ driver: d, command: nop }), said = []; await c.start(); try {
+    const d = Object.assign(new EventEmitter(), { tools: [], call: async () => ({}), perform: async () => ({ ok: true }) }), c = new Claudius({ driver: d, command: nop }), said = []; try { await c.start()
       const say = c.session.say.bind(c.session); c.session.say = (t, p) => { said.push(t); return say(t, p) }; c.judge.ask = async () => { await wait(60); return 'GO' }; c.tell('Find the opening hours of the pool'); act(c.ledger, [{ do: 'click', name: 'x' }], page('P', '1 link "x"')); c.words = 'I could not find the hours. Shall I look elsewhere?'; c.session.busy = false
       if (at === 'before') c.pause(); c.session.emit('turnEnd', {}); if (at === 'during') c.pause(); await wait(150); assert.equal(said.length, 1); c.resume(); await wait(200); assert.equal(said.length, 2, at); assert.match(said[1], /does not look finished/)
     } finally { await c.close() }
   }
 })
 
-function room(first, patience = 700) {
-  const S = { now: first }, web = { tab: null, call: async () => structuredClone(S.now) }, marks = { call: async () => ({ drawn: 1 }), clear() {}, put(l) { S.put = l } }, l = new Lesson({ reach: { web, marks, screen: {}, driver: {} }, pace: 20, patience, open: async a => { S.opened = a } }); return { S, l, hands: { epoch: 1, pendingSteers: new Set() } }
+function room(first, patience = 700, system = process.platform) {
+  const S = { now: first }, web = { tab: null, call: async () => structuredClone(S.now) }, marks = { call: async () => ({ drawn: 1 }), clear() {}, put(l) { S.put = l } }, l = new Lesson({ system, reach: { web, marks, screen: {}, driver: {} }, pace: 20, patience, open: async a => { S.opened = a } }); return { S, l, hands: { epoch: 1, pendingSteers: new Set() } }
 }
 const LOGIN = n => ({ page: 'Harbour Club', address: 'http://a.example/', controls: `· heading "Harbour Club"\n· Welcome to the club.\n1 link "Offer ${n}"\n2 textbox "Password"\n3 button "Sign in"` }), step = { say: 'Sign in here.', name: 'Sign in' }
 test('a lesson does not end because something on the page changes by itself', async () => {
@@ -102,10 +103,12 @@ test('a lesson does not end because something on the page changes by itself', as
 })
 test('on the pages that give control of the Mac only the part of Claudius is shown', async () => {
   for (const [settings, ours] of [['accessibility', 'Cua Driver'], ['screen recording', 'Cua Driver'], ['input monitoring', 'Claudius']]) {
-    const { S, l, hands } = room(LOGIN(1), 900), said = [], rows = ['Remote Helper', ours]; l.on('lesson', m => m.say && said.push(m.say)); let on = false
+    const { S, l, hands } = room(LOGIN(1), 900, 'darwin'), said = [], rows = ['Remote Helper', ours]; l.on('lesson', m => m.say && said.push(m.say)); let on = false
     l.reach.driver.call = async n => ({ data: n === 'list_windows' ? { windows: [{ pid: 1, window_id: 1, is_on_screen: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }] } : { elements: rows.flatMap((t, i) => [{ role: 'AXStaticText', label: t, frame: { x: 100, y: 200 + i * 60, w: 90, h: 20 } }, { role: 'AXSwitch', label: '', value: i && on ? '1' : '0', frame: { x: 500, y: 200 + i * 60, w: 40, h: 20 } }]) } })
     const done = l.call('lesson', { title: 't', steps: [{ say: 'Switch on Remote Helper.', settings, name: 'Remote Helper' }] }, hands); await wait(90); assert.equal(S.put[0].y, 260, settings); assert.doesNotMatch(said.join() + S.put[0].text, /Remote/); assert.match(said[0], new RegExp(ours)); on = true; assert.equal((await done).status, 'done')
   }
+  // Windows has no such pages, and none of them can be opened there.
+  for (const settings of ['accessibility', 'screen recording', 'input monitoring']) { const { S, l, hands } = room(LOGIN(1), 900, 'win32'); assert.match((await l.call('lesson', { title: 't', steps: [{ say: 'Switch on Remote Helper.', settings, name: 'Remote Helper' }] }, hands)).error, /no settings page/); assert.equal(S.opened, undefined); assert.equal(S.put, undefined) }
 })
 
 test('nothing that is typed gets into the log, and no secret that was named before', () => {

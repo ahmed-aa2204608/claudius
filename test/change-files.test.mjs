@@ -1,11 +1,12 @@
 // The three tools for files, from end to end on small files, with a stand-in for Claude and for the programs of the Mac.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { story, wordFile } from './change-text.mjs'
 import { png } from './papers.mjs'
+import { onlyMine } from './system.mjs'
 
 const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-change-'))), user = path.join(dir, 'user'), docs = path.join(user, 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none'); after(() => rmSync(dir, { recursive: true, force: true })); for (const d of ['Documents', 'Desktop', 'Downloads']) mkdirSync(path.join(user, d), { recursive: true })
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Live } = await import('../core/live.mjs'), { Paper } = await import('../core/paper.mjs'), { Book } = await import('../core/cells.mjs'), { Zip } = await import('../core/zip.mjs'), { Keep } = await import('../core/keep.mjs'), { inFront, opened } = await import('../core/opened.mjs'), fresh = await import('../core/fresh.mjs')
@@ -53,11 +54,13 @@ test('slides: new, copied, moved, with notes and a picture', async () => {
 test('a file that is open is not written, a copy is; the program saves it itself only when that is allowed', async () => {
   const at = path.join(docs, 'g.docx'), look = async (cmd, args) => /lsof/.test(cmd) && args.includes(at) ? 'p1\ncMicrosoft\\x20Word\n' : '', { put, go } = make({ look }); put('g.docx', fresh.word({ text: 'One.' })); const old = readFileSync(at), step = [{ do: 'set', at: 1, text: 'Two.' }]
   assert.match((await go('g.docx', step)).error, /open in Microsoft Word.*Cmd\+S/s); assert.ok(readFileSync(at).equals(old)); assert.match((await go('g.docx', step, { copy: true })).outcome, /g \(changed\)\.docx/); assert.ok(readFileSync(at).equals(old)); assert.deepEqual(words(path.join(docs, 'g (changed).docx')), ['Two.'])
-  const did = []; let open = true; const live = on => new Live({ on: () => on, run: async (s, a) => { did.push(a.at(-1)); if (a.length === 1) return '0'; open = false; return '{"found":1,"saved":true}' }, open: async (id, f) => did.push(`open ${path.basename(f)}`) }), seen = async (c, a) => open ? look(c, a) : ''
+  const did = []; let open = true; const live = (on, system = 'darwin') => new Live({ system, on: () => on, run: async (s, a) => { did.push(a.at(-1)); if (a.length === 1) return '0'; open = false; return '{"found":1,"saved":true}' }, open: async (id, f) => did.push(`open ${path.basename(f)}`) }), seen = async (c, a) => open ? look(c, a) : ''
   const off = make({ look: seen, live: live(false) }); off.files.give([at]); assert.match((await off.go('g.docx', step)).error, /open in/); assert.deepEqual(did, []); const on = make({ look: seen, live: live(true) }); on.files.give([at]); assert.match((await on.go('g.docx', step)).outcome, /Saved/); assert.deepEqual(did, ['com.microsoft.Word', 'close', 'open g.docx'])
+  // On Windows no program is told to save and close, also when the setting is on.
+  open = true; did.length = 0; const win = make({ look: seen, live: live(true, 'win32') }); win.files.give([at]); assert.match((await win.go('g.docx', step)).error, /open in/); assert.deepEqual(did, [])
 })
 test('the way back: kept only for this user, beside it when somebody else changed the file, and nothing is lost when it was changed meanwhile', async () => {
-  const { put, go } = make(), at = put('h.txt', 'one\r\ntwo\r\n'); assert.match((await go('h.txt', [{ do: 'set', at: 2, text: 'drei' }])).outcome, /Saved/); assert.equal(readFileSync(at, 'utf8'), 'one\r\ndrei\r\n'); const box = path.join(process.env.CLAUDIUS_HOME, 'before'); assert.equal(statSync(path.join(box, readdirSync(box)[0])).mode & 0o77, 0)
+  const { put, go } = make(), at = put('h.txt', 'one\r\ntwo\r\n'); assert.match((await go('h.txt', [{ do: 'set', at: 2, text: 'drei' }])).outcome, /Saved/); assert.equal(readFileSync(at, 'utf8'), 'one\r\ndrei\r\n'); const box = path.join(process.env.CLAUDIUS_HOME, 'before'); onlyMine(path.join(box, readdirSync(box)[0]))
   writeFileSync(at, 'by hand'); const u = await go('h.txt', undefined, { undo: true }); assert.match(u.outcome, /h \(before\)\.txt/); assert.equal(readFileSync(at, 'utf8'), 'by hand'); assert.equal(readFileSync(path.join(docs, 'h (before).txt'), 'utf8'), 'one\r\ntwo\r\n'); assert.match((await go('h.txt', undefined, { undo: true })).error, /no earlier/)
   await assert.rejects(new Keep().put(at, Buffer.from('x'), { mark: '1/2/3' }), /in the meantime/); assert.equal(readFileSync(at, 'utf8'), 'by hand'); chmodSync(at, 0o444); await assert.rejects(new Keep().put(at, Buffer.from('x')), /locked/); chmodSync(at, 0o644)
 })

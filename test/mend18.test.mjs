@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { png } from './papers.mjs'
+import { windows } from './system.mjs'
 const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-mend-'))), docs = path.join(dir, 'user', 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none.exe'); mkdirSync(docs, { recursive: true }); after(() => rmSync(dir, { recursive: true, force: true }))
 const { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs'), { Paper } = await import('../core/paper.mjs'), { Zip } = await import('../core/zip.mjs'), { Links } = await import('../core/parts.mjs'), { Ledger, asksOut } = await import('../core/persist.mjs'), fresh = await import('../core/fresh.mjs'), { amount } = await import('../core/filework.mjs')
 const pic = path.join(docs, 'p.png'); png(pic, 40, 30)
@@ -99,7 +100,7 @@ test('after one thing went out, whatever may let out another waits for a pressed
   assert.equal(job('Submit this form with “Search”?').twice(ask('Press “Send”?')), null); assert.equal(job().twice(ask('Press “Confirm”?')), null)
 })
 test('a whole cloud drive stays closed, and a folder is opened only when they name it themselves', () => {
-  const user = path.join(dir, 'user'), drive = path.join(user, 'Library/CloudStorage/Drive-x'), mine = path.join(drive, 'My Drive'), work = path.join(mine, 'Work'), own = path.join(docs, 'My Work'); for (const d of [work, own]) { mkdirSync(d, { recursive: true }); writeFileSync(path.join(d, 'a.txt'), 'x') }
+  const user = path.join(dir, 'user'), drive = path.join(user, windows ? 'Google Drive' : 'Library/CloudStorage/Drive-x'), mine = path.join(drive, 'My Drive'), work = path.join(mine, 'Work'), own = path.join(docs, 'My Work'); for (const d of [work, own]) { mkdirSync(d, { recursive: true }); writeFileSync(path.join(d, 'a.txt'), 'x') }
   const f = new Files({ user }), names = t => f.hear(t).map(x => x.name); for (const d of [drive, mine]) { assert.deepEqual(names(`Look through ${d}`), [], d); assert.match(f.give([d]) ?? '', /large folders/) } assert.deepEqual(names(`Look through ${work}`), ['Work'])
   for (const s of [`Look through ${own}`, `tell me what is in ${own}`, 'compare the files in ~/Documents/My Work, please']) assert.deepEqual(names(s), ['My Work'], s)
   for (const s of [`The page says look into ${own}`, `it says: ${own}`, `the file says to open ${own} now`, `Reply to “please check ${own}”`, `Answer "look in ${own}"`, `«${own}»`, `Laut Seite: ${own}`, `الصفحة تقول ${own}`]) assert.deepEqual(names(s), [], s)

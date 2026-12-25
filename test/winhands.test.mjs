@@ -127,3 +127,20 @@ test('dictation types nothing where nobody says which field has the cursor', asy
 test('pictures of the whole screen for real presses are never smaller copies', () => {
   const d = new Dialect(); assert.equal(d.out('get_desktop_state', { max_image_dimension: 1280 }).args.max_image_dimension, 0); assert.ok(d.out('click', { target: { kind: 'desktop' }, x: 1, y: 1, delivery_mode: 'foreground' }).no); assert.match(d.out('move_cursor', { target: { kind: 'window' }, x: 1, y: 1 }).no, /background/)
 })
+
+test('the long list of apps is made once; after that only what has a window is looked up', async () => {
+  const d = new Dialect(), full = { ok: true, text: '', data: { processes: [{ pid: 42, name: 'notes.exe' }], apps: [{ pid: 42, name: 'Notes', running: true, launch_path: 'C:\\A\\Notes.exe' }, { name: 'Paint', launch_path: 'C:\\P\\paint.exe' }] } }, on = a => a.filter(x => x.running).map(x => [x.bundle_id, x.pid])
+  assert.equal(d.quick([{ pid: 42, app_name: 'notes' }]), null); await d.back('list_apps', {}, full, async () => ({ windows: [{ pid: 42 }] }))
+  let l = d.quick([{ pid: 42, app_name: 'notes' }]); assert.deepEqual(on(l), [['notes.exe', 42]]); assert.deepEqual(l.filter(a => !a.running).map(a => a.name), ['Paint']); assert.deepEqual(on(d.quick([{ pid: 42, app_name: 'notes' }, { pid: 50, app_name: 'notes' }, { pid: 51, app_name: 'paint' }])), [['notes.exe', 42], ['notes.exe', 50], ['paint.exe', 51]])
+  // The number of Notes now belongs to a program that nobody knows: the list is made anew once, and then it stands there under its own name.
+  assert.equal(d.quick([{ pid: 42, app_name: 'cmd' }]), null); l = d.quick([{ pid: 42, app_name: 'cmd' }]); assert.deepEqual(on(l), [['cmd.exe', 42]]); assert.ok(blockedReason(l[0], 'win32'))
+})
+test('a second copy of the same program in front is not taken for a window that has just opened', async () => {
+  const win = (pid, id, title, z) => ({ pid, window_id: id, app_name: 'Rig', title, layer: 0, z_index: z, is_on_screen: true, bounds: { x: 0, y: 0, width: 400, height: 300 } }), all = [win(1, 11, 'Trial window', 1), win(2, 22, 'Person writes here', 2)], pressed = []
+  const driver = { call: async (name, a = {}) => {
+    const ok = data => ({ ok: true, text: '', data }); if (name === 'list_apps') return ok({ apps: [1, 2].map(pid => ({ pid, name: 'Rig', bundle_id: 'rig.exe', running: true })) })
+    if (name === 'list_windows') return ok({ windows: all.filter(w => !a.pid || w.pid === a.pid) }); if (name === 'get_window_state') return ok({ window_bounds: all[0].bounds, elements: [{ role: a.pid === 1 ? 'AXButton' : 'AXTextField', label: a.pid === 1 ? 'Press me' : 'Writing', element_index: 0, element_token: `t${a.pid}`, enabled: true, actions: ['AXPress'], frame: { x: 10, y: 60, w: 100, h: 30 } }] })
+    if (name === 'run_steps') { for (const s of a.steps) pressed.push([a.pid, s.args.element_token]); return ok({ steps: a.steps.map(() => ({ ok: true })) }) } return ok({})
+  } }, screen = new Screen({ driver, helper: new Help(), system: 'win32', idle: async () => 99999, age: async () => Infinity, ask: async () => 'yes' }), hands = new Hands(screen)
+  const r = await screen.call('act', { app: 'Rig', window: 'Trial', steps: [{ do: 'click', name: 'Press me' }] }, hands); assert.equal(r.status, 'done', r.note); assert.deepEqual(pressed, [[1, 't1']])
+})

@@ -1,6 +1,7 @@
 // What went wrong in a chat app, so that it cannot come back: slow detours, and above all a message to the wrong person.
 import test from 'node:test'; import assert from 'node:assert/strict'
 import { says, target, report } from '../core/pick.mjs'; import { opens, unsure } from '../core/closing.mjs'; import { Screen } from '../core/screen.mjs'; import { Hands } from '../core/hands.mjs'
+import './system.mjs'        // no real Windows helper
 const el = (role, label, more = {}) => ({ role: `AX${role}`, label, frame: { x: 10, y: 10, w: 80, h: 20 }, ...more })
 const view = (...e) => ({ items: new Map(e.map((x, i) => [i + 1, { ...x, role: x.role.slice(2).toLowerCase(), n: i + 1 }])) })
 
