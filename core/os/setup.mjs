@@ -2,7 +2,7 @@
 // The new version is made ready beside the old one. Only when it is complete the running one is closed and the two change places,
 // and the old one comes back if anything goes wrong after that. Settings are in another folder and always stay.
 // Everything it does to Windows goes through run and get, so that tests can put a stand-in there.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -23,8 +23,9 @@ export class Setup {
   constructor({ from, env = process.env, node = process.execPath, home = ourHome, user = os.homedir(), local = env.LOCALAPPDATA ?? path.join(user, 'AppData', 'Local'),
     to = path.join(local, 'Programs', 'Claudius'), menu = path.join(env.APPDATA ?? path.join(user, 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
     skill = path.join(env.CLAUDE_CONFIG_DIR ?? path.join(user, '.claude'), 'skills', 'claudius'), claude = () => claudeCode({ system: 'win32', env, home: user }), patience = 8000,
-    run = (file, args, o = {}) => spawnSync(file, args, { encoding: 'utf8', windowsHide: true, ...o, env: { ...env, ...o.env } }), get = u => fetch(u), log = console.log }) {
-    Object.assign(this, { from, env, node, home, to, claude, patience, run, get, log, skill }); this.link = path.join(menu, 'Claudius.lnk'); this.setup = path.join(home, 'setup.json')
+    run = (file, args, o = {}) => spawnSync(file, args, { encoding: 'utf8', windowsHide: true, ...o, env: { ...env, ...o.env } }), get = u => fetch(u), log = console.log,
+    open = exe => { const c = spawn(exe, [], { cwd: path.dirname(exe), env, detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref() } }) {
+    Object.assign(this, { from, env, node, home, to, claude, patience, run, get, log, skill, open }); this.link = path.join(menu, 'Claudius.lnk'); this.setup = path.join(home, 'setup.json')
     this.fresh = `${to}.new`; this.old = `${to}.old`; this.system = env.SystemRoot ?? 'C:\\Windows'
   }
   get #ours() { return existsSync(path.join(this.to, MARK)) }
@@ -42,16 +43,17 @@ export class Setup {
     if (existsSync(this.to) && !this.#ours) stop(`There is already something else at ${this.to}. Nothing was changed.`)
     const code = this.claude(); if (!code) stop(`${MISSING} Then run this again. Nothing was changed.`)
     const help = this.run(code.file, [...code.first, '--help']); if (!help.error && !help.status && !knowsUs(String(help.stdout ?? ''))) stop(`${old('win32')} Then run this again. Nothing was changed.`)
+    let was = false        // was it open? Then the new one is opened again
     try {
       this.#clear(this.fresh); mkdirSync(this.fresh, { recursive: true }); writeFileSync(path.join(this.fresh, MARK), '{}')
       for (const p of PARTS) if (existsSync(path.join(this.from, p))) cpSync(path.join(this.from, p), path.join(this.fresh, p), { recursive: true, preserveTimestamps: true })
       this.#shell(); await this.#driver()
       writeFileSync(path.join(this.fresh, MARK), JSON.stringify({ installed: new Date().toISOString(), version: JSON.parse(readFileSync(path.join(this.from, 'package.json'), 'utf8')).version, driver: DRIVER.version }))
-      if (existsSync(this.to)) await this.#close()
+      const run = load(path.join(this.home, 'running.json')); if (existsSync(this.to)) { was = !!run?.pid && alive(run.pid); await this.#close() }
     } catch (e) { rmSync(this.fresh, { recursive: true, force: true }); throw new Error(`${e.message} ${this.#ours ? 'The version you have was not changed.' : 'Nothing was installed.'}`) }
     await this.#swap(code)
-    this.#command(); const linked = this.#shortcut()
-    this.log(linked ? 'Installed. Open Claudius from the Start menu, or type /claudius in Claude Code.' : `Installed, but the entry in the Start menu could not be made. Open ${path.join(this.to, 'win', 'app', 'Claudius.exe')}, or type /claudius in Claude Code.`)
+    this.#command(); const linked = this.#shortcut(); if (was) this.open(path.join(this.to, 'win', 'app', 'Claudius.exe'))
+    this.log(was ? 'Installed, and Claudius is open again.' : linked ? 'Installed. Open Claudius from the Start menu, or type /claudius in Claude Code.' : `Installed, but the entry in the Start menu could not be made. Open ${path.join(this.to, 'win', 'app', 'Claudius.exe')}, or type /claudius in Claude Code.`)
   }
 
   // The bar: a finished one is taken, otherwise it is built here.

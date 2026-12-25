@@ -11,7 +11,7 @@ after(() => { systemIs(process.platform); speak('en') })
 test('the bar speaks of Windows in both languages', () => {
   systemIs('darwin'); assert.equal(t('hello'), 'Hello. I use your Mac for you.'); assert.equal(t('ask'), 'Ask, or hold ⌃⌘ and talk')
   systemIs('win32'); for (const k of KEYS) for (const s of both(k)) assert.ok(!MAC.test(s) || k === 'hint4', `${k}: ${s}`)
-  assert.equal(t('hello'), 'Hello. I use your PC for you.'); assert.equal(plain('Use Ctrl, Alt or Shift together with another key.').key, 'keyNeeds')
+  assert.equal(t('hello'), 'Hello. I use your PC for you.'); assert.match(t('webs'), /separate browser/); assert.equal(plain('Use Ctrl, Alt or Shift together with another key.').key, 'keyNeeds')
   speak('ar'); assert.ok(t('ask').includes('\u2066Right Ctrl\u2069')); speak('en')
 })
 test('its keys are drawn as caps', () => {

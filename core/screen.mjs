@@ -821,6 +821,9 @@ export class Screen extends EventEmitter {
     else if (step.do === 'menu') { const no = this.win && await this.#ahead(win, ctx); if (no) return { ok: false, message: no }        // there every menu comes to the front, so it waits until the person's hands are still
       r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }); this.latest = null; if (!r.ok && WANTS_FRONT.test(r.text) && !await this.#ahead(win, ctx)) r = await this.driver.call('invoke_menu', { pid: win.pid, window_id: win.window_id, path: step.path }) }
     else if (['click', 'double_click', 'right_click'].includes(step.do) && el?.element_token && !passage(el) && !step.with?.length && !step.button) r = await this.#press(app, el, step.do, ctx, again, once)
+    // On Windows a button that is known at this point is pressed by itself, as if its name had been given. That arrives once and for sure. A press sent
+    // to the place in the background shows nothing when the button changes nothing one can see, and would be sent a second time.
+    else if (this.win && step.do === 'click_at' && !el && at && over?.element_token && /^(button|link|checkbox|radiobutton|menuitem|tab)$/.test(over.role) && over.enabled !== false && over.actions?.includes('AXPress') && !step.with?.length && !step.button && step.whole === undefined && !step.more) r = await this.#press(app, over, 'click', ctx, again, once)
     else if (CLICKS.has(step.do)) { if (!at) return { ok: false, message: 'Say which control.' }; r = await this.#poke(app, at, step.do === 'click_at' ? 'click' : step.do, ctx, { once, over, ...held, ...middling }) }
     else if (step.do === 'drag') {
       const pull = lines.map(([p, q]) => ({ tool: 'drag', p, q, ...held, ...middling, duration_ms: Math.round(Math.min(350, Math.max(60, Math.hypot(q.x - p.x, q.y - p.y) * (step.path ? 0.6 : 1.2)))), steps: Math.round(Math.min(24, Math.max(3, Math.hypot(q.x - p.x, q.y - p.y) / 8))) }))

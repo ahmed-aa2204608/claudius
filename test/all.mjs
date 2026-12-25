@@ -30,7 +30,8 @@ const APP = [...['hold', 'steps', 'steer', 'text', 'board', 'listen', 'voice', '
 const LEFT = {
   accuracy: 'counts wrong presses over many rounds with the real Claude, to compare versions', direct: 'real Claude and windows together, by parts', frontpage: 'real Claude and windows together', orders: 'needs a video of seven minutes, real Claude and windows', tube: 'needs a video of seven minutes', game: 'real Claude playing, to compare versions',
   speed: 'only measures, nothing can fail', ear: 'uses the speech recognition of macOS, which may ask for permission', over: 'uses the speech recognition of macOS, which may ask for permission', harmless: 'its list is checked in the unit tests',
-  'dictate whole': 'the real Claude, a test build and windows together', 'launch real': 'needs the permissions of an installed Claudius', 'persist video': 'needs a video', 'web … own': 'the same checks again in a second browser, by hand', 'theirs, all tries': 'here with 2 tries of each, by hand with 10'
+  'dictate whole': 'the real Claude, a test build and windows together', 'launch real': 'needs the permissions of an installed Claudius', 'persist video': 'needs a video', 'win-hands': 'only on Windows, with the trial window', 'win-files': 'only on Windows', 'win-whole': 'on Windows, with the trial window; elsewhere only to try the script',
+  'web … own': 'the same checks again in a second browser, by hand', 'theirs, all tries': 'here with 2 tries of each, by hand with 10'
 }
 const HELPERS = ['all', 'board', 'change-text', 'fake-claude', 'fake-driver', 'games', 'pad', 'papers', 'pretend', 'real', 'room', 'service', 'spare', 'stage', 'standin']
 

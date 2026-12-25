@@ -4,7 +4,7 @@
 // “think 800”, “fail <kind>”, “once” (breaks off the first time), “crash”, “break 2” (Claude itself ends after two calls, once in each
 // test folder), “fall” (ends after every call), “send slow” (waits for something after it has sent), “leaves” (ends right after
 // something was sent, once in a job), “paper 3” (puts a line into the .docx that the words name, three times), “sulks” (ends after it heard a no, once in a job), “weary 5” (ends after so many seconds, each time), “wipes” (deletes all schedules). Every message carries a number such as #12, and
-// Also: “half 15” (breaks off that long after its first step was written, the first time), “later” (breaks off after 0.9 s, the first time), “letter” (14 presses, some words and Send, in one call), “closing “…”” (one press with that closing sentence, then a dash).
+// “calls act {…}” (one call with exactly these words). Also: “half 15” (breaks off that long after its first step was written, the first time), “later” (breaks off after 0.9 s, the first time), “letter” (14 presses, some words and Send, in one call), “closing “…”” (one press with that closing sentence, then a dash).
 // its answers name the numbers it has read, so that a lost message shows.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -40,6 +40,12 @@ async function turn() {
     if (/\blater\b/.test(job) && !once) { once = true; for (const t = Date.now() + 900; Date.now() < t && !cut.on;) await wait(10); if (cut.on) return; return end({ is_error: true, subtype: 'error_during_execution' }, 'fail later') }
     const last = /\bclosing “([^”]*)”/.exec(job)?.[1]; if (last) { const r = await call('act', { app: 'Board', steps: [{ do: 'click', name: 'Add' }], closing: last }); log({ got: 'closing', status: r.status ?? 'error', note: r.note ?? r.error, shown: r.shown, closing: r.closing }); await text('-'); return end() }
     if (/\bletter\b/.test(job)) { if (n++) break; const r = await call('act', { app: 'Board', steps: [...Array.from({ length: 14 }, () => ({ do: 'click', name: 'Add' })), { do: 'type', name: 'Note', text: 'Hello Ann' }, { do: 'click', name: 'Send' }], closing: '' }); log({ got: 'letter', status: r.status, note: r.note }); if (cut.on) return; read(); continue }
+    // “calls act {…}”: any tool with exactly what stands there, written as the real one writes it, a few letters at a time.
+    const any = /\bcalls (\w+) (\{[^]*\})/.exec(job); if (any) {
+      if (n++) break; ev({ type: 'message_start' }); ev({ type: 'content_block_start', content_block: { type: 'tool_use', id: `c${next}`, name: `mcp__hands__${any[1]}` } })
+      for (let i = 0; i < any[2].length && !cut.on; i += 24) { ev({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: any[2].slice(i, i + 24) } }); await wait(4) } if (cut.on) return; ev({ type: 'content_block_stop' })
+      const r = await call(any[1], JSON.parse(any[2])); log({ got: any[1], status: r.status ?? (r.error ? 'error' : 'ok'), note: r.note ?? r.error, done: r.stepsDone, controls: String(r.controls ?? r.now?.controls ?? '').slice(0, 600) }); if (cut.on) return; read(); continue
+    }
     const think = Number(/\bthink (\d+)/.exec(job)?.[1] ?? 60) * pace; for (const t = Date.now() + think; Date.now() < t && !cut.on;) await wait(10); if (cut.on) return
     const paper = /\bpaper (\d+)/.exec(job)?.[1], calls = Number(/\bpress (\d+)/.exec(job)?.[1] ?? paper ?? (/\b(?:type|send|look|long|wipes)\b/.test(job) ? 1 : 0)); if (n >= calls) break
     const tag = `${seen.at(-1) ?? 0}-${process.pid}-${next}`, id = `t${next}`; n++; ev({ type: 'message_start' })

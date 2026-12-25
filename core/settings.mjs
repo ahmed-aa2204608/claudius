@@ -27,7 +27,8 @@ export const contrast = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((
 
 export class Settings extends EventEmitter {
   #file = path.join(home, 'settings.json')
-  constructor() { super(); this.now = { ...START }; const kept = load(this.#file); if (kept) try { if (kept.text === EARLIER.text && kept.back === EARLIER.back) Object.assign(kept, { text: PLAIN.text, back: PLAIN.back }); this.change(kept, false) } catch {} }
+  // first: what counts instead until the person chooses. On Windows websites open in the separate browser, because pages in theirs can only be opened there.
+  constructor(first = {}) { super(); this.now = { ...START, ...first }; const kept = load(this.#file); if (kept) try { if (kept.text === EARLIER.text && kept.back === EARLIER.back) Object.assign(kept, { text: PLAIN.text, back: PLAIN.back }); this.change(kept, false) } catch {} }
 
   get gap() { return GAPS[this.now.speed] }
   get wait() { return WAITS[this.now.patience] }
