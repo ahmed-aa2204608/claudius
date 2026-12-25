@@ -8,9 +8,10 @@ import { reading } from '../core/reading.mjs'
 import { canStage, stage, wait } from './stage.mjs'
 
 if (!canStage) { console.log('Skipped: Google Chrome is not here.'); process.exit(0) }
-const only = process.argv[2], checks = [], s = await stage(), { js, say, key, can, text, until } = s
+const [, share, of] = /^(\d+)\/(\d+)$/.exec(process.argv[2] ?? '') ?? [], only = of ? '' : process.argv[2]; let turn = 0        // node test/page.mjs 1/4: every fourth part, so that four can run side by side
+const checks = [], s = await stage(), { js, say, key, can, text, until } = s
 const ok = (n, good, extra = '') => { checks.push(!!good); console.log(good ? 'PASS' : 'FAIL', n, extra) }
-const part = async (n, f) => { if (only && !n.includes(only)) return; console.log(`\n${n}`); try { await f() } catch (e) { ok(`${n}: ${e.message}`, false) } if (s.problems.length) ok('no errors in the page', false, s.problems.splice(0).join('\n')) }
+const part = async (n, f) => { if (only && !n.includes(only) || of && turn++ % of !== share - 1) return; console.log(`\n${n}`); try { await f() } catch (e) { ok(`${n}: ${e.message}`, false) } if (s.problems.length) ok('no errors in the page', false, s.problems.splice(0).join('\n')) }
 const kind = () => js('document.body.dataset.kind'), page = () => js("document.querySelector('#pages > section:not([hidden]):not(.out)')?.id??null"), last = path => s.posts.findLast(p => p.path === path)?.body, sent = what => js(`sent.filter(m=>m.do===${JSON.stringify(what)})`)
 const STEPS = ['Look up the opening hours', 'Compare the three prices', 'Fill in the form', 'Tell me what it costs'], list = (done, all = STEPS) => ({ type: 'parts', done, all: all.length, list: all.map((t, i) => ({ text: t, state: i < done ? 'done' : 'open' })) })
 const work = [{ type: 'user', text: 'Find the cheapest flight on Thursday' }, { type: 'state', state: 'working' }, { type: 'using', name: 'Chrome' }], done = t => [{ type: 'said', text: t }, { type: 'state', state: 'ready' }]
