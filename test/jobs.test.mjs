@@ -10,6 +10,7 @@ import { Claudius } from '../core/claudius.mjs'
 import { meant, order, sidework, sites, titled } from '../core/crew.mjs'
 import { Jobs, Side, promptFor, quoted, staff, theirs } from '../core/jobs.mjs'
 import { Questions } from '../core/questions.mjs'
+import { program } from './system.mjs'
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'qh-jobs-')); test.after(() => rmSync(dir, { recursive: true, force: true })); const wait = ms => new Promise(r => setTimeout(r, ms)), tick = () => wait(5)
 // A Claudius without a Claude behind it: the test says what it does.
@@ -59,7 +60,7 @@ test('what was cut off is told after a restart and not begun by itself', async (
 test('the list does not grow without end, and the queue neither', async () => { const { jobs, made } = crew(); for (let i = 0; i < 20; i++) { jobs.start({ task: `Find ${i} things.` }); await tick(); made.at(-1).says('ok') } await tick(); assert.ok(jobs.list.length <= 13); for (let i = 0; i < 8; i++) jobs.start({ task: 'Find things.' }); assert.match(jobs.start({ task: 'Find things.' }).error, /waiting already/); assert.equal(new Set(jobs.open.map(j => j.name)).size, 8, 'open ones have different names'); await jobs.close() })
 
 // ---- with the real Claudius, only its Claude is missing
-const nop = path.join(dir, 'nop'); writeFileSync(nop, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => process.exit(0))\n`, { mode: 0o755 })
+const nop = program(path.join(dir, 'nop'), "process.stdin.resume().on('end', () => process.exit(0))\n")
 const page = () => { const calls = []; return { calls, lease: () => ({ joined: true, going: true, use() {}, place: () => null, show() {}, tabs: async () => [], connect: async () => { calls.push('connect'); throw new Error('no browser here') }, call: async (n, a) => { calls.push([n, a]); return {} } }) } }
 test('a helper never gets a yes by itself, and only by hand', async () => {
   const make = staff({ model: () => 'haiku', command: nop, browser: page, ownPort: 1, keep: null }), jobs = new Jobs({ make }), main = new Claudius({ driver: Object.assign(new EventEmitter(), { tools: [], call: async () => ({}) }), command: nop, free: () => true }), shown = [], all = new Questions(q => shown.push(q)), answered = []; let c

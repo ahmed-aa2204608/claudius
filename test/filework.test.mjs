@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
+import { windows } from './system.mjs'
 
 const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'qh-filework-'))), user = path.join(dir, 'user'), docs = path.join(user, 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); process.env.CLAUDIUS_SHELL = path.join(dir, 'none.exe'); after(() => rmSync(dir, { recursive: true, force: true })); for (const d of ['Documents', 'Desktop', 'Downloads']) mkdirSync(path.join(user, d), { recursive: true })
 const { Ledger } = await import('../core/persist.mjs'), { Claudius } = await import('../core/claudius.mjs'), { Change } = await import('../core/change.mjs'), { Files } = await import('../core/files.mjs'), { Hands } = await import('../core/hands.mjs'), { Log, read } = await import('../core/log.mjs'), { Task } = await import('../core/task.mjs'), { Paper } = await import('../core/paper.mjs'), { bare, inFile, told, whyNot } = await import('../core/filework.mjs'), fresh = await import('../core/fresh.mjs')
@@ -14,7 +15,7 @@ const make = (more = {}) => { const files = new Files({ user }), change = new Ch
 test('a change that worked counts as done, and one that did not leads to other ways for files', () => {
   let l = job('Make it a tin roof'); l.took('change_file', set, { ...saved }); assert.equal(l.stuck, false); assert.deepEqual(l.did, ['set 12 (Tale.docx)']); assert.equal(l.verdict({ said: 'The roof is made of tin now.' }), null); assert.match(l.facts('x'), /worked: set 12 on Tale\.docx, result: one paragraph with a new text/)
   l = job('Make it a tin roof'); const r = { file: 'Tale.docx', error: 'There is no paragraph 12. It has 9.' }; l.took('change_file', set, r); assert.equal(r.else, undefined, 'the answer says itself what to do'); const v = l.verdict({ said: 'I could not change it. Shall I try again?' }); assert.match(v.send, /Did not work: set 12 on Tale\.docx/); assert.match(v.send, /outline_file/); assert.doesNotMatch(v.send, /keyboard|press at x|menu/)
-  l = job('Make it a tin roof'); l.took('change_file', set, { file: 'Tale.docx', error: '“Tale.docx” is open in Microsoft Word, and what the user typed there and did not save would be lost. Nothing was written.' }); assert.match(l.verdict({ said: 'The file is open. Could you close it?' }).send, /close its window with Cmd\+W.*copy: true/)
+  l = job('Make it a tin roof'); l.took('change_file', set, { file: 'Tale.docx', error: '“Tale.docx” is open in Microsoft Word, and what the user typed there and did not save would be lost. Nothing was written.' }); assert.match(l.verdict({ said: 'The file is open. Could you close it?' }).send, windows ? /close its window with Ctrl\+W.*copy: true/ : /close its window with Cmd\+W.*copy: true/)
   l = job('Look at it'); l.took('outline_file', { file: 'f1' }, { file: 'Tale.docx', outline: 'x' }); assert.equal(l.tries.length, 0); l.took('change_file', { ...set, try: true }, { ...saved, written: undefined }); assert.deepEqual(l.did, [], 'what was only tried is not done')
 })
 test('nobody is urged to open what stays closed, also not after read_file', () => {

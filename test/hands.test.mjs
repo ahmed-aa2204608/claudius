@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Hands } from '../core/hands.mjs'
+import './system.mjs'        // no real Windows helper
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const setup = () => {

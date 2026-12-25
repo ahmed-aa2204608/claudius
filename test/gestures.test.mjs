@@ -4,6 +4,7 @@ import { bits, dated, dayOf, number, pointed, tame, way } from '../core/gestures
 import { runProgram } from '../core/program.mjs'
 import { aim, check, target } from '../core/pick.mjs'
 import { changes, shifted } from '../core/play.mjs'
+import { windows } from './system.mjs'
 
 test('every way of writing a pointer step means the same', () => {
   const s = x => tame(x).step
@@ -52,21 +53,23 @@ test('a name without its state, and a whole line from the list, but never for so
   assert.equal(target({ do: 'click', name: 'Departure' }, v).el.label, 'Departure: Choose a date'); assert.ok(target({ do: 'click', name: 'Send' }, v).missing); assert.ok(target({ do: 'click', name: 'Size' }, v).missing)
   assert.equal(target({ do: 'click', name: '1 combobox "Where to?"' }, v).el.role, 'combobox'); assert.ok(target({ do: 'click', name: 'button "Nothing"' }, v).missing)
 })
+// The tests that run a program have nothing to run on Windows. That it is refused there is checked in winfiles.test.mjs, on every system.
+const skip = windows && 'small programs do not run on Windows, because nothing there would lock them in'
 const run = (code, more = {}) => runProgram({ code, seconds: 10, ready: async () => true, api: { key: async () => {}, wait: async ms => new Promise(k => setTimeout(k, ms)), read: async () => [{ text: '7' }], cells: async (x, y, w, h, rows, cols) => Array.from({ length: rows }, () => Array.from({ length: cols }, () => ({ c: '#ffffff', ink: 0, mark: '' }))) }, ...more })
-test('a program without await is told so at once, and with it all goes on as before', async () => {
+test('a program without await is told so at once, and with it all goes on as before', { skip }, async () => {
   for (const code of ["return read('p').filter(e => e.text)", "return Object.keys(read('p'))", "for (const e of read('p')) say(e)", "return { all: read('p') }", "return cells(0,0,9,9,1,1).map(r => r)", "return `${read('p')}`"]) { const r = await run(code); assert.equal(r.status, 'failed', code); assert.match(r.error, /needs await in front/, code) }
   for (const code of ["return (await read('p'))[0].text", "const [a, b] = await Promise.all([read('p'), read('p')]); return b[0].text", "return read('p').then(l => l[0].text)", "const go = () => read('p'); return (await go())[0].text"]) assert.equal((await run(code)).value, '7', code)
 })
-test('a board is not waited for when nothing was pressed', async () => {
+test('a board is not waited for when nothing was pressed', { skip }, async () => {
   const board = 'const g = grid(0, 0, 40, 40, 1, 2, [[0, 0]], [2]);', none = await run(board + 'return await g.look([[2, 0]], 0)'); assert.equal(none.status, 'failed'); assert.match(none.error, /Nothing was pressed/)
   assert.deepEqual((await run(board + "await key('left'); return await g.look([[0, 0]], 0)")).value, [[0, 0]]); assert.deepEqual((await run(board + 'await g.look(); return await g.look()')).value, [[0, 0]])
   assert.match((await run(board + "await key('left'); await g.look([[0, 0]], 0); return await g.look([[0, 0]], 1)")).error, /Nothing was pressed/); assert.deepEqual((await run(board + 'return await g.look([[0, 0]], 0)')).value, [[0, 0]])
 })
-test('what cannot be given back ends the program with a word, not with its time', async () => {
+test('what cannot be given back ends the program with a word, not with its time', { skip }, async () => {
   for (const code of ['const a = {}; a.a = a; return a', 'return 10n', 'memory.a = 10n; return 1']) { const r = await run(code); assert.equal(r.status, 'failed', code); assert.ok(r.error && r.seconds < 5) }
   assert.equal((await run('return undefined')).status, 'done')
 })
-test('the start board is looked at before the first move, whatever the program does first', async () => {
+test('the start board is looked at before the first move, whatever the program does first', { skip }, async () => {
   let moved = false; const api = { key: async () => { moved = true }, cells: async () => { const m = moved; await new Promise(r => setTimeout(r, 60)); return [[{ c: '#ffffff', ink: 0, mark: '' }, { c: '#ff0000', ink: 0, mark: '' }]].map(r => m ? [...r].reverse() : r) } }
   const r = await run("const g = grid(0, 0, 40, 20, 1, 2, [[0, 2]], [4]); await key('left'); return await g.look([[2, 0]], 0)", { api }); assert.deepEqual(r.value, [[2, 0]], r.error)
 })
@@ -74,7 +77,7 @@ test('a view that moved, and a shape that came', () => {
   const pic = (dx, extra) => ({ w: 160, h: 80, at: (x, y) => extra && x > 100 && x < 112 && y > 40 && y < 52 ? [200, 0, 0] : ((x + dx) * 7 + y * 13) % 29 < 4 ? [0, 0, 0] : [255, 255, 255] }), all = [0, 0, 1, 1]
   assert.equal(shifted(pic(0), pic(0), all), false); assert.equal(shifted(pic(0), pic(0, true), all), false); assert.equal(shifted(pic(0), pic(5), all), true); assert.equal(shifted(null, pic(0), all), false)
 })
-test('a program that presses the same without any effect is ended, and one that waits or gets somewhere is not', async () => {
+test('a program that presses the same without any effect is ended, and one that waits or gets somewhere is not', { skip }, async () => {
   let r = await run("for (;;) { await key('down'); await wait(60); await read('p') }", { seconds: 9 }); assert.equal(r.status, 'failed'); assert.match(r.error, /nothing on the page changed/); assert.ok(r.seconds < 8)
   let n = 0; const api = { key: async () => {}, wait: async ms => new Promise(k => setTimeout(k, ms)), read: async () => [{ text: String(Math.floor(n++ / 20)) }] }
   r = await run("for (;;) { await key('down'); await wait(60); await read('p') }", { seconds: 7, api }); assert.equal(r.status, 'time_up'); r = await run("await key('go'); for (;;) { await wait(60); await read('p') }", { seconds: 7 }); assert.equal(r.status, 'time_up')

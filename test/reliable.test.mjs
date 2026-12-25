@@ -7,6 +7,7 @@ import { changes, retried, usageAsked, usageSaid } from '../core/words.mjs'
 import { Claudius } from '../core/claudius.mjs'
 import { Flow } from '../core/early.mjs'
 import { Hands } from '../core/hands.mjs'
+import './system.mjs'        // no real Windows helper
 
 test('“Can you ...?” with something to do is an order', () => {
   for (const t of ['Can you open my notes app?', 'Could you send Anna a hello?', 'Hey Claudius, can you please draw a house?', 'Would you turn on dark mode?', 'Can you play the next song? Thanks!', 'can you open the settings']) assert.ok(!asks(t), t)

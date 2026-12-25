@@ -58,7 +58,7 @@ export class Places {
   broad(at) {
     if (this.odd(at)) return true; const p = trim(path.normalize(at)), all = parts(p), name = all.at(-1); if (all.length < 2) return true
     const homes = [this.user, ...this.clouds, ...this.roots], big = [...homes, ...Object.values(this.real), ...homes.flatMap(h => USUAL.map(d => path.join(h, d)))].map(trim); if (big.some(b => under(b, p))) return true
-    const up = trim(path.dirname(p)); return CLOUDS.test(name) && (up === trim(this.user) || all.length === 2) || CLOUDS.test(all.at(-2)) && USUAL.includes(name) || all.length === 2 && ['users', ...USUAL].includes(name) || all.at(-2) === 'users'
+    const up = trim(path.dirname(p)); return CLOUDS.test(name) && (up === trim(this.user) || all.length === 2) || CLOUDS.test(all.at(-2)) && (USUAL.includes(name) || CLOUDS.test(name)) || all.length === 2 && ['users', ...USUAL].includes(name) || all.at(-2) === 'users'
   }
   // What the person wrote, as full paths, or null when it is not a whole path: C:\a\b.docx, C:/a/b.docx, ~\b.docx, %USERPROFILE%\b.docx.
   whole(s) {

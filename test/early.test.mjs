@@ -5,6 +5,7 @@ import { asks, sentence, offered, repeats, unsure } from '../core/closing.mjs'
 import { Claudius } from '../core/claudius.mjs'
 import { Early, Flow, Reader } from '../core/early.mjs'
 import { Hands } from '../core/hands.mjs'
+import './system.mjs'        // no real Windows helper
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const CALL = { app: 'Notes', steps: [{ do: 'click', name: 'New "note" {1}' }, { do: 'key', keys: ['cmd', 'a'] }, { do: 'type', text: 'milk, [eggs]\n\\ “tea” }' }], picture: true, closing: 'Saved, {done}.' }
