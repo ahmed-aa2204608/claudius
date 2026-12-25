@@ -77,6 +77,7 @@ export function unsure(result, { asked = false, open = 0, wants = false, text = 
   if (open) return 'parts of the task are still open'
   if (wants) return 'they asked to be told something, and that has to come from the result'
   if (now.popup) return 'something popped up'
+  if (result.still_empty) return 'rows beside what was written are still empty (see still_empty)'
   if (bySight(text, name, args, result)) return LOOK
   if (now.judge) return 'only the picture shows whether it worked'
   const soon = text && early(text, name, args, result, only); if (soon) return soon

@@ -36,6 +36,11 @@ export function png(b) {
   return { w, h, n, data: out, at: (x, y) => { const i = (Math.min(h - 1, y | 0) * w + Math.min(w - 1, x | 0)) * n; return [out[i], out[i + 1], out[i + 2]] } }
 }
 
+// The one colour of a whole picture, in words, or null when there is more than one. Round corners that let through what is behind do not count.
+export function onlyColour({ w, h, n, data }) {
+  let a = null; for (let i = 0; i < w * h * n; i += n) { if (n === 4 && data[i + 3] < 250) continue; if (!a) { a = [data[i], data[i + 1], data[i + 2]]; continue } for (let c = 0; c < 3; c++) if (Math.abs(data[i + c] - a[c]) > 6) return null }
+  return !a ? 'empty' : a.every(v => v < 16) ? 'black' : a.every(v => v > 239) ? 'white' : 'one plain colour'
+}
 // And the other way: a picture from plain red, green and blue.
 export function toPng(w, h, rgb) {
   const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xedb88320 : c >>> 1 } return ~c >>> 0 }, chunk = (kind, d) => { const t = Buffer.concat([Buffer.from(kind, 'latin1'), d]), n = Buffer.alloc(4), e = Buffer.alloc(4); n.writeUInt32BE(d.length); e.writeUInt32BE(zlib.crc32 ? zlib.crc32(t) : crc(t)); return Buffer.concat([n, t, e]) }

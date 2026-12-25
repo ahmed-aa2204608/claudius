@@ -55,6 +55,8 @@ export class Claudius extends EventEmitter {
       this.early.lose(); if (this.early.losing) this.early.left().then(t => t && this.tellLater(t))
       if (!m.is_error && !this.halted && this.hands.paused && !this.session.busy) this.parked = m        // looked at when they press Resume
       if (m.is_error || this.halted || this.hands.paused || this.session.busy || this.questions.size) return
+      // An honest “it did not work” counts more than the sentence that was written with a step before it.
+      if (this.ledger.heard(this.words) && /[\p{L}\p{N}]/u.test(this.words)) this.owed = null
       const show = m.checked ? null : this.ledger.box(this.words ?? '', this.closed); if (show) return this.#goOn(show.send)
       const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) ? null : this.goals.unfinished(); if (more) return this.#goOn(more)
       const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) return this.#goOn(v.send)
@@ -133,6 +135,8 @@ export class Claudius extends EventEmitter {
     if (o.ok && o.unfinished) return 'I did the last step, but I cannot say whether all of it is finished.'
     if (o.unwritten) return 'The last change to the file was not made.'
     if (o.ok && o.unseen) return 'I did the steps, but I could not check how it looks.'
+    // They have read that something was not done, or a question. That is still how it stands.
+    if (o.ok && /^[-–—\s]*$/.test(o.text) && this.ledger.admitted) return null
     return o.ok ? (/^[-–—\s]*$/.test(o.text) ? 'Done.' : o.text.slice(0, 900)) : 'The last step did not work.'
   }
   // Shows the last sentence of the task now, if nothing speaks against it.

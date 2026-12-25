@@ -160,7 +160,7 @@ export class Jobs extends EventEmitter {
       if (c.session.busy) return
       if (m.is_error || gaveUp) { const kind = gaveUp ?? trouble(m).kind; if (kind === 'other' && !again && c.again()) { again = true; return } return this.#end(j, 'failed', sayOf(kind).replace(/,? (?:then )?press “Try again”(?: then| to go on)?/, '')) }
       if (c.hands.paused) return        // looked at again when it goes on
-      const last = apart(words).text.trim(), said = !nothing(last) ? last : j.said || c.owes?.('-') || 'Done.', how = c.ledger?.outcome({ said, halted: c.halted }) ?? 'ok'
+      const last = apart(words).text.trim(), said = !nothing(last) ? last : j.said || c.owes?.('-') || c.ledger?.admitted || 'Done.', how = c.ledger?.outcome({ said, halted: c.halted }) ?? 'ok'
       this.#end(j, ['broke', 'gaveUp', 'limit', 'refused'].includes(how) ? 'failed' : 'done', said, how)
     })
     // Its Claude ended. The job is taken up where it stood, as with the main task, but not again and again.

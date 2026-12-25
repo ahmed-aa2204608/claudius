@@ -19,6 +19,19 @@ export function around(p) {
   for (let go = true; go;) { go = false; if (r1 > 1 && row(r1 - 1)) { r1--; go = true } if (r2 < s.last.r && row(r2 + 1)) { r2++; go = true } if (c1 > 1 && col(c1 - 1)) { c1--; go = true } if (c2 < s.last.c && col(c2 + 1)) { c2++; go = true } } return { sheet: s, r1, c1, r2, c2 }
 }
 
+// A column that was filled, but not as far as the one beside it: the rows that have something next to it and nothing here. Only where
+// most rows are filled, for a few cells in a long table are meant to be a few. The first row above is its head.
+export function gaps(book) {
+  const out = new Set()
+  for (const { s, r1, c1, r2, c2 } of book.wrote ?? []) {
+    const beside = r => [c1 - 1, c2 + 1].find(c => c > 0 && full(s.get(r, c))), here = r => { for (let c = c1; c <= c2; c++) if (full(s.get(r, c))) return true; return false }
+    let top = r1, end = r2; while (top > 1 && beside(top - 1)) top--; while (end < s.last.r && beside(end + 1)) end++; if (top < r1) top++
+    const none = []; let filled = 0; for (let r = top; r <= end; r++) if (here(r)) filled++; else if (beside(r)) none.push(r); if (!none.length || none.length > filled) continue
+    out.add(`${s.name}!${colName(c1)}${c2 > c1 ? ` to ${colName(c2)}` : ''}: ${many(filled, 'row')} filled, but ${many(none.length, 'row')} with something beside it ${none.length > 1 ? 'have' : 'has'} nothing here: ${none.slice(0, 8).map(r => `row ${r} (beside it “${s.shown(r, beside(r)).slice(0, 40)}”)`).join(', ')}${none.length > 8 ? ' and more' : ''}`)
+  }
+  return [...out]
+}
+
 // Workbooks that count their days from 1904 have smaller numbers for the same day.
 const dayIn = (book, s) => { const d = dateOf(s); return d === null ? null : d - (book.late ? 1462 : 0) }
 // What Claude wrote for a cell. A date becomes a real date, a text of digits stays what it is.
@@ -35,7 +48,7 @@ export function write(book, step) {
   }
   if (over.length && !step.over && !step.clear || over.some(([, , w]) => w.f !== undefined) && !step.over) { const f = over.filter(([, , w]) => w.f !== undefined).length; throw say(`Nothing was written: ${many(over.length, 'cell')} there ${over.length > 1 ? 'are' : 'is'} not empty${f ? `, ${f} with a formula` : ''}: ${over.slice(0, 6).map(([r, c, w]) => `${at(r, c)} ${w.f !== undefined ? `=${shownF(w.f)}` : String(w.v)}`.slice(0, 60)).join('; ')}. If the user wants these replaced, send it again with over: true.`) }
   for (const [r, c, x] of put) { s.put(r, c, x.v); if (x.date && !DATEISH(book.styles?.code(s.get(r, c)?.s ?? 0))) s.look(r, c, { number: x.date }); else if (x.v !== null && !s.get(r, c).s) dress(s, r, c) }
-  grow(book, s, { r1, c1, r2, c2 }); return `${step.clear ? 'emptied' : 'wrote'} ${s.name}!${spanOf({ r1, c1, r2, c2 })}${over.length ? `, ${many(over.length, 'filled cell')} replaced` : ''}`
+  if (!step.clear && r2 > r1) (book.wrote ??= []).push({ s, r1, c1, r2, c2 }); grow(book, s, { r1, c1, r2, c2 }); return `${step.clear ? 'emptied' : 'wrote'} ${s.name}!${spanOf({ r1, c1, r2, c2 })}${over.length ? `, ${many(over.length, 'filled cell')} replaced` : ''}`
 }
 const alike = (was, v) => v && typeof v === 'object' ? shownF(was.f ?? '') === String(v.f).replace(/^=/, '') : was.f === undefined && was.v === v
 // A new cell under a filled one of the same kind looks like it.
@@ -182,8 +195,9 @@ export function chart(book, step) {
 }
 
 // ---- looking
+const below = (s, p) => { for (let r = s.last.r; r > p.r2; r--) for (let c = p.c1; c <= p.c2; c++) if (full(s.get(r, c))) return r; return 0 }
 export function outline(book, ref) {
-  if (ref) { const p = book.place(ref), s = p.sheet, out = [], w = Math.min(p.c2, p.c1 + 40); let room = 14000; for (let r = p.r1; r <= Math.min(p.r2, Math.max(s.last.r, p.r1)) && room > 0; r++) { const l = []; for (let c = p.c1; c <= w; c++) { const x = s.get(r, c); if (!x) { l.push(''); continue } const t = s.shown(r, c), k = book.styles && x.s ? book.styles.about(x.s) : {}, how = [k.bold && 'bold', k.italic && 'italic', k.color && `color ${k.color}`, k.fill && `fill ${k.fill}`, k.number && k.number !== '@' && `as ${k.number}`].filter(Boolean).join(', '); l.push(`${x.f !== undefined ? `=${shownF(x.f).slice(0, 200)} → ` : ''}${t.slice(0, 200)}${typeof x.v === 'string' && x.v.trim() && Number.isFinite(Number(x.v)) ? ' (text, not a number)' : ''}${how && (p.r2 - p.r1 + 1) * (w - p.c1 + 1) <= 120 ? ` {${how}}` : ''}`) } const line = `${r}: ${l.join(' | ').replace(/(?: \| )+$/, '')}`; room -= line.length; out.push(line) } return `${nameAt({ ...p, c2: w })}, columns ${colName(p.c1)} to ${colName(w)}\n${out.join('\n')}${room <= 0 ? '\n(More follows. Give a smaller area.)' : ''}` }
+  if (ref) { const p = book.place(ref), s = p.sheet, out = [], w = Math.min(p.c2, p.c1 + 40); let room = 14000; for (let r = p.r1; r <= Math.min(p.r2, Math.max(s.last.r, p.r1)) && room > 0; r++) { const l = []; for (let c = p.c1; c <= w; c++) { const x = s.get(r, c); if (!x) { l.push(''); continue } const t = s.shown(r, c), k = book.styles && x.s ? book.styles.about(x.s) : {}, how = [k.bold && 'bold', k.italic && 'italic', k.color && `color ${k.color}`, k.fill && `fill ${k.fill}`, k.number && k.number !== '@' && `as ${k.number}`].filter(Boolean).join(', '); l.push(`${x.f !== undefined ? `=${shownF(x.f).slice(0, 200)} → ` : ''}${t.slice(0, 200)}${typeof x.v === 'string' && x.v.trim() && Number.isFinite(Number(x.v)) ? ' (text, not a number)' : ''}${how && (p.r2 - p.r1 + 1) * (w - p.c1 + 1) <= 120 ? ` {${how}}` : ''}`) } const line = `${r}: ${l.join(' | ').replace(/(?: \| )+$/, '')}`; room -= line.length; out.push(line) } return `${nameAt({ ...p, c2: w })}, columns ${colName(p.c1)} to ${colName(w)}\n${out.join('\n')}${room <= 0 ? '\n(More follows. Give a smaller area.)' : below(s, p) ? `\n(This is not all: these columns go on to row ${below(s, p)}.)` : ''}` }
   return book.sheets.map(s => {
     const p = around({ sheet: s, all: true }), heads = [], faults = []; let formulas = 0; for (const [r, row] of s.rows) for (const [c, x] of row.cells) { if (x.f !== undefined) formulas++; if (x.v instanceof Fault) faults.push(`${at(r, c)} ${x.v.code}`) }
     for (let c = p.c1; c <= Math.min(p.c2, p.c1 + 39); c++) { const f = new Map(); let texts = 0, odd = 0, first = null, filled = 0; for (let r = p.r1 + 1; r <= p.r2; r++) { const x = s.get(r, c); if (!full(x)) continue; filled++; if (x.f !== undefined) { const k = shift(x.f, 1 - r + 50, 0); if (!f.has(k)) f.set(k, { r, f: x.f, n: 0 }); f.get(k).n++ } else if (typeof x.v === 'string') { texts++; if (x.v.trim() && Number.isFinite(Number(x.v))) odd++ } first ??= s.shown(r, c) } const usual = [...f.values()].sort((a, b) => b.n - a.n); heads.push(`  ${colName(c)} “${s.shown(p.r1, c).slice(0, 40)}”: ${filled ? `${filled} filled, such as ${String(first).slice(0, 40)}` : 'empty below'}${usual.length ? `; formulas: ${usual.slice(0, 3).map(u => `${at(u.r, c)} =${shownF(u.f).slice(0, 90)}${u.n > 1 ? ` (and ${u.n - 1} alike)` : ''}`).join(', ')}` : ''}${odd ? `; ${many(odd, 'number')} stored as text` : ''}${usual.length && filled > usual.reduce((n, u) => n + u.n, 0) ? `; ${filled - usual.reduce((n, u) => n + u.n, 0)} without a formula` : ''}`) }

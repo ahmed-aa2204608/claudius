@@ -13,7 +13,7 @@ import { CLICKS, pointed, tame } from './gestures.mjs'
 import { onward } from './hands.mjs'
 import { SKIP, SKIP_AD, best, closer } from './overlay.mjs'
 import { FIELD, PRESS, aim, check, clip, holder, labelOf, report, role, says, target } from './pick.mjs'
-import { png, toPng } from './play.mjs'
+import { onlyColour, png, toPng } from './play.mjs'
 import { CLEAR, SAME, age, differ, idle, legs, plainly, stroke, strokes } from './touch.mjs'
 import { Viewer, tubeId } from './viewer.mjs'
 import { clock, moment, sample, side, spread } from './watch.mjs'
@@ -239,6 +239,12 @@ export class Screen extends EventEmitter {
   // Only the picture. The controls are not read again for it, so what was read of them before still counts.
   #still(win, size) { return this.driver.call('get_window_state', { pid: win.pid, window_id: win.window_id, include_accessibility_tree: false, include_screenshot: true, max_image_dimension: size, screenshot_format: 'jpeg', screenshot_quality: 60 }) }
 
+  // Is this picture all one colour? A picture with something in it needs more room, so only a very small one is looked at closely,
+  // point by point in a small copy without loss.
+  async #flat(win, image, w, h) {
+    if (!image?.data || !w || !h || image.data.length * .75 > w * h * .03 + 2000) return null
+    const r = await this.driver.call('get_window_state', { pid: win.pid, window_id: win.window_id, include_accessibility_tree: false, include_screenshot: true, screenshot_format: 'png', max_image_dimension: 320 }); try { return onlyColour(png(Buffer.from(r.image.data, 'base64'))) } catch { return null }
+  }
   // Is one of macOS's own questions in view? Only that there is one is looked up, never what it says.
   async #macAsks() { return ((await this.driver.call('list_windows', { on_screen_only: true })).data.windows ?? []).some(w => w.is_on_screen !== false && /^(UserNotificationCenter|SecurityAgent|CoreServicesUIAgent|universalAccessAuthWarn|tccd)$/i.test(w.app_name ?? '') && (w.bounds?.height ?? 0) > 60) }
 
@@ -557,9 +563,13 @@ export class Screen extends EventEmitter {
     // "told" is what Claude was last shown, so a quiet re-read does not hide changes from it.
     const view = { at: Date.now(), pid: win.pid, window_id: win.window_id, numbers, items, texts: [...r.data.observations ?? [], ...front.flatMap(f => f.said)].filter(o => !o.placed && o.frame?.w > 0 && clip(o.label ?? o.value)), seen: new Set(shown), told: before?.told, choices: before?.choices, pending: !!r.data.web_content_pending && shown.length < 40, win, front, said: before?.said, shot: before?.shot, ox: before?.ox, oy: before?.oy, size: before?.size }
     this.views.set(app.bundle_id, view)
-    let image = r.image; if (picture && r.data.screenshot_width) Object.assign(view, { shot: r.data.window_bounds.width / r.data.screenshot_width, ox: 0, oy: 0, size: win.bounds })     // screen points per picture point
+    let image = r.image, blank = null
+    // A window that has just opened is often not painted yet. So it gets a moment, and what stays empty is no picture at all.
+    if (picture && !many) for (let i = 0; (blank = await this.#flat(win, image, r.data.screenshot_width, r.data.screenshot_height)) && i < 2; i++) { await wait(400); image = (await get(win.window_id, { include_accessibility_tree: false, include_screenshot: true, max_image_dimension: 1280, screenshot_format: 'jpeg', screenshot_quality: 75 })).image ?? image }
+    if (blank) { image = null; blank = `There is no picture: what came was only ${blank}, three times within a second. ${await this.#macAsks() ? 'A question from macOS is on the screen, maybe about seeing the screen. Only the user can answer it: tell them.' : 'The window may not have drawn itself yet, or macOS does not give its picture.'} It says nothing about what is in the window. Look once more in a moment, or read the file or the list instead.` }
+    if (picture && r.data.screenshot_width) Object.assign(view, { shot: r.data.window_bounds.width / r.data.screenshot_width, ox: 0, oy: 0, size: win.bounds })     // screen points per picture point
     if (many) { const p = await this.#together(win, pops); image = p.image; if (p.image) Object.assign(view, { shot: p.shot, ox: p.ox, oy: p.oy, size: win.bounds }) }
-    const out = { ms: Date.now() - t0, shown, items, before, front, image, bare, truncated: r.data.truncated }
+    const out = { ms: Date.now() - t0, shown, items, before, front, image, blank, bare, truncated: r.data.truncated }
     this.latest = { app: app.bundle_id, id: win.window_id, at: Date.now(), r: out }; return out
   }
 
@@ -605,6 +615,7 @@ export class Screen extends EventEmitter {
     if (stuck) { this.latest = null; base.partial = `${app.name} does not answer now, so nothing in its window could be read. ${await this.#macAsks() ? 'A question from macOS is on the screen, and the app may be waiting for it. Only the user can answer that: tell them.' : 'It may be busy, or waiting for a question from macOS that only the user can answer.'} Look once more in a moment. If it still does not answer, tell the user, and do not press anything there.` }
     else if (r.ms > 4000 && items.size < 6) base.slow = `${app.name} did not answer for ${Math.round(r.ms / 1000)} seconds. It may be busy, or waiting for a question from macOS that only the user may answer. If it stays like this, tell them to look for one.`
     else if (r.truncated) base.partial = 'This window has more than was read. Use find to search it.'
+    if (picture && r.blank) { base.noPicture = r.blank; for (const k of ['nameless', 'drawn', 'unread']) delete base[k] }
     report(base, { shown, items, told, find, onlyChanges })
     return picture && r.image ? { ...base, image: r.image } : base
   }

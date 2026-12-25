@@ -95,7 +95,7 @@ export class Ledger {
   begin(request) {
     this.job = (this.job ?? 0) + 1        // what still comes in from the job before does not count for this one
     this.request = String(request ?? '').trim(); this.steers = []; this.tries = []; this.did = []; this.kinds = new Set(); this.places = new Set(); this.refused = null; this.skipped = []; this.deeds = []; this.acts = []; this.#agreed = this.#open = null; this.#words.clear(); this.#newText = this.#newAny = this.#oldText = false
-    this.barred = false; this.sent = this.idle = 0; this.started = this.moved = this.now(); this.shown = this.waits = false; this.judged = 0; this.word = null; this.#since = 0; this.#where.clear(); this.#password = false; this.#met = 0; this.#fails.clear(); this.#unclear = false; this.#before = ''
+    this.admitted = ''; this.barred = false; this.sent = this.idle = 0; this.started = this.moved = this.now(); this.shown = this.waits = false; this.judged = 0; this.word = null; this.#since = 0; this.#where.clear(); this.#password = false; this.#met = 0; this.#fails.clear(); this.#unclear = false; this.#before = ''
   }
   // The same job in the hands of a new Claude. What was tried, how often it was sent back and since when all go on counting, and
   // so does a no. What was sent already is asked about by hand, should it come again. t: the job as core/task.mjs has kept it.
@@ -105,7 +105,7 @@ export class Ledger {
     if (t.started && !this.acts.some(a => a.doubt && a.title === t.started)) this.acts.push({ title: t.started, doubt: true }); for (const a of this.acts) a.kept = true
   }
   // The person said more while it works. What failed counts from the beginning, and a no is over: they have spoken again.
-  more(text) { this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.word = null; this.idle = 0; this.barred = false; this.refused = null; this.skipped = []; this.acts = []; this.#fails.clear(); this.moved = this.now() }
+  more(text) { this.admitted = ''; this.spoke = (this.spoke ?? 0) + 1; this.steers.push(clip(text, 300)); this.word = null; this.idle = 0; this.barred = false; this.refused = null; this.skipped = []; this.acts = []; this.#fails.clear(); this.moved = this.now() }
   // The person said no to something. Until they say something else, nothing that has to be asked is tried again.
   no(question) { this.refused = { title: String(question?.title ?? ''), kind: question?.kind } }
   // Would this question only ask for the same thing once more?
@@ -295,6 +295,9 @@ export class Ledger {
     if (used > 1 && !dash && MANY.test(this.request) && !parts && !this.judged) return { judge: this.facts(said) }
     return null
   }
+  // The last words of a round. When they say that something was not done, cannot be done or is for the person to decide, that stands
+  // until Claude itself says something else: a dash after it is no “Done.”
+  heard(said) { const t = plain(said); if (nothing(t)) return this.admitted; const s = sounds(t); return this.admitted = s.giving || s.asking || undone(t) ? t : '' }
   // How it ended, for the log. word: what the check said last.
   outcome({ said = '', halted = false, error = false } = {}) {
     const s = sounds(plain(said)); if (halted) return 'stopped'; if (error) return 'broke'; if (this.refused) return 'no'; if (this.word === 'DONE') return 'ok'
