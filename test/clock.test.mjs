@@ -58,7 +58,7 @@ test('after a short sleep it still runs, after a long one it is only told', asyn
 })
 test('in another time zone it is the hour of the wall there, and not twice on one day', async () => {
   const was = process.env.TZ; process.env.TZ = 'Africa/Nairobi'; try {
-    const { c, w, go } = make({}); w.zone = 'Africa/Nairobi'; c.zone = 'Africa/Nairobi'; w.now = Date.UTC(2026, 11, 25, 5, 0); await c.add({ name: 'News', task: 'Look for bees.', days: ['every day'], at: '09:00' }); go(HOUR + 6000); assert.equal(w.due.length, 1, 'nine in Qatar')
+    const { c, w, go } = make({}); w.zone = 'Africa/Nairobi'; c.zone = 'Africa/Nairobi'; w.now = Date.UTC(2026, 11, 25, 5, 0); await c.add({ name: 'News', task: 'Look for bees.', days: ['every day'], at: '09:00' }); go(HOUR + 6000); assert.equal(w.due.length, 1, 'nine where the person is')
     w.zone = 'Europe/London'; go(10000); assert.equal(process.env.TZ, 'Europe/London'); assert.equal(new Date(w.now).getHours(), 6); go(5 * HOUR, MIN); assert.equal(w.due.length, 1, 'nine in London is the same day'); assert.equal(c.view[0].next, Date.UTC(2026, 11, 26, 9, 0)); go(22 * HOUR, MIN); assert.equal(w.due.length, 2)
   } finally { if (was) process.env.TZ = was; else delete process.env.TZ }
 })
