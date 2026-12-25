@@ -60,9 +60,11 @@ export class Claudius extends EventEmitter {
       // An honest “it did not work” counts more than the sentence that was written with a step before it.
       if (this.ledger.heard(this.words) && /[\p{L}\p{N}]/u.test(this.words)) this.owed = null
       const show = m.checked ? null : this.ledger.box(this.words ?? '', this.closed); if (show) return this.#goOn(show.send)
-      const more = this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) || this.ledger.theirs(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
+      const sure = !m.checked && this.goals.open > 0 && !this.goals.torn && this.ledger.proven(this.words)
+      const more = sure || this.ledger.refused || this.ledger.adrift || m.checked || this.ledger.wants(this.words) || this.ledger.theirs(this.words) ? null : this.goals.unfinished(); if (more) return (this.judge.warm(), this.#goOn(more))
       const v = m.checked || this.hands.pendingSteers.size ? null : this.ledger.verdict({ said: this.words, parts: this.goals.count.all, closed: this.closed }); if (v?.send) { if (v.review) this.judge.warm(); return this.#goOn(v.send) }
-      if (v?.judge) return this.#check(v.judge, m)
+      if (v?.judge) return this.#check(v.judge, m, sure)
+      if (sure) { const open = this.goals.unfinished(); if (open) return this.#goOn(open) }
       if (this.ledger.skipped.length) { this.emit('leftOut', this.ledger.skipped); this.ledger.skipped = [] }
       this.lines = []; this.task.end(); this.driver.finish?.(); this.session.rest()
     })
@@ -78,12 +80,13 @@ export class Claudius extends EventEmitter {
   #goOn(text) { if (/[\p{L}\p{N}]/u.test(this.words ?? '')) this.owed = null; this.emit('goingOn'); this.session.say(text) }
   // Code cannot tell whether this is finished. While a quick Claude looks at it, the turn counts as not over yet. If it is, the end
   // of the turn is told once more, marked as checked.
-  #check(facts, m) {
+  // sure: parts of its list are not ticked off, and the file says whether they are done.
+  #check(facts, m, sure = false) {
     const mine = this.checking = {}, t0 = Date.now(); this.session.busy = true
     this.judge.ask(facts, this.ledger.big ? 20000 : undefined).catch(() => null).then(async word => {
       if (this.checking === mine && this.hands.paused && !this.halted) await this.hands.ready()        // they paused meanwhile: what comes of it waits for Resume
       if (this.checking !== mine) return; this.checking = null; this.session.busy = false; this.ledger.word = word; const back = this.halted || this.hands.paused ? null : this.ledger.back(word, this.judge.missing); this.emit('judged', { word, missing: this.judge.missing, ms: Date.now() - t0 })
-      if (back) return this.#goOn(back.send); this.session.emit('turnEnd', { ...m, checked: true })
+      if (back) return this.#goOn(back.send); if (sure && !this.halted && !this.hands.paused) { if (word === 'DONE') this.goals.settle(); else { const open = this.goals.unfinished(); if (open) return this.#goOn(open) } } this.session.emit('turnEnd', { ...m, checked: true })
     })
   }
   // After each step. What was sent, paid or deleted is written down at once, so that it is not lost with Claude or with this program.

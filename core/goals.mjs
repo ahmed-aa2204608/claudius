@@ -48,6 +48,10 @@ export class Goals extends EventEmitter {
   }
   #open() { return this.parts.map((p, i) => p.state === 'open' && `${i + 1}. ${p.text}`).filter(Boolean) }
 
+  // The check at the end saw in the finished file that all is there. Then nobody is sent back only to tick it off.
+  settle() { if (!this.open) return; for (const p of this.parts) if (p.state === 'open') p.state = 'done'; this.emit('change', this.view) }
+  get torn() { return this.#loose.size > 0 }
+
   // Tools say so themselves when something was left half done, such as a video that broke off.
   loose(key, text) { if (text) this.#loose.set(key, text); else this.#loose.delete(key) }
 

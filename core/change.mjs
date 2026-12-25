@@ -10,7 +10,7 @@ import { holds } from './files.mjs'
 import { NEWS } from './hands.mjs'
 import { book as newBook, deck as newDeck, word as newWord } from './fresh.mjs'
 import { Keep, beside, free, markOf } from './keep.mjs'
-import { Many } from './many.mjs'
+import { Many, ask } from './many.mjs'
 import { inFront, opened } from './opened.mjs'
 import { Paper, prove } from './paper.mjs'
 import { inline, measure } from './picture.mjs'
@@ -23,7 +23,7 @@ import { captions, contents, headings } from './parts-of-text.mjs'
 import * as text from './word.mjs'
 import { holder, say } from './xml.mjs'
 import { Zip } from './zip.mjs'
-import { asItIs } from './proof.mjs'
+import { asItIs, leftOver } from './proof.mjs'
 
 const NEWPARTS = /\b(?:add|insert|append|create|build)\s+(?:(?:an?|the|one|two|three|new|real|word|short|small|missing|numbered|automatic|proper|updated|\d+)\s+){0,4}(?:tables?|table of contents|contents|toc|paragraphs?|(?:sub)?headings?|captions?|page numbers?|rows?)\b/i
 const LANES = new Map(), STOPPED = () => Object.assign(new Error('stopped'), { stopped: true })
@@ -46,7 +46,7 @@ function apart(step) {
 const sheetOf = (doc, before, step) => { const fresh = doc.sheets.find(s => !before.has(s)); if (fresh) return fresh; if (step.do === 'sheet' && step.rename) return doc.sheet(step.rename) ?? doc.here; const at = [step.at, step.where].find(x => typeof x === 'string' && x); if (!at) return doc.here; try { return doc.place(at).sheet } catch { return doc.here } }
 
 export class Change extends EventEmitter {
-  #front = null; #tried = null; #told = new Set()
+  #front = null; #tried = null; #answers = new Map(); #told = new Set()
   constructor({ files, windows = async () => [], keep = new Keep(), live = null, one, look }) { super(); Object.assign(this, { files, windows, keep, live, one, look }) }
   tools = [
     { name: 'outline_file', description: 'See how a Word, Excel, PowerPoint or text file is built, before you change it: the numbers of its paragraphs with their styles, its slides and layouts, its sheets with columns and formulas. For only reading what it says, use read_file.', inputSchema: { type: 'object', required: ['file'], properties: { file: FILE, at: { type: 'string', description: 'More of one part: paragraphs “12-30”, “slides 4-6”, or cells “Sales!A1:F20” with their formulas and looks.' } } } },
@@ -78,6 +78,8 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
     }
   }
 
+  // What Claude answered while something was only tried is good for the same question right after it, also when other steps were added.
+  #once(only) { return async (job, more) => { const key = `${job.system}\0${job.text}`, had = this.#answers.get(key); if (had) return { text: had }; const r = await (this.one ?? ask)(job, more); if (only) { if (this.#answers.size > 200) this.#answers.clear(); this.#answers.set(key, r.text) } return r } }
   // One after the other for each file. Two changes at the same time would both start from the old version, and one of them would be lost.
   // That holds between the main task and its helpers as well, so there is one queue for all of them.
   async #alone(at, does) { const before = LANES.get(at), mine = (async () => { try { await before } catch {} return await does() })(); LANES.set(at, mine); try { return await mine } finally { if (LANES.get(at) === mine) LANES.delete(at) } }
@@ -108,7 +110,7 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
   async #work(f, { steps, copy, track, only }, still) {
     // What was only tried a moment ago need not be thought out again.
     const key = JSON.stringify([f.at, steps, !!track]), was = this.#tried; if (!only && was?.key === key && was.mark === markOf(f.at)) { if (was.stands) was.result.as_it_is_now = was.stands; return this.#write(f, was, copy, still) }
-    const { doc, bytes, mark } = this.#open(f), many = new Many({ ...(this.one && { one: this.one }) }), did = [], out = { left: [], open: [], changes: [], hidden: [], also: new Map() }, t0 = Date.now(); if (doc.signed && !copy && !only) throw say('The file is signed, and any change would break the signature. Use copy: true, which leaves the signed one as it is.')
+    const { doc, bytes, mark } = this.#open(f), many = new Many({ one: this.#once(only) }), did = [], out = { left: [], open: [], changes: [], hidden: [], also: new Map() }, t0 = Date.now(); if (doc.signed && !copy && !only) throw say('The file is signed, and any change would break the signature. Use copy: true, which leaves the signed one as it is.')
     if (track && f.kind !== 'word') throw say('Only Word can hold changes for the user to accept.'); this.emit('doing', `Changing ${short(f.name)}`); if (f.kind === 'book') doc.check(); else doc.track = f.kind === 'word' && (track ? 'asked' : doc.tracks); const strict = steps.every(s => WORDS.includes(s.do)), pics = await this.#pictures(steps.map(s => s.picture)); let steps_ = 0
     // What counts the parts of the whole text comes after the steps that change them.
     const last = s => s.after === 'new' ? 0 : { headings: 1, captions: 2, contents: 3 }[s.do] ?? 0, order = f.kind === 'word' ? steps.map((s, i) => [s, i + 1]).sort((a, b) => last(a[0]) - last(b[0]) || a[1] - b[1]) : steps.map((s, i) => [s, i + 1])
@@ -118,7 +120,7 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
     const empty = f.kind === 'book' ? table.gaps(doc) : []
     const changed = !now.equals(bytes) && (f.kind === 'plain' || (() => { const parts = f.kind !== 'book' && strict ? new Set(out.parts) : null, touched = prove(bytes, now, n => parts ? parts.has(n) : MAY[f.kind].test(n)); return touched.length > 0 })())
     // The new file is read anew, and what is told of it from here on comes from that, not from the steps.
-    const again = changed ? f.kind === 'book' ? new Book(Zip.open(now)) : new Paper(now, f.kind, { name: f.name }) : null, stands = again && asItIs(again)
+    const again = changed ? f.kind === 'book' ? new Book(Zip.open(now)) : new Paper(now, f.kind, { name: f.name }) : null, facts = again && asItIs(again), stands = facts && leftOver(again, steps) + facts
     const result = { file: f.name, did, ...(out.left.length && { left_on_purpose: { why: 'Each was read in its sentence and does not mean what was to be changed, such as a pair like “his or her”, a name, or a part of an address for mail or the web, which would no longer work. That is as it should be. Say in a few words what kind they are; do not offer to change them.', places: rows(out.left, out.changes) } }), ...(out.open.length && { not_decided: { why: 'No sure answer was found for these, so they are as they were. Look at them, and set them with set, or tell the user.', places: rows(out.open, out.changes) } }), ...(out.also.size && { also_there: `Not touched, because nobody asked: ${[...out.also].slice(0, 14).map(([w, n]) => `${w} (${n})`).join(', ')}. Tell the user only if it matters for what they want.` }) }; if (doc.notes?.length) more.push(...doc.notes.map(n => `${n}.`))
     if (out.hidden.length) more.push(`The old word also stands in ${[...new Set(out.hidden)].join(', ')}. That was not touched. A formula that counts the old word may now find nothing: look at it, and change it with cells or sheet if that is what the user wants.`)
     if (many.calls) { result.checked = `The new file was read again: only the words of these changes are different, everything else is the same as before.`; this.emit('cost', { calls: many.calls, ...many.tokens, ms: Date.now() - t0 }) } if (more.length) result.note = more.join(' ')
@@ -129,7 +131,7 @@ Slides: {do:"slide", add:"Two Content" or true, title:"…", body:["…","  deep
     this.#tried = null; if (!changed) return { ...result, status: 'done', outcome: 'Nothing in the file is different, so it was not written.' }
     if (copy) { await still.ready(); const to = beside(f.at, 'changed'); writeFileSync(to, now, { flag: 'wx' }); this.files.made(to); return { ...result, status: 'done', written: true, outcome: `The changed copy is “${path.basename(to)}”, beside the first one, which is as it was.` } }
     // While it was held they may have opened the file, so that is looked at once more.
-    do { await still.ready(); await this.#busy(f, false) } while (still.held() || !still()); await this.keep.put(f.at, now, { mark, what: did.join('; ') }); return { ...result, ...(f.mark && { note: [result.note, f.mark].filter(Boolean).join(' ') }), status: 'done', written: true, outcome: 'Saved. The version from before is kept for 30 days; undo: true brings it back.' }
+    do { await still.ready(); await this.#busy(f, false) } while (still.held() || !still()); await this.keep.put(f.at, now, { mark, what: did.join('; ') }); this.#answers.clear(); return { ...result, ...(f.mark && { note: [result.note, f.mark].filter(Boolean).join(' ') }), status: 'done', written: true, outcome: 'Saved. The version from before is kept for 30 days; undo: true brings it back.' }
   }
   async #undo(f, still) { const back = await this.#busy(f, false); let u; try { await still.ready(); u = await this.keep.undo(f.at) } finally { await back?.() } if (!u) return { error: 'There is no earlier version of this file from Claudius.' }; if (u.beside) this.files.made(u.at); return { file: f.name, status: 'done', written: true, outcome: u.beside ? `The file was changed by somebody else since, so it was left alone. The version from before is beside it: “${path.basename(u.at)}”.` : `“${short(f.name)}” is again as it was before the last change (${short(u.what, 160)}).` } }
 

@@ -44,3 +44,17 @@ test('the check at the end reads the finished file, and nobody is asked to look 
   l.took('change_file', { file: 'f1', steps: [{ do: 'contents' }] }, { ...did, as_it_is_now: 'Table of contents: a real one' }); const w = l.verdict({ said: 'Now it is done.' }); assert.ok(!/contents: none/.test(w.judge) && /a real one/.test(w.judge))
   const k = job(); k.took('change_file', { file: 'f1', steps: [{ do: 'headings' }] }, did); assert.ok(k.verdict({ said: 'All is done.' }).review, 'without that look one is asked for, as before')
 })
+test('what is left of an old name is told with its places', async () => {
+  const { put, go } = make(), at = put('f.docx', fresh.word({ text: 'Smith Tools sells ropes.\n\nEverybody at Smith knows this.\n\nCome to Smith Street 4.' }))
+  const r = await go('f.docx', [{ do: 'swap', words: [{ from: 'Smith Tools', to: 'Miller Tools' }] }]); assert.match(r.as_it_is_now, /still stand.*“Smith knows” 1 time.*“Smith Street” 1 time/); assert.ok(!/still stand/.test((await go('f.docx', [{ do: 'swap', words: [{ from: 'ropes', to: 'nets' }] }])).as_it_is_now)); assert.equal(lines(at)[0], 'Miller Tools sells nets.')
+})
+test('a part that is not ticked off is no reason to be sent back when the file shows it', () => {
+  const l = new Ledger(); l.begin('Put this report right for me: all chapter titles should be real headings, it needs a table of contents at the front, page numbers at the bottom, and a caption under every picture.'); assert.ok(!l.proven('All is done.'))
+  l.took('change_file', { file: 'f1', steps: [{ do: 'headings' }] }, { file: 'R.docx', status: 'done', written: true, did: ['x'], as_it_is_now: 'y' }); assert.ok(l.proven('All is done.')); assert.ok(!l.proven('All but the captions is done. I could not do those.')); assert.ok(!l.proven('-')); l.took('change_file', { file: 'f1', undo: true }, { file: 'R.docx', status: 'done', written: true, outcome: 'back' }); assert.ok(!l.proven('All is done.'))
+})
+test('what was only tried is not asked again for the real run, and an answer is not kept after that', async () => {
+  let asked = 0; const files = new Files({ user: path.join(dir, 'user') }), change = new Change({ files, look: async () => '', one: async () => { asked++; return { text: '1|red|blue' } } }), at = path.join(docs, 'g.docx'); writeFileSync(at, fresh.word({ text: 'A red boat.\n\nEnd.' })); files.give([at])
+  const steps = [{ do: 'edit', task: 'Make the boat blue.' }], t = await change.call('change_file', { file: 'g.docx', steps, try: true }), n = asked; assert.ok(!t.error, t.error); assert.ok(n > 0); assert.equal(lines(at)[0], 'A red boat.')
+  const r = await change.call('change_file', { file: 'g.docx', steps: [...steps, { do: 'insert', after: 2, texts: ['More.'] }] }); assert.ok(!r.error, r.error); assert.equal(asked, n); assert.deepEqual(lines(at), ['A blue boat.', 'End.', 'More.'])
+  await change.call('change_file', { file: 'g.docx', undo: true }); await change.call('change_file', { file: 'g.docx', steps: [...steps, { do: 'insert', after: 1, texts: ['Other.'] }] }); assert.ok(asked > n)
+})

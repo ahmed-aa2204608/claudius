@@ -19,6 +19,13 @@ function pages(doc) {
   if (size < 3500) return `${overview(doc)}\nThe whole text:\n${l.filter(p => p.text.trim()).map(p => `[${p.no}]${p.cell ? ' in a table:' : ''}${say(p, 600).replace(/^\[\d+\]/, '')}`).join('\n')}`
   const some = full.length > 60 ? [...full.slice(0, 6), null, ...full.slice(-6)] : full; for (const p of some) out.push(p ? say(p, full.length > 60 ? 100 : 70) : '…'); return `${l.length} paragraphs.\n${overview(doc)}\nLines, cut short:\n${out.join('\n')}`
 }
+// After one name was put in place of another: where does a part of the old one still stand? “Smith Tools” to “Miller Tools” leaves “at
+// Smith they know” as it was, and only a person or Claude can tell which of these are meant. Numbers of four digits and more count too.
+export function leftOver(doc, steps) {
+  if (doc.sheets) return ''; const words = new Set(); for (const s of steps) if (s.do === 'swap' && !s.who && s.where === undefined) for (const w of s.words ?? [s]) { const to = String(w?.to ?? '').toLowerCase(); for (const t of String(w?.from ?? '').split(/[^\p{L}\p{N}]+/u)) if ((/^\p{Lu}\p{L}{3,}$/u.test(t) || /^\d{4,}$/.test(t)) && !to.includes(t.toLowerCase())) words.add(t.toLowerCase()) }
+  const out = []; for (const w of words) { const seen = new Map(); for (const p of doc.list('all')) for (const m of p.text.matchAll(new RegExp(`(\\S+\\s+)?\\S*${w}\\S*(\\s+\\S+)?`, 'giu'))) { const k = short(m[0].slice((m[1] ?? '').length), 40).replace(/[.,;:!?)]+$/, ''), a = seen.get(k) ?? { n: 0, eg: short(p.text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20), 90) }; a.n++; seen.set(k, a) } if (seen.size) out.push([...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([k, a]) => `“${k}” ${a.n} ${a.n === 1 ? 'time' : 'times'} (…${a.eg}…)`).join('; ')) }
+  return out.length ? `Parts of the old words that still stand in the file, to be judged one by one: ${out.join('; ')}\n` : ''
+}
 export function asItIs(doc) {
   try {
     if (doc.sheets) return cut(table.outline(doc)); if (doc.kind === 'deck') return cut(slides(doc)); if (doc.kind === 'word') return cut(pages(doc))
