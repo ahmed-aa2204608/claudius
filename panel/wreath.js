@@ -1,4 +1,4 @@
-// The mark at the top of the browser panel shows what Claudius is doing.
+// The wreath at the top of the browser panel shows what Claudius is doing.
 import { Wreath } from '/feel.js'
 const c = document.getElementById('wreath'), g = c.getContext('2d'), size = 52, px = Math.max(2, devicePixelRatio || 1) * size, w = new Wreath(), calm = w.calm = matchMedia('(prefers-reduced-motion:reduce)').matches; c.width = c.height = px
 const MOOD = { ready: 'rest', working: 'working', paused: 'paused', listening: 'listening', stopped: 'closed', closed: 'closed', connecting: 'closed' }; let running = false, last = 0, until = 0

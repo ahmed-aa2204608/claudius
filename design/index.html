@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claudius: design preview</title>
-<meta name="claude:search" content="A live, clickable design preview of Claudius, a small voice and text helper that works on your computer. Play its scenes to see the parachute emblem, the glass bar, the pointer, hand-drawn notes, the written reply and the card that asks first. Also: motion study, app mock-up, animated prototype.">
+<meta name="claude:search" content="A live, clickable design preview of Claudius, a small voice and text helper that works on your computer. Play its scenes to see the wreath emblem, the glass bar, the leaf pointer, hand-drawn notes, the written reply and the card that asks first. Also: motion study, app mock-up, animated prototype.">
 <style>
 :root { --slow:1; --ink:#0d1512; --paper:#f4f7f5; --soft:#a7b5ae; --leaf:#d97757; --gold:#ffc857; --stop:#ff6b86; --out:cubic-bezier(.22,1,.36,1); color-scheme:dark; }
 * { box-sizing:border-box; min-width:0; } [hidden] { display:none!important; }
@@ -80,7 +80,7 @@ if (matchMedia('(prefers-reduced-motion:reduce)').matches) $('#calm').checked = 
 const calm = () => $('#calm').checked, night = () => $('#night').checked, CUT = Symbol('cut')
 const wait = ms => { const mine = run; return new Promise((ok, no) => timers.push({ at: clock + ms / 1000, go: () => mine === run ? ok() : no(CUT) })) }
 const box = e => { const a = e.getBoundingClientRect(), b = stage.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height } }, mid = e => { const r = box(e); return { x: r.x + r.w * 0.5, y: r.y + r.h * 0.58 } }
-const nest = () => { const r = box(bar); return { x: r.x + 23, y: r.y + 36 } }
+const nest = () => { const r = box(bar); return { x: r.x + 23, y: r.y + 23 } }
 
 // ---- the page it works on
 const list = [['17:00', 'Life drawing', 'Studio 2, 6 places left', '85'], ['18:00', 'Pottery', 'Kiln room, 2 places left', '60'], ['19:30', 'Bookbinding', 'Library, 9 places left', '70']]
@@ -157,8 +157,8 @@ export function frame(dt) {
   const w = stage.clientWidth, h = stage.clientHeight; for (const g of [over, below]) { size(g.canvas, w, h); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, w, h) }
   for (const i of inks) i.draw(below, night() ? 'rgba(10,14,12,.55)' : 'rgba(255,255,255,.8)'); pointer.draw(over, calm())
 }
-// ---- the icon: the same mark on a tile
-export function icon(c, px) { const g = c.getContext('2d'); c.width = c.height = px; g.scale(px / 100, px / 100); g.beginPath(); g.roundRect(9, 9, 82, 82, 19); const f = g.createLinearGradient(0, 9, 0, 91); f.addColorStop(0, '#3a2219'); f.addColorStop(1, '#140c08'); g.fillStyle = f; g.fill(); const w = new Wreath(); w.set('listening'); for (let i = 0; i < 90; i++) w.step(1 / 60); g.translate(50, 52); w.draw(g, 66) }
+// ---- the icon: the wreath in a tile of the same glass. mac/icon.swift draws the same for the Mac
+export async function icon(c, px) { const i = new Image(); i.src = 'icon.svg'; await i.decode(); c.width = c.height = px; c.getContext('2d').drawImage(i, 0, 0, px, px) }
 icon($('#icon'), 184)
 Object.assign(window, { act, scenes, frame, wreath, pointer, icon, setMood: mood })
 const tick = t => { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (!window.still) frame(dt * speed); requestAnimationFrame(tick) }

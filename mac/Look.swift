@@ -1,5 +1,5 @@
-// How Claudius looks on the screen. One light does everything: it hangs under the
-// parachute in the bar, flies out as a pointer to press things, shrinks to a dot to
+// How Claudius looks on the screen. One light does everything: it lives in the
+// wreath in the bar, flies out as a pointer to press things, shrinks to a dot to
 // write and draw, and comes home again. Clicks go through all of it.
 // Places are counted from the top left of the main display, downwards.
 import AppKit
@@ -418,7 +418,7 @@ final class Ground {
     over.frame = CGRect(x: 0, y: tall - y, width: host.bounds.width, height: y); leaf.frame = CGRect(x: middle - 50, y: tall - 128, width: 100, height: 60); under.frame = seen > 0.01 ? f : .zero; under.cornerRadius = r; CATransaction.commit()
   }
 
-  // ---- the mark while it moves: one turn of it, as pictures from the page, which the display repeats by itself.
+  // ---- the leaves while they ripple: one turn of it, as pictures from the page, which the display repeats by itself.
   private let film = NSView(), reel = CALayer(); private var reelKey = "", want = "", reelled: [NSValue] = []
   var leaves: String { "\(!film.isHidden && reel.animation(forKey: "roll") != nil ? "display" : "page")" }
   func roll(_ key: String, _ png: String?, beat: Double, n: Int, row: Int, at: Double, _ on: @escaping () -> Void) {
@@ -451,7 +451,7 @@ final class Ground {
       if bare != (s.glass == nil) { s.glass?.removeFromSuperview(); s.glass = bare ? nil : Ground.pane(light); if let g = s.glass { host.addSubview(g, positioned: .below, relativeTo: s.colour) }; s.drawn = [] } else if let g = s.glass { Ground.tint(g, light) }
       s.near.shadowOpacity = light ? 0.13 : 0.27; s.far.shadowOpacity = light ? 0.2 : 0.53; s.shine.isHidden = light || wear.own && s === tablet || s === tablet && drop
     }
-    disc.colour.layer?.backgroundColor = Tone.cg("#101815", bare ? 1 : 0.77); disc.colour.layer?.borderColor = edge(false); disc.colour.layer?.borderWidth = 0.5        // the canopy needs a dark ground, also in the light look
+    disc.colour.layer?.backgroundColor = Tone.cg("#c4623f"); disc.colour.layer?.borderWidth = 0        // the page draws the glass of the wreath over it
     let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#a2452a" : "#e08668") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
   }
   static var newest: Bool {
