@@ -21,8 +21,13 @@ export function openPanel(run, browser = false, { system = process.platform, bar
   if (browser || system !== 'darwin' || !there(macApp)) { link(run); return 'browser' }
   start('open', [macApp], { stdio: 'ignore', detached: true }).on('error', () => link(run)).unref(); return 'bar'
 }
-export function openLink({ port, key }) {
-  const link = `http://localhost:${port}/#${key}`
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [link]] : process.platform === 'win32' ? ['explorer', [link]] : ['xdg-open', [link]]
+// On Windows a program without its folder is looked for in the folder where /claudius was typed first, so it is named in full. And a name
+// such as localhost can lead to ::1, where another user of the PC may listen and would get the key, so there the number is used.
+export function opener({ port, key }, { system = process.platform, env = process.env } = {}) {
+  if (system === 'win32') return [path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [`http://127.0.0.1:${port}/#${key}`]]
+  return [system === 'darwin' ? 'open' : 'xdg-open', [`http://localhost:${port}/#${key}`]]
+}
+export function openLink(run) {
+  const [cmd, args] = opener(run)
   spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
 }

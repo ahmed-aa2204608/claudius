@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import { blockedSite, mayPay, mustPress, needsYesOnWeb, needsYesToOpen, plainKeys, presses, privateField, risky, sameLink, siteOf, still } from './guard.mjs'
 import { BITS, BOTH, BUSY, CALENDAR, CHOSEN, CLICKS, DRAWING, DRAWN, HUNT, LETGO, LONG, MORE, OFFERS, PICK, PUSH, PUT, SCROLLER, STANDS, TAKEN, WRITES, WRITTEN, bits, dated, dayOf, number, pointed, tame, way } from './gestures.mjs'
 import { onward } from './hands.mjs'
+import { Places } from './os/places.mjs'
 import { ABOUT_COOKIES, CLOSE, DECLINE, OVERLAY, OVERLAYS, SKIP, SKIP_AD, best, closer } from './overlay.mjs'
 import { PRESS, aim, check, clip, labelOf, report, target } from './pick.mjs'
 import { PROGRAM, READ, Shelf, changes, png, shifted, squares } from './play.mjs'
@@ -84,7 +85,7 @@ export class Web extends EventEmitter {
   files = new FileShow()
   embeds = new Set()          // sites where the embedded part may be used too
 
-  constructor({ driver, ask, ownPort, draws, own = false, free = () => false, shows = () => false, pointer = null, covered = async () => false }) { super(); Object.assign(this, { driver, ask, ownPort, draws, own, free, shows, pointer, covered, fresh: true }) }
+  constructor({ driver, ask, ownPort, draws, own = false, free = () => false, shows = () => false, pointer = null, covered = async () => false, system = process.platform }) { super(); Object.assign(this, { system, driver, ask, ownPort, draws, own, free, shows, pointer, covered, fresh: true }) }
   forget() { this.approved.clear(); this.embeds.clear(); this.target = this.tab = this.view = this.listed = null }
 
   tools = [
@@ -464,6 +465,7 @@ export class Web extends EventEmitter {
   async #file({ file, ...args }, hands) {
     file = String(file ?? '').replace(/^~(?=\/)/, process.env.HOME ?? '~')
     if (!/^(\/|[A-Za-z]:\\)/.test(file)) return { error: 'Give the full path of the file.' }
+    const odd = this.system === 'win32' && Places.prototype.odd(file); if (odd) return { error: `This file is not opened: ${odd}.` }        // asking for one on another computer would already send it the person's name
     if (!VIDEO_FILE.test(file)) return { error: 'Only video files can be watched: mp4, mov, m4v, webm, mkv.' }
     if (!this.approved.has(file)) {
       const a = await this.ask({ kind: 'app', title: 'Let Claudius watch this video file?', detail: clip(file, 200) })

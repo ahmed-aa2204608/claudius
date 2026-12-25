@@ -4,7 +4,7 @@
 // Everything it does to Windows goes through run and get, so that tests can put a stand-in there.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { home as ourHome } from '../place.mjs'
@@ -28,17 +28,21 @@ export class Setup {
     this.fresh = `${to}.new`; this.old = `${to}.old`; this.system = env.SystemRoot ?? 'C:\\Windows'
   }
   get #ours() { return existsSync(path.join(this.to, MARK)) }
+  // The two folders beside it are only cleared away when they are ours too, or empty. The mark goes last, so that one that is left half cleared is still known.
+  #foreign(l = [this.old, this.fresh]) { return l.find(d => existsSync(d) && !existsSync(path.join(d, MARK)) && readdirSync(d).length) }
+  #clear(d) { if (!existsSync(d)) return; const gone = f => rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); if (!lstatSync(d).isSymbolicLink()) for (const f of readdirSync(d).filter(f => f !== MARK)) gone(path.join(d, f)); gone(d) }
   #sys(...p) { return path.win32.join(this.system, 'System32', ...p) }
   // Values go along in the environment and never inside the command, so that no sign in a path can change its meaning.
   #powershell(text, values = {}) { return this.run(this.#sys('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', text], { env: values }) }
 
   async install() {
     if (path.resolve(this.from) === path.resolve(this.to)) stop('Run the installer from the source folder, not from the installed copy.')
+    const other = this.#foreign(); if (other) stop(`There is already something else at ${other}. Nothing was changed.`)
     if (existsSync(this.old) && !existsSync(this.to)) renameSync(this.old, this.to)        // it was cut off in the middle last time
     if (existsSync(this.to) && !this.#ours) stop(`There is already something else at ${this.to}. Nothing was changed.`)
     const code = this.claude(); if (!code) stop(`${MISSING} Then run this again. Nothing was changed.`)
     try {
-      rmSync(this.fresh, { recursive: true, force: true }); mkdirSync(this.fresh, { recursive: true })
+      this.#clear(this.fresh); mkdirSync(this.fresh, { recursive: true }); writeFileSync(path.join(this.fresh, MARK), '{}')
       for (const p of PARTS) if (existsSync(path.join(this.from, p))) cpSync(path.join(this.from, p), path.join(this.fresh, p), { recursive: true, preserveTimestamps: true })
       this.#shell(); await this.#driver()
       writeFileSync(path.join(this.fresh, MARK), JSON.stringify({ installed: new Date().toISOString(), version: JSON.parse(readFileSync(path.join(this.from, 'package.json'), 'utf8')).version, driver: DRIVER.version }))
@@ -77,7 +81,7 @@ export class Setup {
     }
     const s = String(this.#powershell('$s = Get-AuthenticodeSignature -LiteralPath $env:CLAUDIUS_FILE; "$($s.Status)|$($s.SignerCertificate.Subject)"', { CLAUDIUS_FILE: exe }).stdout ?? '').trim()
     if (!s.startsWith('Valid|')) stop(`The screen driver is not validly signed (${s.split('|')[0] || 'no answer'}), so it is not used.`)
-    if (!/(?:^|[,="\s])Cua AI, Inc\./.test(s)) stop('The screen driver is signed by somebody else than its makers, so it is not used.')
+    if (!/(?:^Valid\||, )(?:CN|O)=(?:"Cua AI, Inc\."|Cua AI, Inc\.)(?=,|$)/.test(s)) stop('The screen driver is signed by somebody else than its makers, so it is not used.')
     this.signer = s.slice(6); writeFileSync(path.join(out, note), `${sum(readFileSync(exe))}\n`)
   }
 
@@ -94,7 +98,7 @@ export class Setup {
   async #swap(code) {
     const kept = existsSync(this.setup) ? readFileSync(this.setup, 'utf8') : null; let away = false
     try {
-      rmSync(this.old, { recursive: true, force: true }); if (existsSync(this.to)) { await this.#move(this.to, this.old); away = true }
+      this.#clear(this.old); if (existsSync(this.to)) { await this.#move(this.to, this.old); away = true }
       await this.#move(this.fresh, this.to)
       // The bar starts the service with this, as on the Mac. It may not know the PATH of a terminal, so the folders are named.
       const search = [...new Set([code.at, path.dirname(this.node), this.#sys(), this.system, this.#sys('Wbem'), this.#sys('WindowsPowerShell', 'v1.0')].filter(Boolean))].join(';')
@@ -105,7 +109,7 @@ export class Setup {
       try { rmSync(this.fresh, { recursive: true, force: true }) } catch {}
       throw new Error(`The new version could not be put in its place: ${e.message}. ${away ? back ? 'The old one is back.' : `The old one is at ${this.old}. Run this again to put it back.` : this.#ours ? 'The version you have was not changed.' : 'Nothing was installed.'}`)
     }
-    try { rmSync(this.old, { recursive: true, force: true }) } catch {}        // goes with the next update otherwise
+    try { this.#clear(this.old) } catch {}        // goes with the next update otherwise
   }
 
   // /claudius in Claude Code. Somebody else's command of that name stays.
@@ -126,7 +130,7 @@ export class Setup {
       await this.#close(); for (const f of readdirSync(this.to).filter(f => f !== MARK)) gone(path.join(this.to, f))        // the mark goes last, so that this can be run again if it breaks off
       gone(path.join(this.to, MARK)); try { gone(this.to) } catch {}        // the empty folder stays when a terminal stands in it
     }
-    for (const d of [this.old, this.fresh]) gone(d)
+    for (const d of [this.old, this.fresh]) if (!this.#foreign([d])) this.#clear(d)
     rmSync(this.link, { force: true }); rmSync(this.setup, { force: true }); if (existsSync(path.join(this.skill, MARK))) rmSync(this.skill, { recursive: true, force: true })
     // The switch “Open at sign-in” writes this entry. Without it there is nothing to take away, and the error is of no interest.
     this.run(this.#sys('reg.exe'), ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Claudius', '/f'])

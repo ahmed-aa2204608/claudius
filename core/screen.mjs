@@ -2,7 +2,7 @@
 // practice desk: tools, call() and perform().
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -11,6 +11,7 @@ import { blockedReason, blockedSite, isSecret, looksLike, messages, needsYes, pl
 import { Numbers } from './numbers.mjs'
 import { CLICKS, pointed, tame } from './gestures.mjs'
 import { onward } from './hands.mjs'
+import { Places } from './os/places.mjs'
 import { helper as windows } from './os/win.mjs'
 import { realKeys } from './os/winkeys.mjs'
 import { SKIP, SKIP_AD, best, closer } from './overlay.mjs'
@@ -63,9 +64,11 @@ const tail = (e, b) => ({ x: Math.min(e.frame.x + e.frame.w, b.x + b.width) - 4,
 // The three round buttons that every window has. Few programs drawn by themselves say what they are.
 const ROUND = ['close', 'minimise', 'zoom']
 
+const EXPLORER = /^explorer(\.exe)?$/i
+
 export class Screen extends EventEmitter {
-  constructor({ driver, ask, shows = () => false, pointer = null, covered = async () => false, ownPort, everyday = everydayBrowser, avoid = () => null, titled = async () => '', idle: quiet = idle, age: since = age, system = process.platform, helper = windows }) {
-    super(); Object.assign(this, { system, helper, win: system === 'win32', os: system === 'win32' ? 'Windows' : 'macOS', shows, pointer, covered, ownPort, browser: everyday, avoid, titled, playing: null, fresh: true })
+  constructor({ driver, ask, shows = () => false, pointer = null, covered = async () => false, ownPort, everyday = everydayBrowser, avoid = () => null, titled = async () => '', idle: quiet = idle, age: since = age, system = process.platform, helper = windows, folder = at => { try { return statSync(at).isDirectory() } catch { return false } } }) {
+    super(); Object.assign(this, { system, helper, folder, win: system === 'win32', os: system === 'win32' ? 'Windows' : 'macOS', shows, pointer, covered, ownPort, browser: everyday, avoid, titled, playing: null, fresh: true })
     if (this.win) this.tools = JSON.parse(JSON.stringify(this.tools).replaceAll('[\\"cmd\\",\\"s\\"]', '[\\"ctrl\\",\\"s\\"]').replace('"shift","cmd","alt","ctrl"', '"shift","ctrl","alt"'))
     this.driver = driver
     this.ask = ask                 // shows the user a yes/no question
@@ -183,6 +186,9 @@ export class Screen extends EventEmitter {
 
   async #open(app, file, hands, epoch) {
     if (file && !(this.win ? /^[a-z]:[\\/]/i : /^[~/]/).test(file)) return { error: 'Only files on this computer can be opened, by full path.' }
+    const odd = file && this.win && Places.prototype.odd(file); if (odd) return { error: `This file is not opened: ${odd}.` }
+    // Given a file, the Explorer starts it: a program as well, and anything else in an app that nobody was asked about.
+    if (file && this.win && EXPLORER.test(app.bundle_id) && !this.folder(file)) return { error: 'The Explorer only opens folders here. To open a file, name the app for it.' }
     if (!await hands.ready(epoch)) return { error: 'The user stopped this or said something new.' }
     // Already there to be seen: opening it once more would only take time.
     if (!file && app.pid) { const w = await this.#window(app); if (!w.error && w.there) return this.#look(app, w, {}) }
@@ -210,7 +216,7 @@ export class Screen extends EventEmitter {
       : shown.find(w => w.window_id === keep) ?? pool.find(w => w.title && w.layer !== 8) ?? [...pool].sort((a, b) => area(b) - area(a))[0]
     if (!base) return { error: title ? `${app.name} has no window called ${title}.` : `${app.name} has no open window.` }
     // On Windows the Control Panel, the place for passwords and the box that starts programs are windows of the Explorer.
-    const off = this.win && /^explorer(\.exe)?$/i.test(app.bundle_id) && blockedReason({ name: base.title }, this.system); if (off) return { error: `The window “${clip(base.title, 60)}” is off limits because ${off}. Tell the user.` }
+    const off = this.win && EXPLORER.test(app.bundle_id) && blockedReason({ name: String(base.title ?? '').replace(/\s[-–—]\s(?:\S+[ -])?(?:explorer|explorateur.*|explorador.*)$/i, '') }, this.system); if (off) return { off, error: `The window “${clip(base.title, 60)}” is off limits because ${off}. Tell the user.` }
     if (!app.pid) { const more = (await this.driver.call('list_windows', { pid: base.pid })).data.windows; if (more?.length) all = more }
     const loose = w => { const l = w.layer ?? 0; return (l === 0 && !w.title) || l === 3 || l === 8 || l === 101 || (l > 19 && l < 27 && w.bounds?.height > 60) }
     const pops = all.filter(w => w.window_id !== base.window_id && on(w) && !w.kind && high(w) > high(base) && w.bounds?.width >= 40 && w.bounds?.height >= 24 && loose(w)).sort((a, b) => high(b) - high(a)).slice(0, 4)
@@ -660,6 +666,8 @@ export class Screen extends EventEmitter {
   async #step(step, ctx, expect) {
     const { app } = step, view = () => this.views.get(app.bundle_id), stopped = { ok: false, message: 'The user stopped this or said something new.' }
     const again = async () => { const w = await this.#settled(app, null, step.win, 0); return w.error ? w : this.#read(app, w) }
+    // The window of the Explorer can become the Control Panel between two steps.
+    if (this.win && EXPLORER.test(app.bundle_id)) { const w = await this.#window(app, null, step.win.window_id); if (w.off) return { ok: false, message: w.error } }
     if (step.do === 'wait') return this.#pause(step, ctx, again, view)
     // The field before has gone where its text says already, such as a sheet to a cell. A Return meant for that field would now act there and go one further.
     const taken = this.taken; this.taken = null; if (taken && taken === this.batch && step.do === 'key' && step.keys?.length === 1 && /^(return|enter)$/i.test(step.keys[0]) && !(step.times > 1)) return { ok: true, message: 'Left out Return: the field had taken its text already' }
@@ -752,11 +760,11 @@ export class Screen extends EventEmitter {
     // A double click on a button presses it too, and so does setting a switch. In a list of files it only opens something.
     const presses = (loose && ['click_at', 'double_click'].includes(step.do) && (label || looksLike(hint))) || (['double_click', 'set'].includes(step.do) && PRESS.has(el?.role) && el.role !== 'treeitem')
     // Return and the space bar press the button that has the focus.
-    const focus = step.do === 'key' ? [el, ...v?.items.values() ?? []].find((e, i) => e && (!i || e.focused === true) && PRESS.has(e.role)) : null
+    const focus = step.do === 'key' ? [el, ...v?.items.values() ?? []].find((e, i) => e && (!i || e.focused === true) && PRESS.has(e.role)) ?? this.#onto(v, box) : null
     // In a pop-up Return presses a button that seldom has the focus, so the names of all of them are looked at.
     const within = e => { for (let q = e, i = 0; q && i < 12; q = byIndex.get(q.parent_index), i++) if (['sheet', 'dialog', 'systemdialog'].includes(q.role) || /dialog/i.test(q.subrole ?? '')) return true; return false }, byIndex = new Map([...v?.items.values() ?? []].map(e => [e.element_index, e]))
-    const buttons = step.do === 'key' && dialog ? (box ? box.press : [...byIndex.values()].filter(e => (this.win && this.tabbed) || within(e))).filter(e => e.role === 'button' && e.enabled !== false).map(name).filter(Boolean) : []
-    const asIf = presses ? { ...step, do: 'click' } : loose && step.do === 'double_click' ? { ...step, do: 'click_at' } : drop ? { ...step, dropOn: drop.label } : step, about = { text, dialog, buttons, hint, focus: focus ? name(focus) : '' }
+    const buttons = (step.do === 'key' || this.win && step.do === 'type' && !el) && dialog ? (box ? box.press : [...byIndex.values()].filter(e => (this.win && this.tabbed) || within(e))).filter(e => (e.role === 'button' || this.win && e.role === 'menuitem') && e.enabled !== false).map(name).filter(Boolean) : []
+    const asIf = presses ? { ...step, do: 'click' } : loose && step.do === 'double_click' ? { ...step, do: 'click_at' } : drop ? { ...step, dropOn: drop.label } : step, about = { text, dialog, buttons, hint, focus: focus ? name(focus) : '', ...(this.win && { opens: step.do === 'double_click' || !!step.more, field: !!el || [...v?.items.values() ?? []].some(e => FIELD.test(e.role)) }) }
     const question = needsYes(asIf, label.slice(0, 60), app, about, this.system) ?? (drop ? this.#dragAsks(step, app, drop, about) : null)
     if (question) {
       const a = await this.ask({ kind: 'step', title: `${question}${step.times > 1 ? `, ${step.times} times` : ''}?`, detail: `${sends ? `“${clip(this.typed, 80)}”${goes ? ` in “${clip(goes, 60)}”` : ''}. ` : ''}In ${app.name}${win.title ? `, window “${clip(win.title, 50)}”` : ''}.${step.text ? ` Text: “${clip(step.text, 140)}”` : ''}` })
@@ -795,7 +803,9 @@ export class Screen extends EventEmitter {
     // The pointer goes there first, so that the press can be seen.
     if (this.shows() && at) { await this.pointer?.go(at.x, at.y, ['type', 'set'].includes(step.do) ? 'type' : step.do); if (!await ctx.ready()) return stopped }
 
-    if (step.do === 'key') { if (/^(tab|up|down|left|right)$/i.test(step.keys?.at(-1) ?? '')) this.tabbed = true } else if (!['scroll', 'hover'].includes(step.do)) this.tabbed = false
+    if (step.do === 'key') { if (/^(tab|up|down|left|right)$/i.test(step.keys?.at(-1) ?? '')) this.tabbed = true } else if (!['scroll', 'hover'].includes(step.do)) this.tabbed = this.win && step.do === 'type' && /\t/.test(step.text ?? '')
+    // On Windows a button that was pressed keeps the focus, and nobody says so. Return and the space bar would press it once more.
+    if (this.win && !['key', 'scroll', 'hover'].includes(step.do)) this.onto = CLICKS.has(step.do) && PRESS.has(over?.role) ? { id: win.window_id, role: over.role, name: name(over) } : null
     this.acted = v ? this.#sign(win, [...v.seen]) : null; this.old = true; this.pressed = ['click', 'double_click', 'click_at', 'key', 'menu'].includes(step.do)
     if (['click', 'type', 'set'].includes(step.do) && el && FIELD.test(el.role)) { this.into = label; this.where = v?.win.title ?? '' }
     this.leads = (['click', 'double_click', 'click_at'].includes(step.do) && !(over && FIELD.test(over.role))) || step.do === 'menu' || (step.do === 'key' && (step.keys?.length > 1 || /^(return|enter)$/i.test(step.keys?.[0] ?? '')))
@@ -864,6 +874,8 @@ export class Screen extends EventEmitter {
     }
     return words.length ? { ok: false, message: `“${clip(step.until, 60)}” did not appear within ${took()}.` } : { ok: true, message: 'Waited' }
   }
+
+  #onto(v, box) { const o = this.onto; return this.win && o && !box && !this.tabbed && v?.win.window_id === o.id ? [...v.items.values()].find(e => e.role === o.role && clip(e.label ?? e.title) === o.name) ?? null : null }
 
   // The control at a point of the screen, in whatever is in front there.
   #under(v, p) {
