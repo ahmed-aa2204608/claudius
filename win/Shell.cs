@@ -26,6 +26,9 @@ namespace Claudius;
 record Run(int pid, int port, string key);
 
 static partial class Shell {
+  // For tests: what the shell did, one line each, when CLAUDIUS_SHELL_LOG names a file.
+  static readonly string logTo = Environment.GetEnvironmentVariable("CLAUDIUS_SHELL_LOG");
+  public static void Log(string what) { if (logTo is { Length: > 0 }) try { File.AppendAllText(logTo, $"{DateTime.Now:HH:mm:ss.fff} {what}\n"); } catch { } }
   public static readonly string Home = Environment.GetEnvironmentVariable("CLAUDIUS_HOME") is { Length: > 0 } h ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Claudius");
   public static Bar bar;
   public static int Run(string[] args) {
@@ -87,7 +90,7 @@ sealed class Bar : Form {
     c.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(Connect); };
     c.PermissionRequested += (_, e) => { e.State = e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny; };
     if (Sheet.Keep) Demo();
-    ready = true; Show(typing: Environment.GetEnvironmentVariable("CLAUDIUS_NOFOCUS") == null); Connect();
+    ready = true; Show(typing: false); Connect();        // it never takes the keyboard by itself
   }
 
   // For tests: the light flies, presses and draws on the main display, and a picture of only our drawings is saved.
@@ -147,7 +150,7 @@ sealed class Bar : Form {
   static readonly string Asleep = File.Exists(Path.Combine(AppContext.BaseDirectory, "asleep.png")) ? $"<img alt='' draggable='false' style='position:absolute;left:50%;top:32px;margin-left:-28px' width='56' height='56' src='data:image/png;base64,{Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "asleep.png")))}'>" : "";
 
   void Going(CoreWebView2NavigationStartingEventArgs e) {
-    var u = new Uri(e.Uri);
+    var u = new Uri(e.Uri); Shell.Log(u.Scheme == "data" ? "navigate data" : $"navigate {u.Scheme}://{u.Host}:{u.Port}{u.AbsolutePath}");
     if (u.Scheme == "about" && u.Fragment.Length > 1) { e.Cancel = true; switch (u.Fragment[1..]) { case "again": Connect(); break; case "quit": Quit(); break; case "details": Clipboard.SetText(why.Length > 0 ? why : " "); _ = web.CoreWebView2.ExecuteScriptAsync($"document.getElementById('details').textContent = {JsonSerializer.Serialize(Arabic ? "نُسخت" : "Copied")}; 0"); break; } return; }
     e.Cancel = !(u.Scheme is "about" or "data" || (u.Host == "localhost" && run != null && u.Port == run.port && u.AbsolutePath == "/bar"));
   }
@@ -276,14 +279,14 @@ sealed class Bar : Form {
   }
   public void Hide_() { if (counts) return; GiveBack(); shown = false; ShowWindow(Handle, 0); Js("hidden"); Attend(); }
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-  void Toggle() { if (shown && taken) Hide_(); else Show(typing: true); }
+  void Toggle() { Shell.Log($"toggle shown={shown} taken={taken}"); if (shown && taken) Hide_(); else Show(typing: true); }
   void NoActivate(bool on) { var x = GetWindowLong(Handle, GWL_EXSTYLE); SetWindowLong(Handle, GWL_EXSTYLE, on ? x | WS_EX_NOACTIVATE : x & ~WS_EX_NOACTIVATE); }
   // Takes the keyboard: only after a press into a field, or the shortcut. The window that had it gets it back afterwards.
   public void Take() {
     if (!shown) return; var f = GetForegroundWindow(); if (f != Handle && PidOf(f) != Environment.ProcessId) before = f;
-    if (!taken) { taken = true; NoActivate(false); } SetForegroundWindow(Handle); web.Focus(); Js("focus"); Attend();
+    if (!taken) { taken = true; NoActivate(false); } SetForegroundWindow(Handle); web.Focus(); Js("focus"); Attend(); Shell.Log($"take front-is-bar={GetForegroundWindow() == Handle}");
   }
-  void GiveBack() { if (!taken) return; taken = false; NoActivate(true); if (GetForegroundWindow() == Handle && before != IntPtr.Zero) SetForegroundWindow(before); keyLost = Environment.TickCount64; }
+  void GiveBack() { if (!taken) return; taken = false; NoActivate(true); if (GetForegroundWindow() == Handle && before != IntPtr.Zero) SetForegroundWindow(before); keyLost = Environment.TickCount64; Shell.Log($"give back front-is-before={GetForegroundWindow() == before}"); }
   void Attend() { var on = shown && (taken || inside) || talking; if (on != told) { told = on; Js("attending", on); } }
   public void Quit() { leaving = true; tray.Visible = false; foreach (var id in new[] { 1, 2 }) UnregisterHotKey(Handle, id); Application.ExitThread(); }
 
@@ -293,7 +296,8 @@ sealed class Bar : Form {
   void Shortcuts() {
     var saved = Shell.Read<JsonObject>("shell.json"); var list = HOT.ToList();
     if (saved?["hotVk"] is JsonNode sv && saved["hotMods"] is JsonNode sm) list.Insert(0, ((uint)sm.GetValue<double>(), (uint)sv.GetValue<double>(), saved["hotName"]?.GetValue<string>() ?? "your shortcut"));
-    foreach (var (mods, vk, name) in list) if (RegisterHotKey(Handle, 1, mods | 0x4000 /* no repeat */, vk)) { hotName = name; hotWorks = true; break; }
+    foreach (var (mods, vk, name) in list) if (RegisterHotKey(Handle, 1, mods | 0x4000 /* no repeat */, vk)) { hotName = name; hotWorks = true; break; } else Shell.Log($"shortcut taken: {name}");
+    Shell.Log($"shortcut: {hotName} works={hotWorks}");
     if (!hotWorks) hotName = HOT[0].name;
   }
   long hotAt;
@@ -324,6 +328,7 @@ sealed class Bar : Form {
     if (now - escLast < 1000) { escLast = 0; StopTask(); } else escLast = now;
   }
   void StopTask() {
+    Shell.Log("stop");
     if (talking) { talking = false; held = Pressed.Over; Voice.Ear?.LetGo(false); }
     Js("stop");
     if (run is Run r) Task.Run(async () => { try { using var q = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{r.port}/stop"); q.Headers.Add("x-claudius-key", r.key); await http.SendAsync(q); } catch { } });
@@ -336,9 +341,9 @@ sealed class Bar : Form {
     bool r = (GetAsyncKeyState(0xA3) & 0x8000) != 0, others = (GetAsyncKeyState(0xA2) & 0x8000) != 0 || (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x5B) & 0x8000) != 0;
     var now = Environment.TickCount64; if (!r) fresh = true;
     if (held == Pressed.No) { if (!r || others || !fresh || MouseButtons != MouseButtons.None) return; held = Pressed.Down; heldAt = now; Voice.Ear?.Press(); Attend(); return; }
-    if (!r) { var was = held; held = Pressed.No; fresh = true; if (was == Pressed.Talking) { talking = false; Voice.Ear?.LetGo(true); } else if (was == Pressed.Down) Voice.Ear?.LetGo(false); Attend(); return; }
+    if (!r) { var was = held; held = Pressed.No; fresh = true; Shell.Log($"talk let go was={was}"); if (was == Pressed.Talking) { talking = false; Voice.Ear?.LetGo(true); } else if (was == Pressed.Down) Voice.Ear?.LetGo(false); Attend(); return; }
     if (held != Pressed.Over && (others || Input.OtherKey() || MouseButtons != MouseButtons.None)) { var was = held; held = Pressed.Over; fresh = false; if (was == Pressed.Talking) talking = false; Voice.Ear?.LetGo(false); Attend(); return; }
-    if (held == Pressed.Down && now - heldAt >= 400) { held = Pressed.Talking; talking = true; Voice.Ear?.Hold(); if (!shown) Show(typing: false); Attend(); }
+    if (held == Pressed.Down && now - heldAt >= 400) { held = Pressed.Talking; talking = true; Shell.Log("talk held"); Voice.Ear?.Hold(); if (!shown) Show(typing: false); Attend(); }
   }
 
   void Tick() {
