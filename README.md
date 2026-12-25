@@ -1,3 +1,5 @@
+<img src="mac/icon-256.png" width="112" alt="The Claudius logo: a laurel wreath in glass on orange">
+
 # Claudius
 
 A small helper that sits at the top of your Mac's screen and does things for you in apps and on websites. You tell it what you want by typing or talking, watch it work, and can change its mind, pause it or stop it at any moment. It runs on [Claude Code](https://claude.com/claude-code), with your own Claude account.
@@ -10,13 +12,13 @@ This is an independent hobby project. It is not made by Anthropic.
 - **Listens while it works.** A new message changes the task without starting over. "No, wait" holds everything at once.
 - **Hold ⌃⌘ and talk.** Let go to send. Rest the mouse on something and say "what's this?" or "click this".
 - **Shows its steps.** Longer tasks have a list of steps that you can skip or add to.
-- **Keeps trying.** When one way does not work it takes another, and it stops when you say so, when nothing new helps, or when a rule forbids it. If Claude breaks off, the job goes on where it stood.
+- **Keeps trying.** When one way does not work it takes another, and it stops when you say so, when nothing new helps, or when a rule forbids it. If Claude breaks off, the job goes on where it stood. Before a longer job counts as done, a second look goes through what you asked for, part by part, and sends it back for what is missing.
 - **Shows you what only you can do,** such as signing in or a switch in the settings of the Mac. It opens the place, draws on the exact spot, waits until you have done it, and goes on.
 - **Does small things at once,** without asking Claude: "volume to 50%", "open Notes", "stop the video", "skip the ad".
 - **Remembers what you tell it to.** "Remember that I like short answers", "forget that ...". The list is yours to edit.
 - **Finds what you did before.** "What was that article from yesterday?" What you asked and what it answered is kept for 90 days, on your Mac only. You can search it and delete it.
 - **Reads files you give it or name:** PDF, Word, Excel, PowerPoint, text, tables and pictures, also the pictures inside a document. It finds the page. Give it a folder, and it compares or searches all the files in it at once.
-- **Changes Word, Excel and PowerPoint files, and makes new ones:** “change all the pronouns in this file from male to female”, “add a column with the tax and a chart”, “add a slide before the last one”. It works in the file itself, so a hundred pages take less than a minute, and fonts, links, notes and comments stay. Say “put it back” to undo.
+- **Changes Word, Excel and PowerPoint files, and makes new ones:** “change all the pronouns in this file from male to female”, “add a column with the tax and a chart”, “add a slide before the last one”. It works in the file itself, so a hundred pages take less than a minute, and fonts, links, notes and comments stay. It can add real headings, a table of contents and captions, put slides in another order, and mark the rows that meet a rule. After each change it reads the finished file and tells you what is left, such as an old name or price that still stands somewhere. Say “put it back” to undo.
 - **Watches videos** and tells you what was in them, and draws on the screen to show you where to click.
 - **Works on the side.** "Meanwhile, find three quiet hotels and put them in a file." A helper does that in the background while you go on with something else. Two work at a time. You can ask how they are doing, tell them something, pause or stop each one.
 - **Does things at a certain time:** "every weekday at 9, check this page for news", "in 20 minutes ...". It asks you before it makes a schedule. Schedules run only while Claudius is open, and it tells you what was missed.
