@@ -34,13 +34,21 @@ export async function word(file) {
   const notes = all.includes('word/footnotes.xml') ? say(await zip(['-p', file, 'word/footnotes.xml'])) : ''; return [`${body}${notes ? `\n\nFootnotes:\n${notes}` : ''}`]
 }
 
+// The slides in the order in which they are shown, which is not that of their file names: a new one often gets the name of one that
+// is gone. The numbers are the same as in outline_file and change_file, so hidden ones count too: [{ part, hidden }].
+const folder = (from, to) => to.startsWith('/') ? to.slice(1) : to.split('/').reduce((l, k) => k === '..' ? l.slice(0, -1) : k === '.' ? l : [...l, k], from.split('/').slice(0, -1)).join('/')
+const linksOf = xml => [...xml.matchAll(/<(?:\w+:)?Relationship\s([^>]*)>/g)].map(m => ({ id: attr(m[1], 'Id'), kind: (attr(m[1], 'Type') ?? '').split('/').at(-1), to: attr(m[1], 'Target') ?? '' }))
+async function inOrder(all, get) {
+  const main = 'ppt/presentation.xml', links = new Map(linksOf(await get('ppt/_rels/presentation.xml.rels')).map(l => [l.id, folder(main, l.to)])), ids = [...(await get(main)).matchAll(/<(?:\w+:)?sldId\s([^>]*)>/g)].map(m => /(?:^|\s)\w+:id="([^"]*)"/.exec(m[1])?.[1]), l = ids.map(id => links.get(id)).filter(n => n && all.includes(n))
+  return l.length ? l : numbered(all, /^ppt\/slides\/slide(\d+)\.xml$/).map(([n]) => n)
+}
 // One page for each slide, with the notes of the speaker.
 export async function slides(file) {
-  const all = await list(file), say = x => flow(x, { p: 'a:p', t: 'a:t', row: 'a:tr', cell: 'a:tc', gap: ['a:br'] }), out = []; let room = ROOM
-  for (const [n] of numbered(all, /^ppt\/slides\/slide(\d+)\.xml$/).slice(0, 500)) {
-    const x = await zip(['-p', file, n]); if ((room -= x.length) < 0) break; const rel = n.replace('slides/', 'slides/_rels/') + '.rels', notes = all.includes(rel) ? /notesSlides\/(notesSlide\d+\.xml)"/.exec(await zip(['-p', file, rel]))?.[1] : null
-    const spoken = notes && all.includes(`ppt/notesSlides/${notes}`) ? say((await zip(['-p', file, `ppt/notesSlides/${notes}`])).replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*type="(?:sldNum|dt|hdr|ftr)"[\s\S]*?<\/p:sp>/g, '')) : ''
-    out.push(`${say(x)}${spoken ? `\nNotes: ${spoken}` : ''}`)
+  const all = await list(file), get = async n => all.includes(n) ? zip(['-p', file, n]) : '', say = x => flow(x, { p: 'a:p', t: 'a:t', row: 'a:tr', cell: 'a:tc', gap: ['a:br'] }), out = []; let room = ROOM
+  for (const n of (await inOrder(all, get)).slice(0, 500)) {
+    const x = await get(n); if ((room -= x.length) < 0) break; const note = linksOf(await get(n.replace(/([^/]+)$/, '_rels/$1.rels'))).find(l => l.kind === 'notesSlide' || /notesSlides\//.test(l.to)), notes = note && folder(n, note.to)
+    const spoken = notes && all.includes(notes) ? say((await get(notes)).replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*type="(?:sldNum|dt|hdr|ftr)"[\s\S]*?<\/p:sp>/g, '')) : ''
+    out.push(`${/<(?:\w+:)?sld\b[^>]*\sshow="(?:0|false)"/.test(x) ? '(This slide is hidden.)\n' : ''}${say(x)}${spoken ? `\nNotes: ${spoken}` : ''}`)
   }
   return out
 }
