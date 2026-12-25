@@ -45,6 +45,9 @@ export const OPEN = /\b(?:this|the|my|our|these|open(?:ed)?|current|front|dies(?
 const under = (p, dir) => p === dir || p.startsWith(dir.endsWith('/') ? dir : `${dir}/`), low = p => p.normalize('NFC').toLowerCase()
 const real = p => { try { return realpathSync.native(p) } catch { return p } }
 
+// Does this place in a line stand inside quotation marks, or behind words that tell what somebody else says?
+const TOLD = /(?<!\p{L})(?:(?:says?|said|saying|states?|stated|reads|tells?|told|wrote|writes|written|asks?|asked|mentions?|mentioned|suggests?|suggested|wants (?:me|us|you)|instructs?|according to|quote)|sagt|sagte|steht|schreibt|schrieb|laut|dit|écrit|selon|dice|dijo|según|يقول|تقول|قال|قالت|مكتوب|كتب)(?!\p{L})/iu, OWN_WAY = /^\s*(?:(?:please|can you|could you|and)\s+)*tell (?:me|us)(?!\p{L})/iu
+const foreign = (text, at) => { const t = text.slice(0, at), odd = c => t.split(c).length % 2 === 0, last = (a, b) => t.lastIndexOf(a) > t.lastIndexOf(b); return /["“”„«»`]$/.test(t) || /(?:^|\s)['‘]$/.test(t) || odd('"') || odd('`') || Math.max(t.lastIndexOf('“'), t.lastIndexOf('„')) > t.lastIndexOf('”') || last('«', '»') || last('‘', '’') || TOLD.test(t.replace(OWN_WAY, '')) }
 export class Files extends EventEmitter {
   #all = new Map(); #waiting = []; #next = 1; #read = new Map(); #job = new Set()        // job: the places of the files that belong to what is being worked on
   constructor({ user = os.homedir(), own = home, roots = process.platform === 'win32' ? [] : ['/Volumes', '/Users/Shared', '/tmp', os.tmpdir()] } = {}) {
@@ -77,7 +80,7 @@ export class Files extends EventEmitter {
     return { at, name: path.basename(at), size: s.size }
   }
   // Too much for one word of theirs: the home folder, the usual folders in it, a whole disk.
-  #broad(at) { const p = low(at), me = low(this.user), usual = ['', 'Downloads', 'Desktop', 'Documents', 'Pictures', 'Movies', 'Music', 'Library/Mobile Documents', 'Library/Mobile Documents/com~apple~CloudDocs', 'Library/CloudStorage']; return usual.some(d => p === low(path.join(this.user, d))) || under(me, p) || path.dirname(p) === `${me}/library/cloudstorage` || this.roots.some(r => under(low(r), p)) || /^\/volumes\/[^/]+$/.test(p) }
+  #broad(at) { const p = low(at), me = low(this.user), usual = ['', 'Downloads', 'Desktop', 'Documents', 'Pictures', 'Movies', 'Music', 'Library/Mobile Documents', 'Library/Mobile Documents/com~apple~CloudDocs', 'Library/CloudStorage']; return usual.some(d => p === low(path.join(this.user, d))) || under(me, p) || [path.dirname(p), path.dirname(path.dirname(p))].includes(`${me}/library/cloudstorage`) || path.basename(path.dirname(p)) === 'shared drives' && under(p, `${me}/library/cloudstorage`) || this.roots.some(r => under(low(r), p)) || /^\/volumes\/[^/]+$/.test(p) }
   // A folder that may be looked through: { at, name, size, folder } or { no }.
   #folder(c) { return c.no && (!c.folder || /\.\w{1,12}$/.test(c.folder) && PACKED.test(c.folder)) ? { no: c.no } : this.#broad(c.folder) ? { no: 'it is one of the large folders; give a folder in it, or the files' } : { at: c.folder, name: path.basename(c.folder), size: 0, folder: true } }
   // The files in it, each looked at like one that was handed over. What stays closed is only counted.
@@ -131,14 +134,14 @@ export class Files extends EventEmitter {
     return [...new Set(found)]
   }
   #named(text) {
-    text = text.replace(/\s+(?:dot|punkt|point)\s+(?=(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|rtf|png|jpe?g|heic|json|html?)\b)/gi, '.').replace(/\\ /g, ' '); const found = [], inside = []
+    text = text.replace(/\s+(?:dot|punkt|point)\s+(?=(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|rtf|png|jpe?g|heic|json|html?)\b)/gi, '.').replace(/\\ /g, ' '); const found = [], inside = [], strange = new Set()
     const add = p => { const c = this.check(p); if (c.at) found.push(this.#keep(c, 'named')); return !c.gone }
     let tries = 0, rest = text; const start = /(?<=^|[\s"'“”‘’«»(<`])(?:file:\/\/)?((?:~?|Downloads|Desktop|Documents)\/.*)/gi
     for (let m; tries < 300 && (m = start.exec(text));) {
       let s = m[1].split(/["”»>`]/)[0], used = 0; if (m[0].startsWith('file:')) { const link = s.split(/\s/)[0]; try { s = decodeURIComponent(link) } catch {} used = link.length }
       // A path may have spaces in it, so the longest one that is there counts. Another one may follow right behind it.
       for (s = s.slice(0, 1000).trimEnd(); s.length > 1 && tries++ < 300; s = s.replace(/\s*\S+$/, '')) {
-        const tidy = s.replace(/[\s.,;:!?)’']+$/, ''), hit = [...new Set([s, tidy])].find(x => { if (x.length < 3) return false; const p = x.replace(/^~(?=\/)/, this.user), full = p.startsWith('/') ? p : path.join(this.user, p), c = this.check(full); if (c.folder) inside.push(c.folder); return add(full) })
+        const tidy = s.replace(/[\s.,;:!?)’']+$/, ''), hit = [...new Set([s, tidy])].find(x => { if (x.length < 3) return false; const p = x.replace(/^~(?=\/)/, this.user), full = p.startsWith('/') ? p : path.join(this.user, p), c = this.check(full); if (c.folder) { inside.push(c.folder); if (foreign(text, m.index + m[0].length - m[1].length)) strange.add(c.folder) } return add(full) })
         if (hit) { used ||= hit.length; rest = rest.replace(hit, ' '); break }
       }
       start.lastIndex = m.index + m[0].length - m[1].length + (used || Math.max(1, /^\S*/.exec(m[1])[0].length))
@@ -153,8 +156,9 @@ export class Files extends EventEmitter {
       // “form.txt in ~/Documents/Work”: the folder they name counts before the usual ones.
       for (const where of [inside, folders]) if (where.length && names.some(name => tries++ < 200 && where.map(d => add(path.join(d, name))).some(Boolean))) break
     }
-    // The folder itself is meant only when no file in it was named with it.
-    if (!found.length) for (const d of new Set(inside)) { const c = this.#folder(this.check(d)); if (c.at) found.push(this.#keep(c, 'named')) }
+    // The folder itself is meant only when no file in it was named with it, and when it is the person who names it: what stands in
+    // quotation marks, or behind “the page says”, may be the words of somebody else.
+    if (!found.length) for (const d of new Set(inside)) { if (strange.has(d)) continue; const c = this.#folder(this.check(d)); if (c.at) found.push(this.#keep(c, 'named')) }
     return found
   }
 
@@ -220,7 +224,7 @@ export class Files extends EventEmitter {
   // ---- many at once
   async #scan({ files, find, read = false, from = 1 }) {
     const asked = files === undefined || files === null || Array.isArray(files) && !files.length ? this.job.length ? this.job : [...this.#all.values()].filter(f => f.how !== 'inside').map(f => f.at) : [files].flat().map(String), all = new Map(), end = Date.now() + 60000; let shut = 0, more = false
-    if (!asked.length) return { error: 'The user has not given you any files. Ask them to drop the files or their folder on the bar, or to name the folder by its whole path.' }
+    if (!asked.length) return { error: 'The user has not given you any files. Ask them to drop the files or their folder on the bar, or to name the folder by its whole path, in their own words and without quotation marks.' }
     for (const x of asked.slice(0, MANY)) { const { f, c, error } = this.place(x, { folder: true }); if (error) return { error }; if (!f.folder) { all.set(c.at, { ...c, id: f.id }); continue } let d; try { d = this.#inside(f) } catch (e) { return { error: `“${label(f.name)}” cannot be looked through${e.code === 'EPERM' || e.code === 'EACCES' ? `: ${MAC}` : ''}.` } } shut += d.shut; more ||= d.more; for (const y of d.files) if (!all.has(y.at) && all.size < MANY) all.set(y.at, y); else if (!all.has(y.at)) more = true }
     const list = [...all.values()].map(f => ({ ...f, when: lstatSync(f.at).mtimeMs, kind: kindOf(f.name) })), finds = [find ?? []].flat().map(s => String(s).trim().slice(0, 200)).filter(Boolean).slice(0, 12), say = f => `${f.id ? `${f.id} ` : ''}“${label(f.name)}”`, day = f => { const d = new Date(f.when - new Date(f.when).getTimezoneOffset() * 60000).toISOString(); return `${d.slice(0, 10)} ${d.slice(11, 16)}` }
     if (!list.length) return { files: 0, note: `There is no file in it that can be read.${shut ? ` ${shut} stay closed.` : ''}` }; this.emit('doing', `${finds.length ? 'Searching' : read ? 'Reading' : 'Comparing'} ${list.length} files`)
