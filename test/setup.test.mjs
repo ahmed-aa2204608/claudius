@@ -8,13 +8,14 @@ import { test } from 'node:test'
 import { DRIVER, Setup } from '../core/os/setup.mjs'
 
 const sum = d => createHash('sha256').update(d).digest('hex')
-function world(t, { shell = true, dotnet = true, signed = 'Valid|CN="Cua AI, Inc.", O="Cua AI, Inc."', claude = { file: 'c', first: [], at: 'C:\\claude' }, link = true, env = {} } = {}) {
+function world(t, { shell = true, dotnet = true, signed = 'Valid|CN="Cua AI, Inc.", O="Cua AI, Inc."', claude = { file: 'c', first: [], at: 'C:\\claude' }, link = true, env = {}, help = '--restricted "manual"' } = {}) {
   const base = mkdtempSync(path.join(os.tmpdir(), 'qh-setup-')); t.after(() => rmSync(base, { recursive: true, force: true }))
   const at = (...p) => path.join(base, ...p), put = (f, text) => { mkdirSync(path.dirname(at(f)), { recursive: true }); writeFileSync(at(f), text) }, did = [], said = []
   for (const f of ['core/a.mjs', 'panel/bar.html', 'start.mjs', 'launch.mjs', 'install.mjs', 'win/Claudius.csproj']) put(`source/${f}`, 'one'); put('source/package.json', '{"version":"1.0.0"}'); put('source/command.md', 'node "${CLAUDE_SKILL_DIR}/app/launch.mjs" start')
   if (shell) put('source/win/app/Claudius.exe', 'bar one')
   const run = (file, args, o = {}) => {
     const name = path.win32.basename(file); did.push([name, ...args].join(' ')); const good = { status: 0, stdout: '', stderr: '' }
+    if (args.at(-1) === '--help') return { ...good, stdout: help }
     if (name === 'dotnet') { if (!dotnet) return { error: new Error('ENOENT') }; if (args[0] === 'publish') { const out = args[args.indexOf('-o') + 1]; mkdirSync(out, { recursive: true }); writeFileSync(path.join(out, 'Claudius.exe'), 'built') } return good }
     if (name === 'tar.exe') { const box = path.join(args.at(-1), 'inner'); mkdirSync(box); writeFileSync(path.join(box, 'cua-driver.exe'), 'driver'); writeFileSync(path.join(box, 'part.dll'), 'x'); return good }
     if (name === 'powershell.exe' && o.env.CLAUDIUS_FILE) { assert.ok(existsSync(o.env.CLAUDIUS_FILE)); return { ...good, stdout: `${signed}\r\n` } }
@@ -60,4 +61,8 @@ test('without the entry in the Start menu it says where it is', async t => { con
 test('removing takes everything but the settings', async t => {
   const w = world(t); await w.make().install(); w.put('home/settings.json', 'mine'); await w.make().remove()
   for (const f of [w.at('local/Programs/Claudius'), w.at('home/setup.json'), w.link, w.at('user/.claude/skills/claudius')]) assert.ok(!existsSync(f), f); assert.equal(w.read('home/settings.json'), 'mine')
+})
+
+test('a Claude Code that is too old is named before anything is changed', async t => {
+  const w = world(t, { help: '(choices: "acceptEdits", "default")' }); await assert.rejects(w.make().install(), /too old for Claudius.*claude update.*Nothing was changed/); assert.equal(existsSync(w.to('')), false)
 })

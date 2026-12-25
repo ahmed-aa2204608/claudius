@@ -1,9 +1,11 @@
 // Starting on Windows, tried with stand-ins: where Claude Code is, what holds it, and which panel opens.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { MISSING, claudeCode, endTree, startOf } from '../core/os/claude.mjs'
+import { MISSING, claudeCode, endTree, knowsUs, old, startOf } from '../core/os/claude.mjs'
 import { openPanel, realHere } from '../core/place.mjs'
 import { LiveSession } from '../core/session.mjs'
 
@@ -36,4 +38,15 @@ test('real work needs the driver, and the bar is the shell program', () => {
   assert.ok(realHere({ system: 'darwin' })); assert.ok(!realHere({ system: 'linux', there: () => true })); assert.ok(realHere({ system: 'win32', root: 'r', there: f => f === path.join('r', 'driver', 'win', 'cua-driver.exe') })); assert.ok(!realHere({ system: 'win32', there: () => false }))
   const did = [], child = Object.assign(new EventEmitter(), { unref() {} }), o = { system: 'win32', bar: 'B', there: () => true, start: f => { did.push(f); return child }, link: () => did.push('link') }
   assert.equal(openPanel({}, false, o), 'bar'); child.emit('error'); assert.equal(openPanel({}, true, o), 'browser'); assert.equal(openPanel({}, false, { ...o, there: () => false }), 'browser'); assert.deepEqual(did, ['B', 'link', 'link', 'link'])
+})
+
+test('a Claude Code that does not know our options is named as too old, once, and is not started without them', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'qh-old-')), file = path.join(dir, 'old.mjs'); writeFileSync(file, "process.stderr.write(\"error: unknown option '--restricted'\\n\"); process.exitCode = 1\n")
+  const make = body => { if (body) writeFileSync(file, body); return new LiveSession({ command: process.execPath, find: () => ({ file: process.execPath, first: [file] }), systemPrompt: '', mcpConfig: {} }) }
+  const run = async body => { const s = make(body); s.command = 'claude'; const got = []; s.on('problem', p => got.push(['problem', p])); s.on('closed', (c, last) => got.push(['closed', c, last])); s.start(); for (let i = 0; i < 100 && !got.length; i++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 450)); return got }
+  assert.deepEqual(await run(), [['problem', old()]]); assert.deepEqual(await run("process.stderr.write(\"error: option '--permission-mode <mode>' argument 'manual' is invalid. Allowed choices are plan.\\n\"); process.exitCode = 1\n"), [['problem', old()]])
+  assert.deepEqual(await run("process.stderr.write('something else'); process.exitCode = 3\n"), [['closed', 3, 'something else']])
+  assert.deepEqual(await run("console.log(JSON.stringify({ type: 'system' })); process.stderr.write('unknown option in a tool'); process.exitCode = 1\n"), [['closed', 1, 'unknown option in a tool']]); rmSync(dir, { recursive: true, force: true })
+  assert.match(old('win32'), /PowerShell/); assert.match(old('darwin'), /Terminal/)
+  assert.ok(knowsUs('--restricted  x (choices: "acceptEdits", "manual")')); assert.ok(!knowsUs('(choices: "acceptEdits", "default")')); assert.ok(!knowsUs(''))
 })

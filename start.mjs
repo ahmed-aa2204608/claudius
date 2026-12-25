@@ -68,7 +68,7 @@ import { Names, corrected } from './core/names.mjs'
 import { Speech } from './core/speech.mjs'
 import { isNo, isYes } from './panel/talk.js'
 import { home, openLink, opener, runFile } from './core/place.mjs'
-import { MISSING } from './core/os/claude.mjs'
+import { MISSING, old } from './core/os/claude.mjs'
 import { helper, isWindows } from './core/os/win.mjs'
 import { MODELS, PLAIN, Settings, connects } from './core/settings.mjs'
 import { save } from './core/store.mjs'
@@ -248,11 +248,11 @@ app.session.on('usage', u => {
 app.session.on('tidied', ({ ms, before }) => diary.note('conversation shortened', `${(ms / 1000).toFixed(1)} s, it had ${Math.round(before / 1000)}k`))
 // There is no dead end here: without a running Claude Code, new words and “Try again” start one.
 const stands = say => { broken = { kind: 'other' }; send('said', { text: say }); setState('ready'); send('next', { list: ['Try again'] }) }
-app.session.on('problem', p => { diary.note('Claude Code did not start', p); stands(p === MISSING ? `${p} Then press “Try again”.` : 'Claude Code could not be started. Check that it is installed, then press “Try again”.') })
+app.session.on('problem', p => { diary.note('Claude Code did not start', p); stands([MISSING, old()].includes(p) ? `${p} Then press “Try again”.` : 'Claude Code could not be started. Check that it is installed, then press “Try again”.') })
 // Claude Code ended by itself. A new one takes its place, unless that happens again and again.
 let busy_ = false, stood = false; app.session.prependListener('closed', () => { busy_ = working(); stood = app.hands.paused || !!app.held })        // before the hands stop, which changes the state and ends a pause
-app.session.on('closed', code => {
-  if (quitting) return; const was = busy_, now = Date.now(); ends = [...ends.filter(t => now - t < 300000), now]; diary.note('Claude Code ended', String(code)); words = told = ''
+app.session.on('closed', (code, last) => {
+  if (quitting) return; if (code && last) diary.note('Claude Code said', last.split('\n').at(-1).slice(0, 200)); const was = busy_, now = Date.now(); ends = [...ends.filter(t => now - t < 300000), now]; diary.note('Claude Code ended', String(code)); words = told = ''
   if (ends.length > 3) { log.end('broke', 'Claude ended several times'); return stands(forSystem('Claude ended several times in a row. Open Terminal and type claude to see what it says, then press “Try again”.')) }
   // In the middle of a job, it is taken up where it stood. Claude Code still has the conversation, if copies of it are kept.
   log.note(`Claude Code ended (${code}).`); if (was && !stood && !app.halted && task.fall()) {        // only the person ends a pause

@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { home as ourHome } from '../place.mjs'
 import { load, save } from '../store.mjs'
-import { MISSING, claudeCode } from './claude.mjs'
+import { MISSING, claudeCode, knowsUs, old } from './claude.mjs'
 
 export const DRIVER = { version: '0.85.0', from: 'https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.85.0/',
   x64: ['cua-driver-rs-0.85.0-windows-x86_64.zip', '1e351a02c6166c6199ecbf11faf32b44e99482b0cd6d9c1e9f76d5edd39a13bc'], arm64: ['cua-driver-rs-0.85.0-windows-arm64.zip', 'a8d874d09995f4d12ad3dc3dac460925e009ee046bca3b552b604e8c0b404a4a'] }
@@ -41,6 +41,7 @@ export class Setup {
     if (existsSync(this.old) && !existsSync(this.to)) renameSync(this.old, this.to)        // it was cut off in the middle last time
     if (existsSync(this.to) && !this.#ours) stop(`There is already something else at ${this.to}. Nothing was changed.`)
     const code = this.claude(); if (!code) stop(`${MISSING} Then run this again. Nothing was changed.`)
+    const help = this.run(code.file, [...code.first, '--help']); if (!help.error && !help.status && !knowsUs(String(help.stdout ?? ''))) stop(`${old('win32')} Then run this again. Nothing was changed.`)
     try {
       this.#clear(this.fresh); mkdirSync(this.fresh, { recursive: true }); writeFileSync(path.join(this.fresh, MARK), '{}')
       for (const p of PARTS) if (existsSync(path.join(this.from, p))) cpSync(path.join(this.from, p), path.join(this.fresh, p), { recursive: true, preserveTimestamps: true })
