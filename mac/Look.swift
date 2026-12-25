@@ -5,7 +5,7 @@
 import AppKit
 
 enum Tone {
-  static let ink = "#0d1512", paper = "#f4f7f5", leaf = ["#f0a184", "#d97757", "#a84e31"], gold = ["#fff6de", "#ffc857", "#e08a1e"]
+  static let ink = "#0d1512", paper = "#f4f7f5", leaf = ["#ffb48a", "#f0733a", "#b23f14"], gold = ["#fff6de", "#ffc857", "#e08a1e"]
   static func parts(_ hex: String) -> (CGFloat, CGFloat, CGFloat) { let v = Int(hex.dropFirst(), radix: 16) ?? 0x12a273; return (CGFloat(v >> 16 & 255) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255) }
   static func cg(_ hex: String, _ a: CGFloat = 1) -> CGColor { let p = parts(hex); return CGColor(srgbRed: p.0, green: p.1, blue: p.2, alpha: a) }
   static func mix(_ a: String, _ b: String, _ k: CGFloat) -> CGColor { let p = parts(a), q = parts(b), t = min(1, max(0, k)); return CGColor(srgbRed: p.0 + (q.0 - p.0) * t, green: p.1 + (q.1 - p.1) * t, blue: p.2 + (q.2 - p.2) * t, alpha: 1) }
@@ -453,7 +453,7 @@ final class Ground {
       if bare != (s.glass == nil) { s.glass?.removeFromSuperview(); s.glass = bare ? nil : Ground.pane(light); if let g = s.glass { host.addSubview(g, positioned: .below, relativeTo: s.colour) }; s.drawn = [] } else if let g = s.glass { Ground.tint(g, light) }
       s.near.shadowOpacity = light ? 0.13 : 0.27; s.far.shadowOpacity = light ? 0.2 : 0.53; s.shine.isHidden = light || wear.own && s === tablet || s === tablet && drop
     }
-    let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#a2452a" : "#e08668") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
+    let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#b0431a" : "#f5854f") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
   }
   static var newest: Bool {
     #if TESTING

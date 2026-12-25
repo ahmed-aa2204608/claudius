@@ -1,7 +1,7 @@
 /* The browser panel: the same colours, shapes and wreath as the bar on the Mac. */
-:root { --bg:#eaf0ed; --sheet:#fbfdfc; --ink:#0d1512; --soft:#566660; --line:#cbd6d1; --fill:#dfe8e3; --live:#b3123f; --hold:#8f5f00; --ok:#a2452a;
+:root { --bg:#eaf0ed; --sheet:#fbfdfc; --ink:#0d1512; --soft:#566660; --line:#cbd6d1; --fill:#dfe8e3; --live:#b3123f; --hold:#8f5f00; --ok:#b0431a;
   --teal:#0c8f87; --amber:#d98a00; --plum:#8a3f76; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0a100e; --sheet:#121c18; --ink:#f4f7f5; --soft:#a7b5ae; --line:#26342e; --fill:#1d2924; --live:#ff6b86; --hold:#ffc857; --ok:#e08668;
+@media (prefers-color-scheme: dark) { :root { --bg:#0a100e; --sheet:#121c18; --ink:#f4f7f5; --soft:#a7b5ae; --line:#26342e; --fill:#1d2924; --live:#ff6b86; --hold:#ffc857; --ok:#f5854f;
   --teal:#3dbdb3; --amber:#f0aa38; --plum:#cf7fb8; } }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased; }

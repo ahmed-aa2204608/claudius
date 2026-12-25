@@ -117,7 +117,7 @@ function show() {
   if (p !== from) land(p, from, had); if (p === 'start') startSays(); soften()
   // the wreath
   mood(hearing ? 'listening' : current() ? 'asking' : state === 'working' ? using || step ? 'working' : 'thinking' : state === 'paused' ? 'paused' : state === 'stopped' && voice === 'off' ? 'stopped' : ['closed', 'connecting'].includes(state) || fault && !limited() ? 'closed' : proud > now() ? 'done' : voice === 'open' && !loud ? 'listening' : 'rest')
-  if (first) progress(first - 1, 5); else { const some = parts.list.length > 1 && (work || proud > now()); progress(some ? parts.done : 0, some ? parts.all : 0) }
+  if (first) progress(0, 0); else { const some = parts.list.length > 1 && (work || proud > now()); progress(some ? parts.done : 0, some ? parts.all : 0) }
   seal(unseen && !work); const status = byKey || hearing ? t('listening') : current() ? t('needsAnswer') : `${f?.text ?? t(state === 'stopped' ? 'stopped' : 'ready')}`; $('tips').setAttribute('aria-label', t('wreath', status)); $('tips').setAttribute('aria-expanded', kind === 'full')
   const needs = !!(fault || state === 'paused'); if (needs && !show.needs && away) toShell({ do: 'show' }); show.needs = needs        // hidden, it comes back for an error or a pause (a question and an end do it below), and never takes the keyboard
   if (work !== show.told) toShell({ do: 'busy', on: show.told = work })       // so that Esc twice can stop it from any app

@@ -2,7 +2,7 @@
 // there, and panel/glass.js with the empty glass in its four colours and its shadow. Needed only when the logo changes.
 // Usage: node design/glass.mjs   (draws in a hidden Chrome of its own)
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '..'), chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const draw = (w, more, as = 'image/png') => new Promise((yes, no) => { const own = mkdtempSync(path.join(os.tmpdir(), 'claudius-logo-'))
@@ -10,6 +10,7 @@ const draw = (w, more, as = 'image/png') => new Promise((yes, no) => { const own
 // Small pictures get a thicker rim and fewer, larger leaves, so that they stay clear.
 const SMALL = { 1024: '', 512: '', 256: 'rim=1.1', 128: 'rim=1.25&big=1.06', 64: 'rim=1.5&big=1.12', 32: 'rim=1.9&big=1.2&leaves=4', 16: 'rim=2.2&big=1.3&leaves=3' }
 for (const [w, more] of Object.entries(SMALL)) writeFileSync(path.join(root, 'mac', `icon-${w}.png`), await draw(w, `mode=icon&${more}`))
+copyFileSync(path.join(root, 'mac', 'icon-64.png'), path.join(root, 'panel', 'icon.png'))        // for the tab of the browser panel
 writeFileSync(path.join(root, 'mac', 'asleep.png'), await draw(168, 'mode=glass&tint=3&rim=1.3'))
 const panes = {}; for (const [i, name] of ['clay', 'gold', 'fine', 'off'].entries()) panes[name] = (await draw(224, `mode=glass&tint=${i}&rim=1.3`, 'image/webp')).toString('base64')
 panes.shade = (await draw(168, 'mode=shade', 'image/webp')).toString('base64')

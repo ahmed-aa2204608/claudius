@@ -3,14 +3,14 @@
 :root, .dark {
   --ground:#101815; --ink:#f3f7f5; --ink2:#b4c1ba; --ink3:#8fa098;
   --fill:#ffffff14; --fill2:#ffffff24; --line:#ffffff1f; --edge:#ffffff47; --shine:#ffffff40;
-  --leaf:#e08668; --onleaf:#1f0d05; --done:#55cf9f; --ondone:#04120c; --gold:#ffc857; --ongold:#2b1d00; --stop:#ff6b86;
+  --leaf:#f5854f; --onleaf:#1f0d05; --done:#55cf9f; --ondone:#04120c; --gold:#ffc857; --ongold:#2b1d00; --stop:#ff6b86;
   --key:#f3f7f5; --onkey:#101815; --thin:80%; --raised:#ffffff38; --lift:none; --rim:transparent;
   --shade:0 1px 2px #0004, 0 12px 32px -8px #0008; color-scheme:dark;
 }
 .light {
   --ground:#f8fbf9; --ink:#101815; --ink2:#4d5c55; --ink3:#64736c;
   --fill:#1018150d; --fill2:#1018151a; --line:#1018151a; --edge:#10181526; --shine:transparent;
-  --leaf:#a2452a; --onleaf:#ffffff; --done:#0b7a55; --ondone:#ffffff; --gold:#ffc857; --ongold:#2b1d00; --stop:#b3123f;
+  --leaf:#b0431a; --onleaf:#ffffff; --done:#0b7a55; --ondone:#ffffff; --gold:#ffc857; --ongold:#2b1d00; --stop:#b3123f;
   --key:#101815; --onkey:#f8fbf9; --thin:90%; --raised:#ffffff; --lift:0 1px 2px #0002,0 0 0 .5px #1018151f; --rim:#b57b00;
   --shade:0 1px 2px #0002, 0 12px 32px -8px #0003; color-scheme:light;
 }
@@ -41,7 +41,7 @@ body:is([data-state=ready],[data-state=stopped]):not(.out) #leaf { transform:rot
    nor the pointer lie. What it says does not hang on the colour alone: a ring that breathes while it works, full when it is done,
    larger when it needs the person, and square when it is stuck. The place around them that takes a click ends at the disc. */
 #jobs { position:absolute; left:50%; top:62px; width:36px; height:34px; margin-left:-50px; z-index:4; clip-path:polygon(0 0,22px 0,24.7px 10px,29.4px 17px,36px 22.2px,36px 34px,0 34px); } #jobs i { --ring:0 0 0 1px #10181566,0 1px 2px #0006; position:absolute; left:20px; top:14px; width:6px; height:6px; border-radius:50%; background:#55cf9f; box-shadow:var(--ring); } #jobs i:nth-child(2) { left:28px; top:22px; } #jobs i:nth-child(3) { left:15px; top:3.5px; } #jobs:focus-visible { outline:0; } #jobs:focus-visible i { outline:1.5px solid var(--leaf); outline-offset:1.5px; }
-#jobs .working { background:#101815; box-shadow:inset 0 0 0 1.5px #e08668,var(--ring); animation:breathe 1.8s ease-in-out infinite alternate; } #jobs .asking { background:#ffc857; scale:1.333; } #jobs .stuck { background:#ff6b86; border-radius:1px; } #jobs :is(.stopped,.paused) { background:#9aa8a2; } @keyframes breathe { from { opacity:.55 } }
+#jobs .working { background:#101815; box-shadow:inset 0 0 0 1.5px #f5854f,var(--ring); animation:breathe 1.8s ease-in-out infinite alternate; } #jobs .asking { background:#ffc857; scale:1.333; } #jobs .stuck { background:#ff6b86; border-radius:1px; } #jobs :is(.stopped,.paused) { background:#9aa8a2; } @keyframes breathe { from { opacity:.55 } }
 
 /* The tablet. Its ground and the edge that cuts its words follow one spring (look.js). */
 #tab { position:absolute; left:50%; top:0; z-index:2; visibility:hidden; }
@@ -153,7 +153,7 @@ select { appearance:none; -webkit-appearance:none; height:28px; border-radius:14
 .first #head, .first #note, .first #queue { display:none; } #pages > #start { padding:16px; } #startTop { display:flex; align-items:center; gap:2px; min-height:20px; margin-bottom:6px; } #startBack { margin:-4px 0; margin-inline-start:-8px; color:var(--ink2); } #start h2 { margin-bottom:2px; } #startMac, #startWriteRow { margin-top:12px; } #startRisk { margin-top:12px; } .cards { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; } .cards button { position:relative; text-align:start; white-space:normal; padding:12px; border-radius:14px; background:var(--fill); display:grid; gap:2px; align-content:start; } .cards b { padding-inline-end:22px; } .cards i { position:absolute; inset-inline-end:10px; top:12px; width:18px; height:18px; border-radius:50%; background:var(--leaf); display:grid; place-items:center; visibility:hidden; } .cards svg { width:12px; height:12px; fill:none; stroke:var(--onleaf); stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; } .cards [aria-checked=true] i { visibility:visible; } .cards b { font-weight:590; } .cards span { font:var(--cap); color:var(--ink2); } .cards [aria-checked=true] { box-shadow:inset 0 0 0 2px var(--leaf); background:var(--raised); } .trying .two { display:flex; justify-content:space-between; margin-top:12px; } .trying #startGo { height:28px; line-height:28px; padding:0 14px; } .trying #startLater { height:28px; line-height:28px; background:none; color:var(--ink2); padding:0 8px; margin-inline-start:-8px; } .trying #startLater:hover { color:var(--ink); }
 
 /* The light, when it leaves the wreath to write. */
-#pen { position:fixed; left:-4px; top:-4px; width:8px; height:8px; border-radius:50%; background:radial-gradient(circle at 38% 35%,#f0a184,#d97757 55%,#a84e31); box-shadow:0 0 10px 2px #d9775777; opacity:0; pointer-events:none; transition:opacity .12s; z-index:9; } #pen.on { opacity:1; }
+#pen { position:fixed; left:-4px; top:-4px; width:8px; height:8px; border-radius:50%; background:radial-gradient(circle at 38% 35%,#ffb48a,#f0733a 55%,#b23f14); box-shadow:0 0 10px 2px #f0733a77; opacity:0; pointer-events:none; transition:opacity .12s; z-index:9; } #pen.on { opacity:1; }
 
 /* Arabic is a joined script: no spacing between letters, and more room between lines. */
 :is([lang=ar],[dir=rtl],:dir(rtl)):is(h1,h2,p,li,td,th,button,span,b,blockquote,textarea,input) { letter-spacing:0!important; } [lang=ar] { --big:510 calc(20px*var(--k))/calc(32px*var(--k)) var(--face); --title:590 calc(17px*var(--k))/calc(27px*var(--k)) var(--face); --body:400 calc(15px*var(--k))/calc(24px*var(--k)) var(--face); }

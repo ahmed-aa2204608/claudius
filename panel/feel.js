@@ -5,8 +5,8 @@ import { GLASS } from './glass.js'
 
 export const TONE = {
   ink: '#0d1512', paper: '#f4f7f5',
-  // leaf: the clay orange of the mark. gold: something waits for the person. fine: done.
-  leaf: ['#f0a184', '#d97757', '#a84e31'], gold: ['#fff6de', '#ffc857', '#e08a1e'], fine: ['#b9f3d8', '#55cf9f', '#2b9068'],
+  // leaf: the orange of the mark. gold: something waits for the person. fine: done.
+  leaf: ['#ffb48a', '#f0733a', '#b23f14'], gold: ['#fff6de', '#ffc857', '#e08a1e'], fine: ['#b9f3d8', '#55cf9f', '#2b9068'],
   stop: '#ff6b86', ask: '#ffc857', off: ['#a8a19d', '#7f7773', '#574f4b']
 }
 const { PI, sin, cos, hypot, min, max, abs, atan2, sqrt, pow } = Math, TAU = PI * 2
