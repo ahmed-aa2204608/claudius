@@ -7,11 +7,12 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
+import { program } from './system.mjs'
 
 const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qh-unwritten-'))), user = path.join(dir, 'user'), docs = path.join(user, 'Documents'); process.env.CLAUDIUS_HOME = path.join(dir, 'home'); after(() => rmSync(dir, { recursive: true, force: true })); for (const d of ['Documents', 'Desktop', 'Downloads']) mkdirSync(path.join(user, d), { recursive: true })
 const { Claudius } = await import('../core/claudius.mjs'), { Files } = await import('../core/files.mjs'), { Change } = await import('../core/change.mjs')
 
-const nop = path.join(dir, 'nop'); writeFileSync(nop, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => process.exit(0))\n`, { mode: 0o755 })
+const nop = program(path.join(dir, 'nop'), "process.stdin.resume().on('end', () => process.exit(0))\n")
 const running = [], lines = []; after(() => { for (const l of lines) l.destroy(); return Promise.all(running.map(a => a.close())) })
 // The app with two or three small files, and the line on which Claude calls. seen: what the window of the app shows after a step.
 const make = async (...names) => {
