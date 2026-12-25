@@ -1,11 +1,11 @@
-// How Claudius looks on the screen. One light does everything: it lives in the
-// wreath in the bar, flies out as a leaf to press things, shrinks to a dot to
+// How Claudius looks on the screen. One light does everything: it hangs under the
+// parachute in the bar, flies out as a pointer to press things, shrinks to a dot to
 // write and draw, and comes home again. Clicks go through all of it.
 // Places are counted from the top left of the main display, downwards.
 import AppKit
 
 enum Tone {
-  static let ink = "#0d1512", paper = "#f4f7f5", leaf = ["#a9efcf", "#3fbf8f", "#0e6b4e"], gold = ["#fff6de", "#ffc857", "#e08a1e"]
+  static let ink = "#0d1512", paper = "#f4f7f5", leaf = ["#f0a184", "#d97757", "#a84e31"], gold = ["#fff6de", "#ffc857", "#e08a1e"]
   static func parts(_ hex: String) -> (CGFloat, CGFloat, CGFloat) { let v = Int(hex.dropFirst(), radix: 16) ?? 0x12a273; return (CGFloat(v >> 16 & 255) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255) }
   static func cg(_ hex: String, _ a: CGFloat = 1) -> CGColor { let p = parts(hex); return CGColor(srgbRed: p.0, green: p.1, blue: p.2, alpha: a) }
   static func mix(_ a: String, _ b: String, _ k: CGFloat) -> CGColor { let p = parts(a), q = parts(b), t = min(1, max(0, k)); return CGColor(srgbRed: p.0 + (q.0 - p.0) * t, green: p.1 + (q.1 - p.1) * t, blue: p.2 + (q.2 - p.2) * t, alpha: 1) }
@@ -67,7 +67,7 @@ class Drawn: CALayer {         // a layer that draws itself, without fading when
 // ------------------------------------------------------------------ the light
 final class Light {
   static let side: CGFloat = 170, count = 144, middle: CGFloat = 17.5, rest: CGFloat = -0.6
-  // The outline of the leaf as distances from its middle, so that leaf and dot can melt into each other.
+  // The outline of the pointer as distances from its middle, so that pointer and dot can melt into each other.
   static let blade: [CGFloat] = {
     let p = CGMutablePath(); p.move(to: .zero)
     for c in [[2, 3.4, 8.4, 14.6, 9.3, 21.4], [9.9, 26.2, 8.3, 30, 5.3, 29.9], [3.2, 29.8, 1.9, 27.2, 0, 27.2], [-1.9, 27.2, -3.2, 29.8, -5.3, 29.9], [-8.3, 30, -9.9, 26.2, -9.3, 21.4], [-8.4, 14.6, -2, 3.4, 0, 0]] as [[CGFloat]] { p.addCurve(to: CGPoint(x: c[4], y: c[5]), control1: CGPoint(x: c[0], y: c[1]), control2: CGPoint(x: c[2], y: c[3])) }
@@ -80,7 +80,7 @@ final class Light {
   let panel = sheet(NSRect(x: 0, y: 0, width: side, height: side), above: 1)
   private let face = Face()
   private(set) var at = CGPoint.zero, presses = 0, job = Job.none, out = false
-  private var v = CGPoint.zero, form = Spring(0, 0.26, 0.28), size = Spring(0, 0.28, 0.2), tilt = Spring(rest, 0.32, 0.3), dip = Spring(1, 0.22, 0.35), tone = Spring(0, 0.2), ink = Tone.gold[1]
+  private var v = CGPoint.zero, form = Spring(0, 0.26, 0.28), size = Spring(0, 0.28, 0.2), tilt = Spring(rest, 0.32, 0.3), dip = Spring(1, 0.22, 0.35), tone = Spring(0, 0.2), ink = Tone.leaf[1]
   private struct Trip { var from: CGPoint, to: CGPoint, mid: CGPoint, t: CGFloat = 0, time: CGFloat, done: () -> Void }
   private var trip: Trip?, leaving: Timer?, worked = 0.0
   var nest: () -> CGPoint? = { nil }, changed: (Bool) -> Void = { _ in }        // where it lives, while that can be seen
@@ -113,7 +113,7 @@ final class Light {
     leaving?.invalidate(); job = .none; guard out else { return }
     guard panel.isVisible, !calm() else { return settle() }
     guard let n = nest() else { let p = panel; NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; p.animator().alphaValue = 0 }) { [weak self] in if self?.job == Job.none { self?.settle() } }; return }        // the bar is hidden
-    ink = Tone.gold[1]; form.to = 0; tone.to = 1; fly(n, 0.26) { [weak self] in self?.settle() }
+    ink = Tone.leaf[1]; form.to = 0; tone.to = 1; fly(n, 0.26) { [weak self] in self?.settle() }
   }
   private func settle() { trip = nil; panel.orderOut(nil); if out { out = false; changed(false) } }
   private func appear(_ p: CGPoint) {
@@ -149,24 +149,22 @@ final class Light {
     let cy = Light.middle * clamp(m, 0, 1.1), p = CGMutablePath()
     p.addLines(between: (0...all).map { i in let a = CGFloat(i) / CGFloat(all) * 2 * .pi, r = 6.4 + (Light.blade[i % all] - 6.4) * m; return CGPoint(x: cos(a) * r, y: cy + sin(a) * r) }); p.closeSubpath()
     g.setLineJoin(.round); g.addPath(p); g.setStrokeColor(.white); g.setLineWidth(2.4 + 1.8 * k); g.strokePath()
-    let dot = tone.at > 0.01 ? Tone.mix(Tone.gold[1], ink, tone.at) : Tone.cg(Tone.gold[1]), green = Tone.cg(Tone.leaf[1]); g.addPath(p); g.clip()
+    let dot = tone.at > 0.01 ? Tone.mix(Tone.leaf[1], ink, tone.at) : Tone.cg(Tone.leaf[1]), clay = Tone.cg(Tone.leaf[1]); g.addPath(p); g.clip()
     g.setFillColor(dot); g.fill(CGRect(x: -40, y: -20, width: 80, height: 90)); guard m > 0.05 else { return }
-    g.setAlpha(k); g.setFillColor(green); g.fill(CGRect(x: -40, y: -20, width: 80, height: 90)); g.setFillColor(Tone.cg(Tone.leaf[2])); g.fill(CGRect(x: 0, y: -4, width: 24, height: 50))
-    g.clip(to: CGRect(x: -20, y: -4, width: 20, height: 50)); g.drawLinearGradient(CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [Tone.cg(Tone.gold[1], 0.75), Tone.cg(Tone.gold[1], 0)] as CFArray, locations: [0, 0.55])!, start: CGPoint(x: -6, y: 30), end: CGPoint(x: 0, y: 2), options: [.drawsBeforeStartLocation])
+    g.setAlpha(k); g.setFillColor(clay); g.fill(CGRect(x: -40, y: -20, width: 80, height: 90)); g.setFillColor(Tone.cg(Tone.leaf[2])); g.fill(CGRect(x: 0, y: -4, width: 24, height: 50))
+    g.clip(to: CGRect(x: -20, y: -4, width: 20, height: 50)); g.drawLinearGradient(CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [Tone.cg(Tone.leaf[0], 0.75), Tone.cg(Tone.leaf[0], 0)] as CFArray, locations: [0, 0.55])!, start: CGPoint(x: -6, y: 30), end: CGPoint(x: 0, y: 2), options: [.drawsBeforeStartLocation])
   }
   #if TESTING
   func render(_ g: CGContext) { g.saveGState(); draw(g); g.restoreGState() }
   #endif
 }
 
-// A press leaves the print of the wreath for a moment, like a ring in wax. It stays where it was pressed.
+// A press leaves a ring for a moment, which grows and gets thinner. It stays where it was pressed.
 final class Seal {
   private final class Face: Drawn { var t: CGFloat = 0, colour = Tone.leaf[1]
     override func draw(in g: CGContext) {
-      let k = clamp(t / 0.42), e = 1 - pow(1 - k, 3), r = 7 + 18 * e, a = 1 - k * k, l = (5 + 5.5 * e) * (1 - k * 0.35), w: CGFloat = 0.34; g.translateBy(x: 40, y: 40); g.scaleBy(x: 1, y: -1); g.setLineJoin(.round)
-      for i in 0..<10 { g.saveGState(); g.rotate(by: CGFloat(i) / 10 * 2 * .pi + e * 0.35); g.translateBy(x: 0, y: -r); g.rotate(by: 1.15); g.scaleBy(x: l, y: l)
-        let p = CGMutablePath(); p.move(to: .zero); p.addCurve(to: CGPoint(x: 0, y: -1), control1: CGPoint(x: w * 0.95, y: -0.16), control2: CGPoint(x: w * 1.15, y: -0.62)); p.addCurve(to: .zero, control1: CGPoint(x: -w * 1.15, y: -0.62), control2: CGPoint(x: -w * 0.95, y: -0.16))
-        g.addPath(p); g.setStrokeColor(CGColor(gray: 1, alpha: a * 0.9)); g.setLineWidth(0.22); g.strokePath(); g.addPath(p); g.setFillColor(Tone.cg(colour, a)); g.fillPath(); g.restoreGState() }
+      let k = clamp(t / 0.42), e = 1 - pow(1 - k, 3), r = 7 + 18 * e, a = 1 - k * k, wide = 4.5 - 3 * e, ring = CGRect(x: 40 - r, y: 40 - r, width: 2 * r, height: 2 * r)
+      g.setStrokeColor(CGColor(gray: 1, alpha: a * 0.9)); g.setLineWidth(wide + 2); g.strokeEllipse(in: ring); g.setStrokeColor(Tone.cg(colour, a)); g.setLineWidth(wide); g.strokeEllipse(in: ring)
     } }
   private(set) static var all: [Seal] = []
   let panel = sheet(NSRect(x: 0, y: 0, width: 80, height: 80), above: 0); private let face = Face()
@@ -420,7 +418,7 @@ final class Ground {
     over.frame = CGRect(x: 0, y: tall - y, width: host.bounds.width, height: y); leaf.frame = CGRect(x: middle - 50, y: tall - 128, width: 100, height: 60); under.frame = seen > 0.01 ? f : .zero; under.cornerRadius = r; CATransaction.commit()
   }
 
-  // ---- the leaves while they ripple: one turn of it, as pictures from the page, which the display repeats by itself.
+  // ---- the mark while it moves: one turn of it, as pictures from the page, which the display repeats by itself.
   private let film = NSView(), reel = CALayer(); private var reelKey = "", want = "", reelled: [NSValue] = []
   var leaves: String { "\(!film.isHidden && reel.animation(forKey: "roll") != nil ? "display" : "page")" }
   func roll(_ key: String, _ png: String?, beat: Double, n: Int, row: Int, at: Double, _ on: @escaping () -> Void) {
@@ -453,8 +451,8 @@ final class Ground {
       if bare != (s.glass == nil) { s.glass?.removeFromSuperview(); s.glass = bare ? nil : Ground.pane(light); if let g = s.glass { host.addSubview(g, positioned: .below, relativeTo: s.colour) }; s.drawn = [] } else if let g = s.glass { Ground.tint(g, light) }
       s.near.shadowOpacity = light ? 0.13 : 0.27; s.far.shadowOpacity = light ? 0.2 : 0.53; s.shine.isHidden = light || wear.own && s === tablet || s === tablet && drop
     }
-    disc.colour.layer?.backgroundColor = Tone.cg("#101815", bare ? 1 : 0.77); disc.colour.layer?.borderColor = edge(false); disc.colour.layer?.borderWidth = 0.5        // the leaves need a dark ground, also in the light look
-    let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#0b7a55" : "#55cf9f") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
+    disc.colour.layer?.backgroundColor = Tone.cg("#101815", bare ? 1 : 0.77); disc.colour.layer?.borderColor = edge(false); disc.colour.layer?.borderWidth = 0.5        // the canopy needs a dark ground, also in the light look
+    let b = tablet.colour.layer; b?.borderWidth = drop ? 2 : 0.5; b?.borderColor = drop ? Tone.cg(wear.own ? wear.ink : wear.light ? "#a2452a" : "#e08668") : wear.own ? Tone.mix(wear.back, wear.ink, wear.sharp ? 0.6 : 0.3) : edge(wear.light); CATransaction.commit(); draw()
   }
   static var newest: Bool {
     #if TESTING

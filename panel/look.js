@@ -1,4 +1,4 @@
-// How the bar moves: one tablet under the wreath, and the light that writes the answer.
+// How the bar moves: one tablet under the mark (a parachute, called wreath in the code), and the light that writes the answer.
 // The size of the tablet follows the state, never the words. It is told once where to go, and a spring brings it there:
 // here the page draws that, and the Mac app gets the same goal once, for the glass behind it.
 import { Spring, Wreath, clamp } from '/feel.js'
@@ -11,7 +11,7 @@ const move = (at, bounce = 0.06) => new Spring(at, 0.3, bounce), w = move(56), h
 let rolling = 0, strip = {}, running = false, then = 0, awake = 0, told = '', work = false, pen = null, shut = 0, job = null, count = null, goal = { kind: 'none', w: 56, h: 28, y: 96 }
 
 export function wake(ms = 0) { awake = Math.max(awake, performance.now() + ms); if (rolling) live(); if (!running) { running = true; then = performance.now(); requestAnimationFrame(tick) } }
-const nest = () => { const b = $('tips').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } }
+const nest = () => { const b = $('tips').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 + 19 } }        // where the light hangs, under the canopy
 
 // ---- the tablet: nothing, a small pill, or the full width with a head and perhaps a page
 export function shape(next) {
@@ -42,11 +42,11 @@ function tell() {
 export const repeat = tell
 
 // ---- the wreath
-export function mood(m) { clearTimeout(shut); if (m === 'stopped') { m = 'closed'; shut = setTimeout(() => mood('rest'), 900) } if (m !== wreath.mood) { wreath.set(m); wake(900) } }
+export function mood(m) { clearTimeout(shut); if (m === 'stopped') { m = 'closed'; shut = setTimeout(() => mood('rest'), 900) } if (m !== wreath.mood) { wreath.calm = still.matches; wreath.set(m); wake(900) } }
 export function progress(done, all) { const key = `${done}/${all}`; if (count) return void (count.after = [done, all]); if (key !== wreath.key) { wreath.key = key; wreath.progress(done, all); wake(900) } }
 export function seal(on) { if (wreath.seal.to !== +on) { wreath.seal.go(+on); wake(600) } }
 export function voice(v) { if (level.to !== clamp(v)) { level.go(clamp(v)); wake(300) } }
-// The leaves go out over the time that is left. A countdown that stands still stays as it is.
+// The gores go out over the time that is left. A countdown that stands still stays as it is.
 export function countdown(left) { if (left === null) { if (!count) return; const a = count.after ?? [0, 0]; count = null; wreath.key = ''; progress(...a) } else { count ??= {}; wreath.count(left); wreath.key = 'count' } wake(900) }
 const gone = on => { wreath.away.go(on ? 1 : 0); body.classList.toggle('out', !!on) }        // the light is away, and with it the pointer that leans on the wreath
 export function away(on) { work = on; if (on && pen) home(); gone(on || pen); wake(400) }        // the light is out on the screen
@@ -78,7 +78,7 @@ function writing(dt) {
 export function last(part) { if (job?.part === part) job.last = true }
 
 // ---- one loop, which stops when nothing moves.
-const quiet = [w, h, r, y, seen, level, wreath.open, wreath.away, wreath.off, wreath.track, wreath.seal, ...wreath.fill]
+const quiet = [w, h, r, y, seen, level, wreath.open, wreath.away, wreath.off, wreath.fine, wreath.track, wreath.seal, ...wreath.fill]
 let drawn = ''
 function draw() {        // the ground and the clip follow the same spring, and nothing in the page is laid out again for it
   if (theirs) return
@@ -95,7 +95,7 @@ function tick(now) {
   px_.step(dt); py_.step(dt); if (pen) $('pen').style.transform = `translate(${px_.at}px,${py_.at}px)`
   paint(dt)
 }
-// While only the leaves ripple, one turn of it is recorded and the system plays it over and over. That costs next to
+// While only the mark moves, one turn of it is recorded and the system plays it over and over. That costs next to
 // nothing. It is recorded once everything else has come to rest, at 60 pictures a second.
 const film = $('roll').firstElementChild, turnKey = () => `${wreath.mood} ${wreath.away.to} ${wreath.key} ${wreath.seal.to}`
 // The Mac app plays it even cheaper: it gets the pictures once, 16 in a row, and the display repeats them without either
